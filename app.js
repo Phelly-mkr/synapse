@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:36 */
+/* SYNAPSE_VERSAO:37 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -2077,14 +2077,18 @@ function render() {
      clareia de 25% (nunca apaga pra preto) uma vez só. Redesenho da
      mesma tela (sync, marcar, expandir) não passa por aqui. */
   const trocou = !primeiraRender && rota !== rotaAnterior;
+  /* direção do deslize: avançar entra da direita, voltar da esquerda */
+  const ORDEM = ["home", "rotina/tarefas", "rotina/calendario", "rotina/habitos", "rotina/journal", "financas/objetivos"];
+  const dir = ORDEM.indexOf(rota) >= ORDEM.indexOf(rotaAnterior) ? "fwd" : "back";
   primeiraRender = false;
   rotaAnterior = rota;
   desenhar();
   if (trocou) {
+    app.dataset.dir = dir;
     app.classList.remove("tela-entra");
     void app.offsetWidth;
     app.classList.add("tela-entra");
-    setTimeout(() => app.classList.remove("tela-entra"), 420);
+    setTimeout(() => app.classList.remove("tela-entra"), 900);
   }
 }
 addEventListener("hashchange", render);

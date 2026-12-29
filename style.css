@@ -920,3 +920,90 @@ html,body,#app,#folha,#drawer,.seletor-opcoes,.tabs{overscroll-behavior:none!imp
 .cal-mes-dia.hoje,.tf-dia.hoje{outline:1px solid #4a4a4a;outline-offset:-1px}
 .cal-mes-pontos i.habito{border:1px solid #555}
 .cal-mes-dia.selecionado .cal-mes-pontos i.habito{border-color:#000}
+
+
+/* ===== motion premium — 29/12 =====
+   Problema anterior: a tela inteira clareava de 25% (pisca), a curva
+   --pop tinha overshoot elástico, o scroll suave animava o voltar ao
+   topo na troca de tela e o toque encolhia demais.
+   Agora: curvas sem overshoot, direção conforme a navegação, cascata
+   curta só nos elementos que entram, nada anima em redesenho. */
+:root{
+  --suave:cubic-bezier(.32,.72,.2,1);
+  --saida:cubic-bezier(.22,1,.36,1);
+  --pop:cubic-bezier(.22,1,.36,1);
+}
+#app{scroll-behavior:auto}
+.tarefas-lista .tarefa-item{content-visibility:visible}
+
+/* troca de tela: desliza na direção da navegação, sem apagar */
+@keyframes tela-entra-fwd{from{opacity:.55;transform:translate3d(26px,0,0) scale(.994)}to{opacity:1;transform:none}}
+@keyframes tela-entra-back{from{opacity:.55;transform:translate3d(-26px,0,0) scale(.994)}to{opacity:1;transform:none}}
+#app.tela-entra{animation:tela-entra-fwd .48s var(--saida) both;will-change:transform,opacity}
+#app.tela-entra[data-dir="back"]{animation-name:tela-entra-back}
+/* cascata dos blocos da tela nova (a lista anima item a item abaixo) */
+@keyframes bloco-entra{from{opacity:0;transform:translate3d(0,14px,0)}to{opacity:1;transform:none}}
+#app.tela-entra>*:not(.lista):not(.tk-fab){animation:bloco-entra .55s var(--saida) both}
+#app.tela-entra>*:nth-child(1){animation-delay:.02s}
+#app.tela-entra>*:nth-child(2){animation-delay:.06s}
+#app.tela-entra>*:nth-child(3){animation-delay:.1s}
+#app.tela-entra>*:nth-child(4){animation-delay:.14s}
+#app.tela-entra>*:nth-child(5){animation-delay:.18s}
+#app.tela-entra>*:nth-child(n+6){animation-delay:.22s}
+/* itens entram em cascata curta, com teto — na troca de tela e de vista */
+@keyframes item-entra{from{opacity:0;transform:translate3d(0,14px,0) scale(.99)}to{opacity:1;transform:none}}
+.lista-entra{animation:none}
+#app.tela-entra .lista .item,.lista-entra .item{
+  animation:item-entra .52s var(--saida) both;
+  animation-delay:calc(min(var(--i,0),7)*38ms)}
+/* botão flutuante entra por último, sem pulo */
+@keyframes fab-entra{from{opacity:0;transform:translate3d(0,16px,0) scale(.92)}to{opacity:1;transform:none}}
+#app.tela-entra .tk-fab{animation:fab-entra .5s var(--saida) .24s both}
+
+/* folha: sobe macia, conteúdo em cascata, fechar um pouco mais rápido */
+#folha{transition:transform .5s var(--saida),bottom .28s var(--suave),max-height .28s var(--suave)}
+#folha:not(.on){transition-duration:.38s,.28s,.28s}
+#folha.arrastando{transition:none}
+#folha-conteudo.conteudo-entra{animation:none}
+#folha-conteudo.conteudo-entra>*{animation:bloco-entra .5s var(--saida) both}
+#folha-conteudo.conteudo-entra>*:nth-child(1){animation-delay:.05s}
+#folha-conteudo.conteudo-entra>*:nth-child(2){animation-delay:.1s}
+#folha-conteudo.conteudo-entra>*:nth-child(3){animation-delay:.15s}
+#folha-conteudo.conteudo-entra>*:nth-child(n+4){animation-delay:.2s}
+.seletor-painel{transition:transform .46s var(--saida)}
+#drawer{transition:transform .44s var(--saida),visibility 0s .48s}
+#drawer.on{transition:transform .44s var(--saida)}
+#scrim,#folha-scrim,.seletor-scrim{transition:opacity .3s var(--suave)}
+
+/* subtarefa: altura e itens no mesmo ritmo, chevron gira junto */
+.sub-arvore{transition:grid-template-rows .44s var(--saida),opacity .34s var(--suave)}
+@keyframes sub-entra{from{opacity:0;transform:translate3d(0,-8px,0)}to{opacity:1;transform:none}}
+.sub-arvore.animando .tarefa-item,.sub-arvore.animando .det-sub{
+  animation:sub-entra .42s var(--saida) both;animation-delay:calc(min(var(--i,0),6)*32ms)}
+.tarefa-recolher{transition:transform .38s var(--saida),color .25s}
+
+/* concluir: marca assenta sem elástico, nome apaga suave */
+@keyframes pop-marca{from{transform:scale(.72);opacity:.35}to{transform:scale(1);opacity:1}}
+.marca.pop{animation:pop-marca .34s var(--saida) both}
+.tk-lista .tarefa-item{transition:border-color .3s,background-color .3s,transform .2s var(--suave)}
+.tk-lista .tarefa-item .nome{transition:color .35s var(--suave)}
+.tk-lista .tarefa-item .marca{transition:background-color .3s,border-color .3s,transform .25s var(--saida)}
+
+/* toque: resposta imediata e discreta, sem encolher a tela */
+button{transition:transform .22s var(--saida),color .22s,background-color .22s,border-color .22s,opacity .22s}
+button:active{transform:scale(.98);transition-duration:.07s}
+.tk-fab{transition:transform .25s var(--saida)}
+.tk-fab:active{transform:scale(.93)}
+.tarefa-item:active .marca,.habito-item:active .marca,.rotina-item:active .marca{transform:scale(1.08)}
+.tk-vistas button{transition:color .25s,background-color .25s,border-color .25s,transform .2s var(--suave)}
+.tk-lista .tarefa-mais-sub{transition:background-color .22s,color .22s,transform .2s var(--suave)}
+
+/* progresso anda com scaleX/width suave, sem salto */
+.tk-progresso>span,.sub-progresso>span,.tk-lista .sub-progresso>span{transition:width .55s var(--saida)}
+
+@media (prefers-reduced-motion:reduce){
+  #app.tela-entra,#app.tela-entra>*,#app.tela-entra .lista .item,
+  .lista-entra .item,#folha-conteudo.conteudo-entra>*,
+  .sub-arvore.animando .tarefa-item,.marca.pop{animation:none}
+  .sub-arvore,#folha,#drawer{transition:none}
+}
