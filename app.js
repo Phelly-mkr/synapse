@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:24 */
+/* SYNAPSE_VERSAO:25 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -70,8 +70,7 @@ function abrirFolha(html, aoMontar) {
   const fechar = folhaConteudo.querySelector("[data-fechar-folha]");
   if (fechar) fechar.addEventListener("click", fecharFolha);
   if (aoMontar) aoMontar();
-  const campo = folhaConteudo.querySelector("textarea,input");
-  if (campo) setTimeout(() => campo.focus({ preventScroll: true }), 480);
+  /* sem foco automático: teclado só quando ele tocar num campo */
 }
 function fecharFolha() {
   if (!folhaAberta) return;
@@ -108,6 +107,25 @@ folha.addEventListener("touchend", () => {
   if (folhaDy > 90 || (folhaDy > 36 && folhaVel > 0.55)) fecharFolha();
   folhaY = null; folhaDy = 0; folhaVel = 0;
 }, { passive: true });
+
+
+/* teclado: nenhuma tela abre focando campo — foco só tocando no campo.
+   A interface sobe com o teclado (visualViewport) sem cobrir campo nem botão. */
+(function adaptarTeclado() {
+  const vv = window.visualViewport;
+  function ajustar() {
+    const kb = vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
+    document.documentElement.style.setProperty("--kb", kb + "px");
+    document.body.classList.toggle("teclado-aberto", kb > 80);
+  }
+  if (vv) { vv.addEventListener("resize", ajustar); vv.addEventListener("scroll", ajustar); }
+  addEventListener("resize", ajustar);
+  ajustar();
+  document.addEventListener("focusin", e => {
+    if (!e.target.matches("input,textarea")) return;
+    setTimeout(() => e.target.scrollIntoView({ block: "center", behavior: "smooth" }), 320);
+  });
+})();
 
 /* seletor próprio preto/branco: nada de lista nativa marrom do Android.
    O valor fica num input hidden com o mesmo id, então salvar continua igual. */
@@ -303,6 +321,28 @@ function fmtData(chave) {
 const PRIORIDADES = { alta: "Alta", media: "Média", baixa: "Baixa", nenhuma: "Nenhuma" };
 const RECORRENCIAS = { nenhuma: "Não repete", diaria: "Todo dia", "dias-uteis": "Dias úteis", semanal: "Toda semana", mensal: "Todo mês", anual: "Todo ano" };
 
+/* lembretes múltiplos personalizados (tarefa: minutos antes; hábito: horários) */
+function lembretesTarefa(t) {
+  let lista = Array.isArray(t.lembretes) ? t.lembretes : null;
+  if (!lista) lista = (t.lembrete === "" || t.lembrete === null || t.lembrete === undefined) ? [] : [t.lembrete];
+  return [...new Set(lista.map(Number).filter(n => Number.isFinite(n) && n >= 0))].sort((a, b) => a - b);
+}
+function rotuloLembreteMin(m) {
+  m = Number(m);
+  if (m === 0) return "Na hora";
+  if (m < 60) return m + " min antes";
+  if (m % 10080 === 0) return (m / 10080) + (m === 10080 ? " semana antes" : " semanas antes");
+  if (m % 1440 === 0) return (m / 1440) + (m === 1440 ? " dia antes" : " dias antes");
+  if (m % 60 === 0) return (m / 60) + (m === 60 ? " hora antes" : " horas antes");
+  return Math.floor(m / 60) + "h " + (m % 60) + "min antes";
+}
+function lembretesHabito(h) {
+  let lista = Array.isArray(h.lembretes) ? h.lembretes : null;
+  if (!lista) lista = h.lembrete ? [h.lembrete] : [];
+  return [...new Set(lista.filter(x => /^\d{2}:\d{2}$/.test(x)))].sort();
+}
+
+
 function listasTarefas() {
   let listas = store.get("listas-tarefas", null);
   if (!Array.isArray(listas) || !listas.length) { listas = [{ id: "entrada", nome: "Entrada" }]; store.set("listas-tarefas", listas); }
@@ -312,12 +352,16 @@ function salvarListas(l) { store.set("listas-tarefas", l); }
 function nomeLista(id) { const l = listasTarefas().find(x => x.id === id); return l ? l.nome : "Entrada"; }
 
 function novaTarefaBase(p = {}) {
-  return Object.assign({
+  const base = Object.assign({
     id: uid(), titulo: "", notas: "", lista: "entrada", pai: "",
     data: "", hora: "", fim: "", prioridade: "nenhuma",
     checklist: [], recorrencia: "nenhuma", intervalo: 1,
-    lembrete: "", feito: false, feitoEm: "", ordem: Date.now(), lembreteDisparado: ""
+    lembrete: "", lembretes: [], feito: false, feitoEm: "", ordem: Date.now(), lembreteDisparado: "", lembretesDisparados: []
   }, p);
+  base.lembretes = lembretesTarefa(base);
+  base.lembrete = base.lembretes.length ? String(base.lembretes[0]) : "";
+  if (!Array.isArray(base.lembretesDisparados)) base.lembretesDisparados = base.lembreteDisparado ? [base.lembreteDisparado] : [];
+  return base;
 }
 function tarefas() {
   let lista = store.get("tarefas", null);
@@ -367,8 +411,8 @@ function metaTarefa(t, todas) {
   const partes = [nomeLista(t.lista), fmtData(t.data) + (t.hora ? " · " + t.hora + (t.fim ? "–" + t.fim : "") : "")];
   if (t.prioridade === "alta" || t.prioridade === "media") partes.push(PRIORIDADES[t.prioridade]);
   if (t.recorrencia !== "nenhuma") partes.push("↻ " + RECORRENCIAS[t.recorrencia].toLowerCase());
-  if (t.lembrete !== "" && t.lembrete !== null && t.lembrete !== undefined)
-    partes.push(t.lembrete === "0" || t.lembrete === 0 ? "lembrete na hora" : `lembrete ${t.lembrete} min antes`);
+  const lems = lembretesTarefa(t);
+  if (lems.length) partes.push("lembrete " + lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", "));
   const cl = t.checklist || [];
   if (cl.length) partes.push(`checklist ${cl.filter(c => c.feito).length}/${cl.length}`);
   const filhas = todas.filter(x => x.pai === t.id);
@@ -419,7 +463,7 @@ function concluirTarefa(id, aoMudar) {
     t.data = proximaDataRecorrente(t);
     t.checklist = (t.checklist || []).map(c => ({ ...c, feito: false }));
     t.feitoEm = new Date().toISOString();
-    t.lembreteDisparado = "";
+    t.lembreteDisparado = ""; t.lembretesDisparados = [];
     salvarTarefas(lista);
     toast("Tarefa concluída.", "Próxima: " + fmtData(t.data) + (t.hora ? " · " + t.hora : ""));
   } else {
@@ -534,45 +578,247 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas) {
   const existente = id ? todas.find(t => t.id === id) : null;
   const t = existente || novaTarefaBase(preset);
   const maes = todas.filter(x => !x.pai && x.id !== t.id);
+  const estado = {
+    data: t.data || "", hora: t.hora || "", fim: t.fim || "",
+    recorrencia: t.recorrencia || "nenhuma", intervalo: Math.max(1, Number(t.intervalo) || 1),
+    lembretes: lembretesTarefa(t), prioridade: t.prioridade || "nenhuma",
+    lista: t.lista || "entrada", pai: t.pai || "",
+    checklist: (t.checklist || []).map(c => ({ texto: c.texto || "", feito: !!c.feito }))
+  };
+  let painelAberto = "";
+  let mesVisivel = (estado.data || diaChave()).slice(0, 7);
+  const LEMBRETES = [0, 5, 15, 30, 60, 120, 1440, 2880, 10080];
+  let lembreteCustom = { qtd: 10, unidade: "min" };
+  const rotulo = (ops, v) => (ops.find(([x]) => x === v) || ["", ""])[1];
+  const capital = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+
   abrirFolha(`
+    <div class="tf">
     <div class="folha-topo">
       <div><div class="kick">Tarefas</div><div class="folha-titulo">${existente ? "Editar tarefa." : "Nova tarefa."}</div></div>
       <button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button>
     </div>
-    <div class="form">
-      <div><label for="tf-titulo">Tarefa</label><input id="tf-titulo" autocomplete="off" placeholder="Título da tarefa" value="${esc(t.titulo)}"></div>
-      <div><label for="tf-notas">Notas</label><textarea id="tf-notas" class="mini" placeholder="Notas">${esc(t.notas)}</textarea></div>
-      <div class="form-dupla">
-        ${seletorHTML("tf-lista", "Lista", listasTarefas().map(l => [l.id, l.nome]), t.lista)}
-        ${seletorHTML("tf-prioridade", "Prioridade", Object.entries(PRIORIDADES), t.prioridade)}
-      </div>
-      ${seletorHTML("tf-pai", "Subtarefa de", [["", "Nenhuma, tarefa principal"], ...maes.map(m => [m.id, m.titulo])], t.pai)}
-      <div class="form-tripla">
-        <div><label for="tf-data">Data</label><input id="tf-data" type="date" value="${esc(t.data)}"></div>
-        <div><label for="tf-hora">Hora</label><input id="tf-hora" type="time" value="${esc(t.hora)}"></div>
-        <div><label for="tf-fim">Fim</label><input id="tf-fim" type="time" value="${esc(t.fim)}"></div>
-      </div>
-      <div class="form-dupla">
-        ${seletorHTML("tf-recorrencia", "Repete", Object.entries(RECORRENCIAS), t.recorrencia)}
-        <div><label for="tf-intervalo">A cada</label><input id="tf-intervalo" type="number" min="1" max="99" value="${Number(t.intervalo) || 1}"></div>
-      </div>
-      ${seletorHTML("tf-lembrete", "Lembrete", [["", "Sem lembrete"], ["0", "Na hora"], ["5", "5 min antes"], ["15", "15 min antes"], ["30", "30 min antes"], ["60", "1 hora antes"], ["1440", "1 dia antes"]], String(t.lembrete ?? ""))}
-      <div><label for="tf-checklist">Checklist, um item por linha</label>
-      <textarea id="tf-checklist" class="mini" placeholder="Item 1&#10;Item 2">${esc((t.checklist || []).map(c => (c.feito ? "✓ " : "") + c.texto).join("\n"))}</textarea></div>
+    <input id="tf-titulo" class="tf-titulo" autocomplete="off" placeholder="Nome da tarefa" value="${esc(t.titulo)}">
+    <textarea id="tf-notas" class="tf-notas" rows="1" placeholder="Notas">${esc(t.notas)}</textarea>
+    <div class="tf-chips" id="tf-chips"></div>
+    <div class="tf-painel" id="tf-painel" hidden></div>
+    <div class="tf-check">
+      <div class="tf-check-topo"><span>Checklist</span><span id="tf-check-conta"></span></div>
+      <div id="tf-check-itens"></div>
+      <button type="button" class="tf-add-item" id="tf-add-item">+&nbsp; Item</button>
     </div>
-    <button class="salvar" id="tf-salvar">Salvar</button>
-    ${existente ? `<div class="acoes"><button id="tf-duplicar">Duplicar</button><button id="tf-apagar">Apagar</button></div>` : ""}`, () => {
+    <button class="salvar tf-salvar" id="tf-salvar">Salvar</button>
+    ${existente ? `<div class="acoes"><button id="tf-duplicar">Duplicar</button><button id="tf-apagar">Apagar</button></div>` : ""}
+    </div>`, () => {
+    const chipsEl = $("#tf-chips"), painelEl = $("#tf-painel");
+
+    function chipsHTML() {
+      const defs = [
+        ["data", "Data", estado.data ? capital(fmtData(estado.data)) : "Sem data"],
+        ["hora", "Hora", estado.hora || "Sem hora"],
+        ["fim", "Fim", estado.fim || "—"],
+        ["recorrencia", "Repete", estado.recorrencia === "nenhuma" ? "Não repete"
+          : RECORRENCIAS[estado.recorrencia] + (estado.intervalo > 1 ? " · a cada " + estado.intervalo : "")],
+        ["lembrete", "Lembretes", !estado.lembretes.length ? "Sem lembrete"
+          : estado.lembretes.length <= 2 ? estado.lembretes.map(rotuloLembreteMin).join(" · ")
+          : estado.lembretes.length + " lembretes"],
+        ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]],
+        ["lista", "Lista", nomeLista(estado.lista)],
+        ["pai", "Subtarefa de", estado.pai ? (maes.find(m => m.id === estado.pai) || {}).titulo || "Principal" : "Principal"]
+      ];
+      return defs.map(([chave, nome, valor]) => `
+        <button type="button" class="tf-chip ${painelAberto === chave ? "on" : ""} ${chave === "prioridade" ? "pri-" + estado.prioridade : ""}" data-painel="${chave}" aria-expanded="${painelAberto === chave}">
+          <span class="tf-chip-nome">${nome}</span><span class="tf-chip-valor">${esc(valor)}</span>
+        </button>`).join("");
+    }
+    function opcoesHTML(campo, ops) {
+      return `<div class="tf-opcoes">${ops.map(([v, r]) =>
+        `<button type="button" class="tf-opcao ${estado[campo] === v ? "on" : ""}" data-campo="${campo}" data-valor="${esc(v)}">${esc(r)}</button>`).join("")}</div>`;
+    }
+    function calendarioHTML() {
+      const [ano, mes] = mesVisivel.split("-").map(Number);
+      const meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+      const primeiro = new Date(ano, mes - 1, 1, 12);
+      const vazios = (primeiro.getDay() + 6) % 7;
+      const total = new Date(ano, mes, 0).getDate();
+      const hoje = diaChave();
+      let dias = "";
+      for (let i = 0; i < vazios; i++) dias += `<span></span>`;
+      for (let d = 1; d <= total; d++) {
+        const chave = ano + "-" + String(mes).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+        dias += `<button type="button" class="tf-dia ${chave === estado.data ? "on" : ""} ${chave === hoje ? "hoje" : ""}" data-dia="${chave}">${d}</button>`;
+      }
+      return `
+        <div class="tf-opcoes">
+          <button type="button" class="tf-opcao ${!estado.data ? "on" : ""}" data-dia="">Sem data</button>
+          <button type="button" class="tf-opcao ${estado.data === hoje ? "on" : ""}" data-dia="${hoje}">Hoje</button>
+          <button type="button" class="tf-opcao ${estado.data === somarDias(hoje, 1) ? "on" : ""}" data-dia="${somarDias(hoje, 1)}">Amanhã</button>
+        </div>
+        <div class="tf-mes-topo">
+          <button type="button" data-mes="-1" aria-label="Mês anterior">‹</button>
+          <span>${meses[mes - 1]} ${ano}</span>
+          <button type="button" data-mes="1" aria-label="Próximo mês">›</button>
+        </div>
+        <div class="tf-semana"><span>seg</span><span>ter</span><span>qua</span><span>qui</span><span>sex</span><span>sáb</span><span>dom</span></div>
+        <div class="tf-mes">${dias}</div>`;
+    }
+    function horaHTML(campo) {
+      const atual = estado[campo];
+      const [h, m] = atual ? atual.split(":") : ["", ""];
+      const horas = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+      const minutos = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
+      return `
+        <div class="tf-hora-topo">
+          <span class="tf-hora-grande">${atual || "--:--"}</span>
+          <button type="button" class="tf-opcao ${!atual ? "on" : ""}" data-hora-limpar="${campo}">Sem ${campo === "hora" ? "hora" : "fim"}</button>
+        </div>
+        <div class="tf-grade tf-grade-horas">${horas.map(x =>
+          `<button type="button" class="tf-celula ${x === h ? "on" : ""}" data-hora-parte="${campo}" data-parte="h" data-valor="${x}">${x}</button>`).join("")}</div>
+        <div class="tf-grade tf-grade-minutos">${minutos.map(x =>
+          `<button type="button" class="tf-celula ${x === m ? "on" : ""}" data-hora-parte="${campo}" data-parte="m" data-valor="${x}">${x}</button>`).join("")}</div>`;
+    }
+    function painelHTML() {
+      if (painelAberto === "data") return calendarioHTML();
+      if (painelAberto === "hora" || painelAberto === "fim") return horaHTML(painelAberto);
+      if (painelAberto === "recorrencia") return opcoesHTML("recorrencia", Object.entries(RECORRENCIAS)) +
+        (estado.recorrencia === "nenhuma" ? "" : `
+        <div class="tf-intervalo"><span>A cada</span>
+          <button type="button" data-intervalo="-1" aria-label="Diminuir">−</button>
+          <strong>${estado.intervalo}</strong>
+          <button type="button" data-intervalo="1" aria-label="Aumentar">+</button>
+        </div>`);
+      if (painelAberto === "lembrete") return `
+        ${estado.lembretes.length ? `<div class="lemb-ativos">${estado.lembretes.map(m =>
+          `<button type="button" class="lemb-ativo" data-lembrete-remover="${m}">${rotuloLembreteMin(m)}<span aria-hidden="true">✕</span></button>`).join("")}</div>` : ""}
+        <div class="tf-opcoes">${LEMBRETES.map(m =>
+          `<button type="button" class="tf-opcao ${estado.lembretes.includes(m) ? "on" : ""}" data-lembrete-toggle="${m}">${rotuloLembreteMin(m)}</button>`).join("")}</div>
+        <div class="lemb-custom">
+          <span>Personalizado</span>
+          <div class="tf-intervalo lemb-stepper">
+            <button type="button" data-lembrete-qtd="-1" aria-label="Diminuir">−</button>
+            <strong>${lembreteCustom.qtd}</strong>
+            <button type="button" data-lembrete-qtd="1" aria-label="Aumentar">+</button>
+          </div>
+          <div class="tf-opcoes">${[["min", "min"], ["hora", "horas"], ["dia", "dias"]].map(([u, r]) =>
+            `<button type="button" class="tf-opcao ${lembreteCustom.unidade === u ? "on" : ""}" data-lembrete-unidade="${u}">${r}</button>`).join("")}</div>
+          <button type="button" class="tf-add-item lemb-adicionar" data-lembrete-adicionar>+&nbsp; Adicionar lembrete</button>
+        </div>`;
+      if (painelAberto === "prioridade") return opcoesHTML("prioridade", Object.entries(PRIORIDADES));
+      if (painelAberto === "lista") return opcoesHTML("lista", listasTarefas().map(l => [l.id, l.nome]));
+      if (painelAberto === "pai") return opcoesHTML("pai", [["", "Nenhuma, tarefa principal"], ...maes.map(m => [m.id, m.titulo])]);
+      return "";
+    }
+    function desenhar() {
+      chipsEl.innerHTML = chipsHTML();
+      if (!painelAberto) { painelEl.hidden = true; painelEl.innerHTML = ""; return; }
+      painelEl.hidden = false;
+      painelEl.innerHTML = `<div class="tf-painel-inner">${painelHTML()}</div>`;
+    }
+    function desenharChecklist(focarUltimo = false) {
+      const feitos = estado.checklist.filter(c => c.feito).length;
+      $("#tf-check-conta").textContent = estado.checklist.length ? feitos + " de " + estado.checklist.length : "";
+      $("#tf-check-itens").innerHTML = estado.checklist.map((c, i) => `
+        <div class="tf-item ${c.feito ? "feito" : ""}">
+          <button type="button" class="tf-item-marca" data-check-marca="${i}" aria-label="Marcar item">${c.feito ? "✓" : ""}</button>
+          <input data-check-texto="${i}" autocomplete="off" placeholder="Item" value="${esc(c.texto)}">
+          <button type="button" class="tf-item-apagar" data-check-apagar="${i}" aria-label="Apagar item">✕</button>
+        </div>`).join("");
+      if (focarUltimo) {
+        const campos = folhaConteudo.querySelectorAll("[data-check-texto]");
+        const ultimo = campos[campos.length - 1];
+        if (ultimo) ultimo.focus({ preventScroll: true });
+      }
+    }
+    desenhar(); desenharChecklist();
+
+    folhaConteudo.addEventListener("click", e => {
+      const chip = e.target.closest("[data-painel]");
+      if (chip) {
+        vibrar("leve");
+        painelAberto = painelAberto === chip.dataset.painel ? "" : chip.dataset.painel;
+        desenhar();
+        return;
+      }
+      const dia = e.target.closest("[data-dia]");
+      if (dia) { estado.data = dia.dataset.dia; if (estado.data) mesVisivel = estado.data.slice(0, 7); vibrar("leve"); desenhar(); return; }
+      const mes = e.target.closest("[data-mes]");
+      if (mes) {
+        const [a, m] = mesVisivel.split("-").map(Number);
+        const d = new Date(a, m - 1 + Number(mes.dataset.mes), 1, 12);
+        mesVisivel = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+        vibrar("leve"); desenhar(); return;
+      }
+      const limpar = e.target.closest("[data-hora-limpar]");
+      if (limpar) { estado[limpar.dataset.horaLimpar] = ""; vibrar("leve"); desenhar(); return; }
+      const parte = e.target.closest("[data-hora-parte]");
+      if (parte) {
+        const campo = parte.dataset.horaParte;
+        const [h = "08", m = "00"] = (estado[campo] || "").split(":");
+        estado[campo] = parte.dataset.parte === "h" ? parte.dataset.valor + ":" + (m || "00") : (h || "08") + ":" + parte.dataset.valor;
+        vibrar("leve"); desenhar(); return;
+      }
+      const intervalo = e.target.closest("[data-intervalo]");
+      if (intervalo) {
+        estado.intervalo = Math.min(99, Math.max(1, estado.intervalo + Number(intervalo.dataset.intervalo)));
+        vibrar("leve"); desenhar(); return;
+      }
+      const lembRemover = e.target.closest("[data-lembrete-remover]");
+      if (lembRemover) { estado.lembretes = estado.lembretes.filter(m => m !== Number(lembRemover.dataset.lembreteRemover)); vibrar("leve"); desenhar(); return; }
+      const lembToggle = e.target.closest("[data-lembrete-toggle]");
+      if (lembToggle) {
+        const m = Number(lembToggle.dataset.lembreteToggle);
+        estado.lembretes = estado.lembretes.includes(m) ? estado.lembretes.filter(x => x !== m) : [...estado.lembretes, m].sort((a, b) => a - b);
+        vibrar("leve"); desenhar(); return;
+      }
+      const lembQtd = e.target.closest("[data-lembrete-qtd]");
+      if (lembQtd) { lembreteCustom.qtd = Math.min(999, Math.max(1, lembreteCustom.qtd + Number(lembQtd.dataset.lembreteQtd))); vibrar("leve"); desenhar(); return; }
+      const lembUnidade = e.target.closest("[data-lembrete-unidade]");
+      if (lembUnidade) { lembreteCustom.unidade = lembUnidade.dataset.lembreteUnidade; vibrar("leve"); desenhar(); return; }
+      if (e.target.closest("[data-lembrete-adicionar]")) {
+        const mult = { min: 1, hora: 60, dia: 1440 }[lembreteCustom.unidade];
+        const m = lembreteCustom.qtd * mult;
+        if (!estado.lembretes.includes(m)) estado.lembretes = [...estado.lembretes, m].sort((a, b) => a - b);
+        vibrar("leve"); desenhar(); return;
+      }
+      const opcao = e.target.closest("[data-campo]");
+      if (opcao) { estado[opcao.dataset.campo] = opcao.dataset.valor; vibrar("leve"); desenhar(); return; }
+      const marca = e.target.closest("[data-check-marca]");
+      if (marca) {
+        const item = estado.checklist[Number(marca.dataset.checkMarca)];
+        item.feito = !item.feito; vibrar("leve"); desenharChecklist(); return;
+      }
+      const apagarItem = e.target.closest("[data-check-apagar]");
+      if (apagarItem) {
+        estado.checklist.splice(Number(apagarItem.dataset.checkApagar), 1);
+        vibrar("leve"); desenharChecklist(); return;
+      }
+    });
+    folhaConteudo.addEventListener("input", e => {
+      const campo = e.target.closest("[data-check-texto]");
+      if (campo) estado.checklist[Number(campo.dataset.checkTexto)].texto = campo.value;
+    });
+    folhaConteudo.addEventListener("keydown", e => {
+      if (e.key !== "Enter" || !e.target.closest("[data-check-texto]")) return;
+      e.preventDefault();
+      estado.checklist.push({ texto: "", feito: false });
+      desenharChecklist(true);
+    });
+    $("#tf-add-item").addEventListener("click", () => {
+      estado.checklist.push({ texto: "", feito: false });
+      vibrar("leve"); desenharChecklist(true);
+    });
+
     $("#tf-salvar").addEventListener("click", () => {
       const titulo = $("#tf-titulo").value.trim();
-      if (!titulo) { toast("Informe o título da tarefa."); return; }
-      const checklist = $("#tf-checklist").value.split("\n").map(s => s.trim()).filter(Boolean)
-        .map(s => s.startsWith("✓ ") ? { texto: s.slice(2), feito: true } : { texto: s, feito: false });
+      if (!titulo) { toast("Informe o nome da tarefa."); return; }
       const dados = {
-        titulo, notas: $("#tf-notas").value.trim(), lista: $("#tf-lista").value,
-        prioridade: $("#tf-prioridade").value, pai: $("#tf-pai").value,
-        data: $("#tf-data").value, hora: $("#tf-hora").value, fim: $("#tf-fim").value,
-        recorrencia: $("#tf-recorrencia").value, intervalo: Math.max(1, Number($("#tf-intervalo").value) || 1),
-        lembrete: $("#tf-lembrete").value, checklist, lembreteDisparado: ""
+        titulo, notas: $("#tf-notas").value.trim(),
+        lista: estado.lista, prioridade: estado.prioridade, pai: estado.pai,
+        data: estado.data, hora: estado.hora, fim: estado.fim,
+        recorrencia: estado.recorrencia, intervalo: estado.intervalo,
+        lembretes: estado.lembretes, lembrete: estado.lembretes.length ? String(estado.lembretes[0]) : "", lembretesDisparados: [],
+        checklist: estado.checklist.map(c => ({ texto: c.texto.trim(), feito: c.feito })).filter(c => c.texto),
+        lembreteDisparado: ""
       };
       const lista = tarefas();
       if (existente) Object.assign(lista.find(x => x.id === id), dados);
@@ -595,6 +841,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas) {
     }
   });
 }
+
 
 /* calendário: agenda, semana e mês */
 let calModo = "agenda", calSemanaOffset = 0, calMesOffset = 0, calDiaSelecionado = "", calMesRenderizado = null;
@@ -702,10 +949,14 @@ function habitos() {
   return (Array.isArray(lista) ? lista : []).filter(h => h && typeof h === "object").map(h => {
     const registros = (h.registros && typeof h.registros === "object" && !Array.isArray(h.registros)) ? h.registros : {};
     (h.feitos || []).forEach(d => { if (!(d in registros)) registros[d] = 1; });
-    return Object.assign({
+    const norm = Object.assign({
       id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5, 6, 0],
-      vezesSemana: 3, metaQtd: 1, unidade: "", lembrete: "", arquivado: false, criado: diaChave()
+      vezesSemana: 3, metaQtd: 1, unidade: "", lembrete: "", lembretes: [], arquivado: false, criado: diaChave()
     }, h, { registros });
+    norm.lembretes = lembretesHabito(norm);
+    norm.lembrete = norm.lembretes[0] || "";
+    if (!Array.isArray(norm.lembretesDisparados)) norm.lembretesDisparados = [];
+    return norm;
   });
 }
 function salvarHabitos(l) { store.set("habitos", l.map(({ feitos, ...resto }) => resto)); agendarAlarmesNativos(); }
@@ -775,7 +1026,7 @@ function telaHabitos() {
         h.metaQtd > 1 || h.unidade ? `hoje ${qtd}/${h.metaQtd}${h.unidade ? " " + h.unidade : ""}` : (feito ? "feito hoje" : "pendente hoje"),
         h.freqTipo === "vezes" ? `semana ${naSemana}/${h.vezesSemana}` : "",
         seq > 1 ? (h.freqTipo === "vezes" ? `${seq} semanas seguidas` : `${seq} dias seguidos`) : "",
-        h.lembrete ? "lembrete " + h.lembrete : ""
+        lembretesHabito(h).length ? "lembrete " + lembretesHabito(h).join(", ") : ""
       ].filter(Boolean).join(" · ");
       return `
       <div class="item habito-item ${feito ? "feito-hoje" : ""}" style="--i:${idx}">
@@ -808,6 +1059,10 @@ function abrirHabito(id = "") {
   const existente = id ? habitos().find(h => h.id === id) : null;
   const h = existente || { id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5], vezesSemana: 3, metaQtd: 1, unidade: "", lembrete: "", registros: {}, arquivado: false, criado: diaChave() };
   const nomesDias = [[1, "seg"], [2, "ter"], [3, "qua"], [4, "qui"], [5, "sex"], [6, "sáb"], [0, "dom"]];
+  let lembretesH = lembretesHabito(h);
+  let horaNova = "08:00";
+  let vezesH = Math.min(7, Math.max(1, Number(h.vezesSemana) || 3));
+  let metaH = Math.max(1, Number(h.metaQtd) || 1);
   const ultimos28 = Array.from({ length: 28 }, (_, i) => somarDias(diaChave(), i - 27));
   const totalFeitos = Object.keys(h.registros).filter(d => habitoFeitoNoDia(h, d)).length;
   abrirFolha(`
@@ -829,17 +1084,58 @@ function abrirHabito(id = "") {
       <div id="h-dias-bloco" ${h.freqTipo === "dias" ? "" : "hidden"}><label>Dias</label>
         <div class="capsulas dias-semana">${nomesDias.map(([d, r]) =>
           `<button type="button" data-dia-semana="${d}" class="${(h.dias || []).includes(d) ? "on" : ""}">${r}</button>`).join("")}</div></div>
-      <div class="form-tripla">
-        <div id="h-vezes-bloco" ${h.freqTipo === "vezes" ? "" : "hidden"}><label for="h-vezes">Vezes/semana</label>
-        <input id="h-vezes" type="number" min="1" max="7" value="${h.vezesSemana}"></div>
-        <div><label for="h-meta">Meta por dia</label><input id="h-meta" type="number" min="1" max="999" value="${h.metaQtd}"></div>
-        <div><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" placeholder="Ex.: páginas" value="${esc(h.unidade)}"></div>
+      <div id="h-vezes-bloco" ${h.freqTipo === "vezes" ? "" : "hidden"}><label>Vezes por semana</label>
+        <div class="tf-intervalo"><button type="button" data-h-step="vezes|-1" aria-label="Diminuir">−</button>
+        <strong id="h-vezes-valor">${vezesH}</strong>
+        <button type="button" data-h-step="vezes|1" aria-label="Aumentar">+</button></div></div>
+      <div><label>Meta por dia</label>
+        <div class="tf-intervalo"><button type="button" data-h-step="meta|-1" aria-label="Diminuir">−</button>
+        <strong id="h-meta-valor">${metaH}</strong>
+        <button type="button" data-h-step="meta|1" aria-label="Aumentar">+</button></div></div>
+      <div><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" placeholder="Ex.: páginas" value="${esc(h.unidade)}"></div>
+      <div><label>Lembretes</label>
+        <div id="h-lembretes"></div>
+        <div class="tf-hora-topo lemb-hora-topo"><span class="tf-hora-grande" id="h-hora-nova">${horaNova}</span>
+        <button type="button" class="tf-add-item" id="h-lembrete-add">+&nbsp; Adicionar</button></div>
+        <div class="tf-grade tf-grade-horas" id="h-horas"></div>
+        <div class="tf-grade tf-grade-minutos" id="h-minutos"></div>
       </div>
-      <div><label for="h-lembrete">Lembrete</label><input id="h-lembrete" type="time" value="${esc(h.lembrete)}"></div>
     </div>
     <button class="salvar" id="h-salvar">Salvar</button>
     ${existente ? `<div class="acoes"><button id="h-arquivar">${h.arquivado ? "Desarquivar" : "Arquivar"}</button><button id="h-apagar">Apagar</button></div>` : ""}`, () => {
     folhaConteudo.querySelectorAll("[data-dia-semana]").forEach(b => b.addEventListener("click", () => b.classList.toggle("on")));
+    const desenharLembretesH = () => {
+      $("#h-lembretes").innerHTML = lembretesH.length
+        ? `<div class="lemb-ativos">${lembretesH.map(x =>
+            `<button type="button" class="lemb-ativo" data-h-lembrete-remover="${x}">${x}<span aria-hidden="true">✕</span></button>`).join("")}</div>`
+        : `<p class="quando">Sem lembrete.</p>`;
+      $("#h-hora-nova").textContent = horaNova;
+      const [hh, mm] = horaNova.split(":");
+      $("#h-horas").innerHTML = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")).map(x =>
+        `<button type="button" class="tf-celula ${x === hh ? "on" : ""}" data-h-hora="${x}">${x}</button>`).join("");
+      $("#h-minutos").innerHTML = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"].map(x =>
+        `<button type="button" class="tf-celula ${x === mm ? "on" : ""}" data-h-minuto="${x}">${x}</button>`).join("");
+    };
+    desenharLembretesH();
+    folhaConteudo.addEventListener("click", e => {
+      const step = e.target.closest("[data-h-step]");
+      if (step) {
+        const [qual, delta] = step.dataset.hStep.split("|");
+        if (qual === "vezes") { vezesH = Math.min(7, Math.max(1, vezesH + Number(delta))); $("#h-vezes-valor").textContent = vezesH; }
+        else { metaH = Math.min(999, Math.max(1, metaH + Number(delta))); $("#h-meta-valor").textContent = metaH; }
+        vibrar("leve"); return;
+      }
+      const remover = e.target.closest("[data-h-lembrete-remover]");
+      if (remover) { lembretesH = lembretesH.filter(x => x !== remover.dataset.hLembreteRemover); vibrar("leve"); desenharLembretesH(); return; }
+      const hora = e.target.closest("[data-h-hora]");
+      if (hora) { horaNova = hora.dataset.hHora + ":" + horaNova.split(":")[1]; vibrar("leve"); desenharLembretesH(); return; }
+      const minuto = e.target.closest("[data-h-minuto]");
+      if (minuto) { horaNova = horaNova.split(":")[0] + ":" + minuto.dataset.hMinuto; vibrar("leve"); desenharLembretesH(); return; }
+      if (e.target.closest("#h-lembrete-add")) {
+        if (!lembretesH.includes(horaNova)) lembretesH = [...lembretesH, horaNova].sort();
+        vibrar("leve"); desenharLembretesH();
+      }
+    });
     $("#h-freq").addEventListener("change", e => {
       $("#h-dias-bloco").hidden = e.target.value !== "dias";
       $("#h-vezes-bloco").hidden = e.target.value !== "vezes";
@@ -858,9 +1154,9 @@ function abrirHabito(id = "") {
       const dados = {
         nome, freqTipo: $("#h-freq").value,
         dias: [...folhaConteudo.querySelectorAll("[data-dia-semana].on")].map(b => Number(b.dataset.diaSemana)),
-        vezesSemana: Math.min(7, Math.max(1, Number($("#h-vezes").value) || 3)),
-        metaQtd: Math.max(1, Number($("#h-meta").value) || 1),
-        unidade: $("#h-unidade").value.trim(), lembrete: $("#h-lembrete").value
+        vezesSemana: vezesH, metaQtd: metaH,
+        unidade: $("#h-unidade").value.trim(),
+        lembretes: lembretesH, lembrete: lembretesH[0] || "", lembretesDisparados: []
       };
       if (dados.freqTipo === "dias" && !dados.dias.length) { toast("Selecione pelo menos um dia."); return; }
       const l = habitos();
@@ -897,19 +1193,23 @@ function agendarAlarmesNativos() {
   if (!window.SynapseAndroid || !SynapseAndroid.agendar) return;
   const agora = Date.now(), limite = agora + 14 * 24 * 3600000, itens = [];
   tarefas().forEach(t => {
-    if (t.feito || !t.data || !t.hora || t.lembrete === "" || t.lembrete === null || t.lembrete === undefined) return;
-    const disparar = new Date(`${t.data}T${t.hora}:00`).getTime() - Number(t.lembrete) * 60000;
-    if (disparar > agora && disparar < limite)
-      itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(t.data) + " · " + t.hora });
+    if (t.feito || !t.data || !t.hora) return;
+    lembretesTarefa(t).forEach(m => {
+      const disparar = new Date(`${t.data}T${t.hora}:00`).getTime() - m * 60000;
+      if (disparar > agora && disparar < limite)
+        itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(t.data) + " · " + t.hora });
+    });
   });
   for (let d = 0; d < 14; d++) {
     const dia = somarDias(diaChave(), d);
     habitos().forEach(h => {
-      if (h.arquivado || !h.lembrete || !habitoAgendado(h, dia)) return;
+      if (h.arquivado || !habitoAgendado(h, dia)) return;
       if (d === 0 && habitoFeitoNoDia(h, dia)) return;
-      const disparar = new Date(`${dia}T${h.lembrete}:00`).getTime();
-      if (disparar > agora && disparar < limite)
-        itens.push({ quando: disparar, titulo: h.nome, sub: "hábito de hoje" });
+      lembretesHabito(h).forEach(hora => {
+        const disparar = new Date(`${dia}T${hora}:00`).getTime();
+        if (disparar > agora && disparar < limite)
+          itens.push({ quando: disparar, titulo: h.nome, sub: "hábito de hoje" });
+      });
     });
   }
   try { SynapseAndroid.agendar(JSON.stringify(itens)); } catch {}
@@ -919,25 +1219,32 @@ function conferirLembretes() {
   const lista = tarefas();
   let mudou = false;
   lista.forEach(t => {
-    if (t.feito || !t.data || !t.hora || t.lembrete === "" || t.lembrete === null || t.lembrete === undefined) return;
+    if (t.feito || !t.data || !t.hora) return;
+    if (!Array.isArray(t.lembretesDisparados)) t.lembretesDisparados = t.lembreteDisparado ? [t.lembreteDisparado] : [];
     const quando = new Date(`${t.data}T${t.hora}:00`);
-    const disparar = new Date(quando.getTime() - Number(t.lembrete) * 60000);
-    const chave = disparar.toISOString();
-    if (agora >= disparar && agora - disparar < 12 * 3600000 && t.lembreteDisparado !== chave) {
-      t.lembreteDisparado = chave; mudou = true;
-      avisar(t.titulo, fmtData(t.data) + " · " + t.hora);
-    }
+    lembretesTarefa(t).forEach(m => {
+      const disparar = new Date(quando.getTime() - m * 60000);
+      const chave = disparar.toISOString();
+      if (agora >= disparar && agora - disparar < 12 * 3600000 && !t.lembretesDisparados.includes(chave)) {
+        t.lembretesDisparados.push(chave); t.lembreteDisparado = chave; mudou = true;
+        avisar(t.titulo, fmtData(t.data) + " · " + t.hora);
+      }
+    });
   });
   if (mudou) salvarTarefas(lista);
   const hoje = diaChave();
   const hs = habitos(); let mudouH = false;
   hs.forEach(h => {
-    if (h.arquivado || !h.lembrete || !habitoAgendado(h, hoje) || habitoFeitoNoDia(h, hoje)) return;
-    const disparar = new Date(`${hoje}T${h.lembrete}:00`);
-    if (agora >= disparar && agora - disparar < 12 * 3600000 && h.lembreteDisparado !== hoje) {
-      h.lembreteDisparado = hoje; mudouH = true;
-      avisar(h.nome, "hábito de hoje");
-    }
+    if (h.arquivado || !habitoAgendado(h, hoje) || habitoFeitoNoDia(h, hoje)) return;
+    if (!Array.isArray(h.lembretesDisparados)) h.lembretesDisparados = [];
+    lembretesHabito(h).forEach(hora => {
+      const disparar = new Date(`${hoje}T${hora}:00`);
+      const chave = hoje + "T" + hora;
+      if (agora >= disparar && agora - disparar < 12 * 3600000 && !h.lembretesDisparados.includes(chave)) {
+        h.lembretesDisparados.push(chave); h.lembreteDisparado = chave; mudouH = true;
+        avisar(h.nome, "hábito de hoje");
+      }
+    });
   });
   if (mudouH) salvarHabitos(hs);
   agendarAlarmesNativos();
