@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:37 */
+/* SYNAPSE_VERSAO:39 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -58,11 +58,134 @@ function toast(msg, sub = "") {
 /* folha (pop-up) que sobe suave, tela limpa atrás */
 const folha = $("#folha"), folhaScrim = $("#folha-scrim"), folhaConteudo = $("#folha-conteudo");
 let folhaAberta = false, folhaAoFechar = null, folhaGeracao = 0, syncRenderPendente = false;
+
+/* ===== relógio analógico próprio: arrastar ponteiros, sem grade — 29/12 ===== */
+function relogioHTML(valor, limparRotulo = "", limparCampo = "") {
+  const atual = /^\d{2}:\d{2}$/.test(valor || "") ? valor : "";
+  const [h, m] = (atual || "08:00").split(":").map(Number);
+  const marcas = Array.from({ length: 60 }, (_, i) => {
+    const a = i * 6 * Math.PI / 180, grande = i % 5 === 0;
+    const r1 = grande ? 103 : 110, r2 = 117;
+    return `<line class="relogio-marca${grande ? " grande" : ""}" x1="${(130 + Math.sin(a) * r1).toFixed(1)}" y1="${(130 - Math.cos(a) * r1).toFixed(1)}" x2="${(130 + Math.sin(a) * r2).toFixed(1)}" y2="${(130 - Math.cos(a) * r2).toFixed(1)}"/>`;
+  }).join("");
+  const numeros = Array.from({ length: 12 }, (_, i) => {
+    const a = i * 30 * Math.PI / 180;
+    return `<text class="relogio-numero" x="${(130 + Math.sin(a) * 86).toFixed(1)}" y="${(130 - Math.cos(a) * 86).toFixed(1)}">${i === 0 ? 12 : i}</text>`;
+  }).join("");
+  return `
+  <div class="relogio ${atual ? "" : "vazio"}" data-relogio data-valor="${atual || "08:00"}" data-modo="hora">
+    <div class="relogio-topo">
+      <div class="relogio-digital" role="group" aria-label="Horário">
+        <button type="button" data-relogio-modo="hora" class="on" aria-label="Ajustar hora">${atual ? atual.slice(0, 2) : "--"}</button><span>:</span><button type="button" data-relogio-modo="minuto" aria-label="Ajustar minuto">${atual ? atual.slice(3) : "--"}</button>
+      </div>
+      ${limparRotulo ? `<button type="button" class="tf-opcao ${atual ? "" : "on"}" data-hora-limpar="${limparCampo}">${limparRotulo}</button>` : ""}
+    </div>
+    <div class="relogio-face" role="slider" tabindex="0" aria-label="Relógio, arraste o ponteiro" aria-valuetext="${atual || "sem horário"}">
+      <svg viewBox="0 0 260 260" aria-hidden="true">
+        <circle class="relogio-aro" cx="130" cy="130" r="124"/>
+        ${marcas}${numeros}
+        <g class="relogio-mao mao-hora" data-mao="hora" style="transform:rotate(${(h % 12) * 30 + m * .5}deg)">
+          <line x1="130" y1="140" x2="130" y2="68"/><circle cx="130" cy="68" r="7"/>
+        </g>
+        <g class="relogio-mao mao-minuto" data-mao="minuto" style="transform:rotate(${m * 6}deg)">
+          <line x1="130" y1="144" x2="130" y2="42"/><circle cx="130" cy="42" r="6"/>
+        </g>
+        <circle class="relogio-centro" cx="130" cy="130" r="5"/>
+      </svg>
+    </div>
+    <div class="relogio-controles">
+      <div class="relogio-segmento" role="group" aria-label="Ponteiro">
+        <button type="button" data-relogio-modo="hora" class="on">Hora</button>
+        <button type="button" data-relogio-modo="minuto">Minuto</button>
+      </div>
+      <div class="relogio-segmento" role="group" aria-label="Período">
+        <button type="button" data-relogio-periodo="0" class="${h < 12 ? "on" : ""}">00–11</button>
+        <button type="button" data-relogio-periodo="12" class="${h >= 12 ? "on" : ""}">12–23</button>
+      </div>
+    </div>
+    <p class="relogio-dica">Arraste o ponteiro</p>
+  </div>`;
+}
+function ligarRelogio(raiz, aoMudar) {
+  const el = raiz.querySelector("[data-relogio]");
+  if (!el) return;
+  const face = el.querySelector(".relogio-face");
+  const maoHora = el.querySelector('[data-mao="hora"]');
+  const maoMinuto = el.querySelector('[data-mao="minuto"]');
+  const botoesDigital = el.querySelectorAll(".relogio-digital [data-relogio-modo]");
+  let arrastando = false;
+  const partes = () => el.dataset.valor.split(":").map(Number);
+  function desenhar() {
+    const [h, m] = partes(), vazio = el.classList.contains("vazio");
+    maoHora.style.transform = `rotate(${(h % 12) * 30 + m * .5}deg)`;
+    maoMinuto.style.transform = `rotate(${m * 6}deg)`;
+    botoesDigital[0].textContent = vazio ? "--" : String(h).padStart(2, "0");
+    botoesDigital[1].textContent = vazio ? "--" : String(m).padStart(2, "0");
+    el.querySelectorAll("[data-relogio-modo]").forEach(b =>
+      b.classList.toggle("on", b.dataset.relogioModo === el.dataset.modo));
+    el.querySelectorAll("[data-relogio-periodo]").forEach(b =>
+      b.classList.toggle("on", Number(b.dataset.relogioPeriodo) === (h >= 12 ? 12 : 0)));
+    face.setAttribute("aria-valuetext", vazio ? "sem horário" : el.dataset.valor);
+  }
+  function aplicar(novo) {
+    if (novo === el.dataset.valor && !el.classList.contains("vazio")) return;
+    el.dataset.valor = novo;
+    el.classList.remove("vazio");
+    desenhar();
+    aoMudar(novo);
+    const m = Number(novo.slice(3));
+    if (el.dataset.modo === "hora" || m % 5 === 0) vibrar("leve");
+  }
+  function doPonteiro(e) {
+    const r = face.getBoundingClientRect();
+    const x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
+    if (Math.hypot(x, y) < 14) return;
+    const graus = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+    const [h, m] = partes();
+    if (el.dataset.modo === "hora") {
+      const nh = Math.round(graus / 30) % 12 + (h >= 12 ? 12 : 0);
+      aplicar(String(nh).padStart(2, "0") + ":" + String(m).padStart(2, "0"));
+    } else {
+      aplicar(String(h).padStart(2, "0") + ":" + String(Math.round(graus / 6) % 60).padStart(2, "0"));
+    }
+  }
+  face.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    arrastando = true;
+    el.classList.add("arrastando");
+    try { face.setPointerCapture(e.pointerId); } catch {}
+    doPonteiro(e);
+  });
+  face.addEventListener("pointermove", e => { if (arrastando) doPonteiro(e); });
+  const soltar = () => { arrastando = false; el.classList.remove("arrastando"); };
+  face.addEventListener("pointerup", soltar);
+  face.addEventListener("pointercancel", soltar);
+  face.addEventListener("keydown", e => {
+    if (!["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].includes(e.key)) return;
+    e.preventDefault();
+    const passo = (e.key === "ArrowUp" || e.key === "ArrowRight") ? 1 : -1;
+    const [h, m] = partes();
+    if (el.dataset.modo === "hora") aplicar(String((h + passo + 24) % 24).padStart(2, "0") + ":" + String(m).padStart(2, "0"));
+    else aplicar(String(h).padStart(2, "0") + ":" + String((m + passo + 60) % 60).padStart(2, "0"));
+  });
+  el.addEventListener("click", e => {
+    const modo = e.target.closest("[data-relogio-modo]");
+    if (modo) { el.dataset.modo = modo.dataset.relogioModo; vibrar("leve"); desenhar(); return; }
+    const periodo = e.target.closest("[data-relogio-periodo]");
+    if (periodo) {
+      const [h, m] = partes();
+      aplicar(String(h % 12 + Number(periodo.dataset.relogioPeriodo)).padStart(2, "0") + ":" + String(m).padStart(2, "0"));
+    }
+  });
+  desenhar();
+}
+
 function abrirFolha(html, aoMontar, aoFechar = null) {
   folhaGeracao++; /* invalida o fechamento anterior ainda em animação */
   folhaAoFechar = aoFechar;
   vibrar("leve");
   folhaConteudo.innerHTML = html;
+  folha.scrollTop = 0;
   folha.hidden = false; folhaScrim.hidden = false;
   /* conteúdo novo entra deslizando de baixo, sem apagar a folha */
   folhaConteudo.classList.remove("conteudo-entra");
@@ -1044,19 +1167,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         <div class="tf-mes">${dias}</div>`;
     }
     function horaHTML(campo) {
-      const atual = estado[campo];
-      const [h, m] = atual ? atual.split(":") : ["", ""];
-      const horas = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-      const minutos = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
-      return `
-        <div class="tf-hora-topo">
-          <span class="tf-hora-grande">${atual || "--:--"}</span>
-          <button type="button" class="tf-opcao ${!atual ? "on" : ""}" data-hora-limpar="${campo}">Sem ${campo === "hora" ? "hora" : "fim"}</button>
-        </div>
-        <div class="tf-grade tf-grade-horas">${horas.map(x =>
-          `<button type="button" class="tf-celula ${x === h ? "on" : ""}" data-hora-parte="${campo}" data-parte="h" data-valor="${x}">${x}</button>`).join("")}</div>
-        <div class="tf-grade tf-grade-minutos">${minutos.map(x =>
-          `<button type="button" class="tf-celula ${x === m ? "on" : ""}" data-hora-parte="${campo}" data-parte="m" data-valor="${x}">${x}</button>`).join("")}</div>`;
+      return relogioHTML(estado[campo], "Sem " + (campo === "hora" ? "hora" : "fim"), campo);
     }
     function painelHTML() {
       if (painelAberto === "data") return calendarioHTML();
@@ -1094,6 +1205,10 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       if (!painelAberto) { painelEl.hidden = true; painelEl.innerHTML = ""; return; }
       painelEl.hidden = false;
       painelEl.innerHTML = `<div class="tf-painel-inner">${painelHTML()}</div>`;
+      if (painelAberto === "hora" || painelAberto === "fim") {
+        const campo = painelAberto;
+        ligarRelogio(painelEl, novo => { estado[campo] = novo; chipsEl.innerHTML = chipsHTML(); });
+      }
     }
     function desenharChecklist(focarUltimo = false) {
       const feitos = estado.checklist.filter(c => c.feito).length;
@@ -1131,13 +1246,6 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       }
       const limpar = e.target.closest("[data-hora-limpar]");
       if (limpar) { estado[limpar.dataset.horaLimpar] = ""; vibrar("leve"); desenhar(); return; }
-      const parte = e.target.closest("[data-hora-parte]");
-      if (parte) {
-        const campo = parte.dataset.horaParte;
-        const [h = "08", m = "00"] = (estado[campo] || "").split(":");
-        estado[campo] = parte.dataset.parte === "h" ? parte.dataset.valor + ":" + (m || "00") : (h || "08") + ":" + parte.dataset.valor;
-        vibrar("leve"); desenhar(); return;
-      }
       const intervalo = e.target.closest("[data-intervalo]");
       if (intervalo) {
         estado.intervalo = Math.min(99, Math.max(1, estado.intervalo + Number(intervalo.dataset.intervalo)));
@@ -1314,7 +1422,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
         ${filhas.length ? filhas.map(f => ramo(f, 0)).join("") : `<div class="det-sem-sub">Nenhuma subtarefa.</div>`}
         <div class="det-nova-sub">
           <input id="det-nova-sub-texto" autocomplete="off" placeholder="Nova subtarefa" aria-label="Nova subtarefa de ${esc(t.titulo)}">
-          <button id="det-nova-sub-add">+&nbsp; Adicionar</button>
+          <button id="det-nova-sub-add" aria-label="Adicionar subtarefa" title="Adicionar subtarefa" disabled>+</button>
         </div>
       </div>
       <button class="salvar tf-salvar" id="det-concluir">${t.feito ? "Reabrir tarefa" : "Concluir tarefa"}</button>
@@ -1371,7 +1479,9 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
       const novoCampo = $("#det-nova-sub-texto");
       if (novoCampo) novoCampo.focus({ preventScroll: true });
     };
-    $("#det-nova-sub-add").addEventListener("click", adicionar);
+    const btnAdd = $("#det-nova-sub-add");
+    campo.addEventListener("input", () => { btnAdd.disabled = !campo.value.trim(); });
+    btnAdd.addEventListener("click", adicionar);
     campo.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); adicionar(); } });
   }
   abrirFolha("", desenhar);
@@ -1630,10 +1740,8 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
       <div><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" placeholder="Ex.: páginas" value="${esc(h.unidade)}"></div>
       <div><label>Lembretes</label>
         <div id="h-lembretes"></div>
-        <div class="tf-hora-topo lemb-hora-topo"><span class="tf-hora-grande" id="h-hora-nova">${horaNova}</span>
-        <button type="button" class="tf-add-item" id="h-lembrete-add">+&nbsp; Adicionar</button></div>
-        <div class="tf-grade tf-grade-horas" id="h-horas"></div>
-        <div class="tf-grade tf-grade-minutos" id="h-minutos"></div>
+        <div id="h-relogio">${relogioHTML(horaNova)}</div>
+        <button type="button" class="tf-add-item lemb-adicionar" id="h-lembrete-add">+&nbsp; Adicionar lembrete</button>
       </div>
     </div>
     <button class="salvar" id="h-salvar">Salvar</button>
@@ -1644,14 +1752,9 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         ? `<div class="lemb-ativos">${lembretesH.map(x =>
             `<button type="button" class="lemb-ativo" data-h-lembrete-remover="${x}">${x}<span aria-hidden="true">✕</span></button>`).join("")}</div>`
         : `<p class="quando">Sem lembrete.</p>`;
-      $("#h-hora-nova").textContent = horaNova;
-      const [hh, mm] = horaNova.split(":");
-      $("#h-horas").innerHTML = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")).map(x =>
-        `<button type="button" class="tf-celula ${x === hh ? "on" : ""}" data-h-hora="${x}">${x}</button>`).join("");
-      $("#h-minutos").innerHTML = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"].map(x =>
-        `<button type="button" class="tf-celula ${x === mm ? "on" : ""}" data-h-minuto="${x}">${x}</button>`).join("");
     };
     desenharLembretesH();
+    ligarRelogio($("#h-relogio"), novo => { horaNova = novo; });
     folhaConteudo.addEventListener("click", e => {
       const step = e.target.closest("[data-h-step]");
       if (step) {
@@ -1662,10 +1765,6 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
       }
       const remover = e.target.closest("[data-h-lembrete-remover]");
       if (remover) { lembretesH = lembretesH.filter(x => x !== remover.dataset.hLembreteRemover); vibrar("leve"); desenharLembretesH(); return; }
-      const hora = e.target.closest("[data-h-hora]");
-      if (hora) { horaNova = hora.dataset.hHora + ":" + horaNova.split(":")[1]; vibrar("leve"); desenharLembretesH(); return; }
-      const minuto = e.target.closest("[data-h-minuto]");
-      if (minuto) { horaNova = horaNova.split(":")[0] + ":" + minuto.dataset.hMinuto; vibrar("leve"); desenharLembretesH(); return; }
       if (e.target.closest("#h-lembrete-add")) {
         if (!lembretesH.includes(horaNova)) lembretesH = [...lembretesH, horaNova].sort();
         vibrar("leve"); desenharLembretesH();
