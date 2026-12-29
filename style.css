@@ -1996,28 +1996,6 @@ body.fin-rapido-aberto #app{overflow:hidden}
 .fin-conta-patrimonial{font-size:11px;line-height:1.35;font-weight:300;
   letter-spacing:.03em;color:#454545;white-space:nowrap}
 
-/* escrita: digitar não anima nem duplica letra (a cópia com máscara
-   por cima da letra real piscava e travava — fora). Só o apagar tem
-   fantasma único subindo desvanecendo, quando a letra real já sumiu.
-   Um elemento animado por tecla apagada, só transform/opacity. */
-.escrita-camada{position:fixed;inset:0;z-index:76;pointer-events:none;overflow:hidden}
-.escrita-letra{position:fixed;left:0;top:0;pointer-events:none;white-space:pre}
-.escrita-letra span{position:relative;display:inline-block;
-  animation:escrita-apaga var(--escrita-dur,.26s) cubic-bezier(.45,0,.75,.35) both}
-/* nomes alternados (apaga/apaga-b) reiniciam a animação do nó
-   reaproveitado sem forçar layout; sem will-change */
-.escrita-letra.apagando.alt span{animation-name:escrita-apaga-b}
-@keyframes escrita-apaga{
-  0%{opacity:.9;transform:translate3d(0,0,0)}
-  100%{opacity:0;transform:translate3d(0,-10px,0)}}
-@keyframes escrita-apaga-b{
-  0%{opacity:.9;transform:translate3d(0,0,0)}
-  100%{opacity:0;transform:translate3d(0,-10px,0)}}
-.escrita-espelho{position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none;
-  box-sizing:border-box;border-style:solid;border-color:transparent;
-  white-space:pre-wrap;overflow:hidden}
-@media (prefers-reduced-motion:reduce){.escrita-camada{display:none}}
-
 /* ===== pop-ups cápsula flutuante preta — 29/12 (pacote v86) =====
    Escolha dele no mockup 4, mais preto: todo pop-up (folha de
    tarefa/detalhe/hábito/journal/objetivo/captura/personalizar/
