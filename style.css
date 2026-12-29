@@ -466,3 +466,17 @@ button:active{transform:scale(.96);transition-duration:.06s}
   #app{scroll-behavior:auto}
   body.toast-on #app{translate:none}
 }
+
+/* abertura harmoniosa: direto na Home, sem introdução; elementos entram em cascata suave */
+@keyframes home-entra{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes home-alca{from{opacity:0;transform:translate(-8px,-50%)}to{opacity:1;transform:translate(0,-50%)}}
+@keyframes home-rodape{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#app.home .atividade{animation:home-entra .9s var(--saida) .06s backwards}
+#app.home .linha{animation:linha .85s var(--saida) .42s backwards;transform-origin:left}
+#app.home .capturar{animation:home-entra .8s var(--saida) .56s backwards}
+#app.home .captura-tipos{animation:none}
+#app.home .captura-tipos button{animation:home-entra .75s var(--saida) backwards}
+#app.home .captura-tipos button:nth-child(1){animation-delay:.7s}
+#app.home .captura-tipos button:nth-child(2){animation-delay:.82s}
+#handle{animation:home-alca .85s var(--saida) .48s backwards}
+#foot{animation:home-rodape .85s var(--saida) .86s backwards}
