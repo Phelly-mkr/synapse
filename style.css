@@ -1996,47 +1996,29 @@ body.fin-rapido-aberto #app{overflow:hidden}
 .fin-conta-patrimonial{font-size:11px;line-height:1.35;font-weight:300;
   letter-spacing:.03em;color:#454545;white-space:nowrap}
 
-/* escrita animada: a letra nasce abaixo, desvanece subindo até pousar
-   exatamente sobre ela mesma e então se funde ao texto real; a apagada
-   desvanece subindo. Só transform/opacity, sem segurar a tecla. */
+/* escrita animada: a letra só desvanece ao aparecer, sem subir nem
+   se mexer (pedido dele 29/12, a subida travava); a apagada sobe
+   desvanecendo. Aparecer anima só opacity e a máscara é estática —
+   metade dos elementos animados por tecla. */
 .escrita-camada{position:fixed;inset:0;z-index:76;pointer-events:none;overflow:hidden}
 .escrita-letra{position:fixed;left:0;top:0;pointer-events:none;white-space:pre}
 .escrita-letra span{position:relative;display:inline-block;
-  animation:escrita-entra var(--escrita-dur,.34s) cubic-bezier(.16,1,.3,1) both}
+  animation:escrita-entra var(--escrita-dur,.22s) cubic-bezier(.25,.6,.35,1) both}
 /* nomes alternados (entra/entra-b) reiniciam a animação do nó
    reaproveitado sem forçar layout; sem will-change: com dezenas de
    letras vivas ele explodia o número de camadas do compositor */
 .escrita-letra.alt span{animation-name:escrita-entra-b}
-.escrita-letra.alt .mascara{animation-name:escrita-mascara-b}
 .escrita-letra.apagando.alt span{animation-name:escrita-apaga-b}
-/* máscara na cor do fundo do campo, em elemento separado pra não
-   desvanecer junto: esconde a letra real enquanto a animada sobe,
-   senão as duas aparecem duplicadas no meio do caminho */
-.escrita-letra .mascara{position:absolute;left:-1px;right:-1px;top:-13px;bottom:-2px;
-  background:var(--escrita-fundo,transparent);
-  animation:escrita-mascara var(--escrita-dur,.34s) cubic-bezier(.16,1,.3,1) both}
-@keyframes escrita-mascara{
-  0%{opacity:1;transform:translate3d(0,12px,0)}
-  45%{transform:translate3d(0,4px,0)}
-  72%{opacity:1;transform:translate3d(0,0,0)}
-  100%{opacity:0;transform:translate3d(0,0,0)}}
-@keyframes escrita-mascara-b{
-  0%{opacity:1;transform:translate3d(0,12px,0)}
-  45%{transform:translate3d(0,4px,0)}
-  72%{opacity:1;transform:translate3d(0,0,0)}
-  100%{opacity:0;transform:translate3d(0,0,0)}}
+/* máscara estática na cor do fundo: esconde a letra real enquanto a
+   animada desvanece por cima; quando a animada chega a opacity 1 ela
+   é idêntica à real, então remover a máscara no fim é invisível.
+   Sem animação própria = um elemento animado a menos por tecla. */
+.escrita-letra .mascara{position:absolute;left:-1px;right:-1px;top:-2px;bottom:-2px;
+  background:var(--escrita-fundo,transparent)}
 .escrita-letra.apagando span{animation-name:escrita-apaga;animation-duration:var(--escrita-dur,.26s);
   animation-timing-function:cubic-bezier(.45,0,.75,.35)}
-@keyframes escrita-entra{
-  0%{opacity:0;transform:translate3d(0,12px,0)}
-  45%{opacity:.72;transform:translate3d(0,4px,0)}
-  72%{opacity:1;transform:translate3d(0,0,0)}
-  100%{opacity:0;transform:translate3d(0,0,0)}}
-@keyframes escrita-entra-b{
-  0%{opacity:0;transform:translate3d(0,12px,0)}
-  45%{opacity:.72;transform:translate3d(0,4px,0)}
-  72%{opacity:1;transform:translate3d(0,0,0)}
-  100%{opacity:0;transform:translate3d(0,0,0)}}
+@keyframes escrita-entra{from{opacity:0}to{opacity:1}}
+@keyframes escrita-entra-b{from{opacity:0}to{opacity:1}}
 @keyframes escrita-apaga{
   0%{opacity:.9;transform:translate3d(0,0,0)}
   100%{opacity:0;transform:translate3d(0,-10px,0)}}
@@ -2305,3 +2287,214 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
 @media (prefers-reduced-motion:reduce){
   #folha,#folha.on,.seletor-painel,
   #seletor-overlay.on .seletor-painel{transition:none}}
+
+/* ===== v98: Objetivos guardar/resgatar com conta =====
+   Conta de origem ao guardar, destino ao resgatar, saldo visível
+   em cada conta e prévia do saldo depois. Quadrado arredondado,
+   preto sólido, cascata curta, só transform/opacity no movimento. */
+.objetivo-contas{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.objetivo-conta{display:grid;grid-template-columns:42px minmax(0,1fr) auto 18px;
+  align-items:center;gap:14px;width:100%;text-align:left;background:#050505;
+  border:1px solid #262626;border-radius:18px;padding:13px 15px;color:#fff;
+  animation:bloco-entra .38s var(--saida) both;animation-delay:calc(var(--i)*45ms);
+  transition:transform .22s var(--saida),opacity .2s var(--saida),border-color .22s var(--saida)}
+.objetivo-conta:active{transform:scale(.985);opacity:.82}
+.objetivo-conta.on{border-color:#fff;background:#000}
+.objetivo-conta .fin-logo{width:42px;height:42px;border-radius:14px;padding:0}
+.objetivo-conta-texto{min-width:0}
+.objetivo-conta-texto .nome{display:block;font-size:17px;line-height:1.35;font-weight:400;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.objetivo-conta-saldo{display:flex;flex-direction:column;align-items:flex-end;gap:2px;
+  font-size:16px;line-height:1.3;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+.objetivo-conta-saldo small{font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  color:#555;font-weight:600}
+.objetivo-conta-marca{width:16px;height:16px;border:1.5px solid #3a3a3a;border-radius:6px;
+  position:relative;transition:transform .24s var(--saida),opacity .2s var(--saida)}
+.objetivo-conta.on .objetivo-conta-marca{border-color:#fff;background:#fff;transform:scale(1.06)}
+.objetivo-conta.on .objetivo-conta-marca::after{content:"";position:absolute;left:4px;top:1px;
+  width:5px;height:9px;border:solid #000;border-width:0 2px 2px 0;transform:rotate(42deg)}
+.objetivo-sem-conta{margin-top:10px;border:1px solid #262626;border-radius:18px;
+  padding:16px;color:#9a9a9a;font-size:15px;line-height:1.55;background:#050505;
+  animation:bloco-entra .38s var(--saida) both}
+.objetivo-previa{margin:18px 2px 0;color:#8a8a8a;font-size:14px;line-height:1.55;min-height:22px}
+.objetivo-previa.erro{color:#ff5a4e}
+.objetivo-previa.troca{animation:valor-sobe .28s var(--saida) both}
+@media (prefers-reduced-motion:reduce){
+  .objetivo-conta,.objetivo-sem-conta,.objetivo-previa.troca{animation:none;transition:none}
+  .objetivo-conta-marca{transition:none}
+}
+#o-tipo button.on{background:#fff!important;color:#000!important;border-color:#fff!important}
+.objetivo-adicionar{white-space:nowrap}
+.objetivo-conta-marca{display:flex;align-items:center;justify-content:center;
+  color:#000;font-size:12px;font-weight:800;line-height:1}
+.objetivo-conta.on .objetivo-conta-marca::after{content:"";position:absolute;
+  left:5px;top:2px;width:4px;height:8px;border:solid #000;border-width:0 2px 2px 0;
+  transform:rotate(42deg)}
+
+/* ===== v99: dock do mockup em todas as áreas =====
+   Mesmo dock flutuante de Finanças (respiro 10px, raio 36, preto
+   sólido, sem X e sem pontinho) em Tarefas, Hábitos, Journal,
+   Objetivos e Captura. Compacto mostra o essencial do mockup;
+   arrastar pra cima maximiza pra configuração completa. */
+#folha.dock-area{
+  left:10px!important;right:10px!important;
+  bottom:calc(10px + var(--kb,0px) + env(safe-area-inset-bottom,0px))!important;
+  top:auto!important;border:1px solid #2e2e2e;border-radius:36px;
+  background:#000;max-height:min(92dvh,calc(100dvh - var(--kb,0px) - 20px));
+  overflow-y:auto;padding:24px 22px 20px}
+#folha.dock-area.maximizada{max-height:calc(100dvh - var(--kb,0px) - 20px)}
+.dock-k{color:#8b8b8b;font-size:11.5px;letter-spacing:.14em;
+  text-transform:uppercase;display:flex;align-items:center;
+  animation:bloco-entra .38s var(--saida) both}
+.dock-ponto{width:8px;height:8px;border-radius:50%;margin-right:8px;flex:none}
+.dock-titulo-linha{display:flex;justify-content:space-between;
+  align-items:flex-end;gap:16px;margin-top:8px;
+  animation:bloco-entra .42s var(--saida) both}
+.dock-titulo-linha h2{font-size:27px;font-weight:300;line-height:1.18;margin:0;
+  min-width:0;overflow-wrap:anywhere}
+.dock-so-max{display:none}
+#folha.dock-area.maximizada .dock-so-max{display:flex}
+.dock-rotulo-completo{display:none}
+#folha.dock-area.maximizada .dock-rotulo-compacto{display:none}
+#folha.dock-area.maximizada .dock-rotulo-completo{display:inline}
+.dock-linhas{margin:8px 0 2px}
+.dock-linha{display:flex;width:100%;justify-content:space-between;
+  align-items:center;gap:18px;padding:14px 2px;text-align:left;
+  border-bottom:1px solid #222;color:#fff;font-size:15.5px;
+  animation:bloco-entra .42s var(--saida) both;
+  transition:transform .2s var(--saida),opacity .2s var(--saida)}
+.dock-linha:last-child{border-bottom:0}
+.dock-linha span{color:#8b8b8b}
+.dock-linha strong{font-weight:400;text-align:right;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dock-linha:active{transform:scale(.985);opacity:.82}
+#folha.dock-area.maximizada .dock-linhas,
+#folha.dock-area.maximizada .dock-lembrete-linha{display:none}
+#folha.dock-area .salvar{margin-top:16px;min-height:56px;
+  border-radius:18px!important;font-size:16.5px;font-weight:700}
+#folha.dock-area:not(.maximizada) .dock-completo{display:none!important}
+
+/* Tarefa compacta igual ao painel 2 do mockup */
+#folha.dock-tarefa:not(.maximizada) .tf-titulo{
+  margin-top:8px;border:0;padding:0;font-size:27px;font-weight:300;line-height:1.2}
+#folha.dock-tarefa:not(.maximizada) .tf-notas,
+#folha.dock-tarefa:not(.maximizada) .tf-check,
+#folha.dock-tarefa:not(.maximizada) .acoes{display:none!important}
+#folha.dock-tarefa .tf-chips{gap:8px;margin-top:16px}
+#folha.dock-tarefa:not(.maximizada) .tf-chip{
+  flex-direction:row;align-items:center;padding:10px 13px;min-height:42px;
+  border:1px solid #333;border-radius:14px!important;background:#050505}
+#folha.dock-tarefa:not(.maximizada) .tf-chip-nome{display:none}
+#folha.dock-tarefa:not(.maximizada) .tf-chip-valor{font-size:14px;color:#ddd}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="data"]{
+  background:#fff;border-color:#fff}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="data"] .tf-chip-valor{
+  color:#000;font-weight:600}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="fim"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="lista"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="pai"]{display:none}
+#folha.dock-tarefa .tf-painel{border-radius:24px;background:#050505}
+#folha.dock-detalhe .det-chips{margin-top:16px}
+#folha.dock-detalhe .det-titulo{font-size:27px;font-weight:300}
+
+/* Hábito compacto igual ao painel 3 do mockup */
+#folha.dock-habito:not(.maximizada) .texto,
+#folha.dock-habito:not(.maximizada) .historico,
+#folha.dock-habito:not(.maximizada) .historico-legenda,
+#folha.dock-habito:not(.maximizada) .h-freq-bloco,
+#folha.dock-habito:not(.maximizada) #h-vezes-bloco,
+#folha.dock-habito:not(.maximizada) .h-lembretes-bloco,
+#folha.dock-habito:not(.maximizada) .acoes{display:none!important}
+#folha.dock-habito .habito-form{margin-top:8px;gap:14px}
+#folha.dock-habito:not(.maximizada) .habito-form{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:14px 16px}
+#folha.dock-habito:not(.maximizada) .h-nome-bloco,
+#folha.dock-habito:not(.maximizada) #h-dias-bloco{grid-column:1/-1}
+#folha.dock-habito:not(.maximizada) #h-dias-bloco{display:block!important}
+#folha.dock-habito:not(.maximizada) .habito-form label{display:none}
+#folha.dock-habito:not(.maximizada) #h-nome{
+  background:none;border:0;padding:0;min-height:0;
+  font-size:27px;font-weight:300;line-height:1.2}
+#folha.dock-habito:not(.maximizada) .dias-semana{
+  display:grid;grid-template-columns:repeat(7,1fr);gap:7px;margin:0}
+#folha.dock-habito:not(.maximizada) .dias-semana button{
+  min-height:44px;padding:11px 0;border:1px solid #333;border-radius:12px!important;
+  background:#050505;color:#bbb;font-size:13.5px;text-transform:uppercase}
+#folha.dock-habito:not(.maximizada) .dias-semana button.on{
+  background:#fff;color:#000;border-color:#fff;font-weight:700}
+#folha.dock-habito:not(.maximizada) .h-meta-bloco .tf-intervalo{
+  margin:0;gap:8px;flex-direction:row-reverse}
+#folha.dock-habito:not(.maximizada) .h-meta-bloco .tf-intervalo strong{
+  order:3;font-size:52px;font-weight:200;line-height:1;min-width:34px;text-align:left}
+#folha.dock-habito:not(.maximizada) .h-meta-bloco .tf-intervalo button{
+  width:44px;height:44px;border:1px solid #333;border-radius:14px!important;background:#050505}
+#folha.dock-habito:not(.maximizada) .h-unidade-bloco input{
+  width:92px;background:none;border:0;padding:0;min-height:0;
+  color:#9a9a9a;font-size:15px}
+#folha.dock-habito .dock-lembrete-linha{margin-top:8px}
+
+/* Journal e Captura: texto grande direto no dock */
+#folha.dock-journal .dock-texto,#folha.dock-captura .dock-texto{
+  width:100%;margin-top:14px;background:none;border:0;border-radius:0;
+  padding:0;min-height:150px;color:#fff;
+  font:300 22px/1.5 Manrope,sans-serif;resize:none;outline:none}
+#folha.dock-captura .capsulas{margin-top:16px}
+#folha.dock-captura .capsulas button{
+  border:1px solid #333;border-radius:14px!important;background:#050505;
+  min-height:42px;padding:10px 13px}
+#folha.dock-captura .capsulas button.on{
+  background:#fff;color:#000;border-color:#fff;font-weight:600}
+
+/* Objetivos: nome/meta no compacto, conta completa ao maximizar */
+#folha.dock-objetivo .form{margin-top:16px;gap:14px}
+#folha.dock-objetivo:not(.maximizada) .o-nome-bloco input{
+  background:none;border:0;padding:0;min-height:0;
+  font-size:27px;font-weight:300;line-height:1.2}
+#folha.dock-objetivo:not(.maximizada) .o-nome-bloco label{display:none}
+.dock-valor-resumo{font-size:22px;font-weight:200;line-height:1.15;
+  text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dock-valor-resumo small{font-size:13px;color:#8b8b8b}
+#folha.dock-objetivo .capsulas{margin-top:16px}
+#folha.dock-objetivo .capsulas button{
+  border:1px solid #333;border-radius:14px!important;background:#050505;
+  min-height:42px;padding:10px 13px}
+#folha.dock-listas .lista{margin-top:14px}
+#folha.dock-listas .form{margin-top:16px}
+@media (max-height:740px){
+  #folha.dock-area{padding-top:18px}
+  .dock-titulo-linha h2,#folha.dock-tarefa:not(.maximizada) .tf-titulo,
+  #folha.dock-habito:not(.maximizada) #h-nome{font-size:24px}
+  #folha.dock-journal .dock-texto,#folha.dock-captura .dock-texto{min-height:110px}
+}
+@media (prefers-reduced-motion:reduce){
+  .dock-k,.dock-titulo-linha,.dock-linha{animation:none;transition:none}
+  .dock-linha:active{transform:none}
+}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="data"]{order:1}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="hora"]{order:2}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="prioridade"]{order:3}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="lembrete"]{order:4}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="recorrencia"]{order:5}
+#folha.dock-habito:not(.maximizada) .h-meta-bloco .tf-intervalo{flex-direction:row}
+#folha.dock-habito:not(.maximizada) .h-meta-bloco .tf-intervalo strong{order:1}
+#folha.dock-habito:not(.maximizada) .h-meta-bloco .tf-intervalo button[data-h-step="meta|-1"]{order:2}
+#folha.dock-habito:not(.maximizada) .h-meta-bloco .tf-intervalo button[data-h-step="meta|1"]{order:3}
+
+
+/* ===== v100: dock sem reflexo + apagar no teclado =====
+   Correção dele: a borda clara do dock parecia reflexo. Preto
+   sólido de ponta a ponta, sem borda, contorno ou sombra; o
+   teclado de valor ganha apagar visível (ícone solto, sem caixa),
+   com o mesmo toque assentando dos números. */
+#folha,#folha.dock-area,#folha.fin-transacao-dock:not(.maximizada),
+.seletor-painel{border:0!important;outline:0!important;
+  box-shadow:none!important;background:#000!important}
+.fin-valor-teclado .horario-tecla.apagar{
+  display:flex;align-items:center;justify-content:center;color:#d8d8d8}
+.fin-valor-teclado .horario-tecla.apagar svg{width:30px;height:30px;
+  transition:transform .18s var(--saida),opacity .18s var(--saida)}
+.fin-valor-teclado .horario-tecla.apagar:active{color:#fff}
+.fin-valor-teclado .horario-tecla.apagar:active svg{transform:scale(.86)}
+@media (prefers-reduced-motion:reduce){
+  .fin-valor-teclado .horario-tecla.apagar svg{transition:none}
+  .fin-valor-teclado .horario-tecla.apagar:active svg{transform:none}}

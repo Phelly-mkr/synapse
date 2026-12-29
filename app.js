@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:97 */
+/* SYNAPSE_VERSAO:101 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -60,8 +60,8 @@ function vibrar(tipo = "leve") {
 
 /* notificação Linha: linha branca no topo como barra de tempo, texto discreto embaixo, sem caixa */
 function toast(msg, sub = "") {
-  if (/^(Informe|Escreva|Selecione|Valor maior|Valor guardado inválido)/.test(msg)) vibrar("erro");
-  else if (/(salva|salvo|concluída|criad|adicionado|removid|apagad|atingida)/.test(msg)) vibrar("sucesso");
+  if (/^(Informe|Escreva|Selecione|Valor maior|Valor guardado inválido|Saldo insuficiente|Cadastre uma conta|Resgate o valor)/.test(msg)) vibrar("erro");
+  else if (/(salva|salvo|concluída|criad|adicionado|removid|apagad|atingida|guardado|resgatado)/.test(msg)) vibrar("sucesso");
   const t = $("#toast");
   t.querySelector(".toast-titulo").textContent = msg;
   const elSub = t.querySelector(".toast-sub");
@@ -274,6 +274,13 @@ function ligarHorario(raiz, aoMudar, aoConfirmar = null, aoLimpar = null) {
   desenhar();
 }
 
+function dockCabecalho(cor, rotulo) {
+  return `<div class="dock-k"><span class="dock-ponto" style="background:${cor}"></span><span>${rotulo}</span></div>`;
+}
+function dockMaximizar() {
+  folha.classList.add("maximizada");
+  folha.scrollTop = 0;
+}
 function abrirFolha(html, aoMontar, aoFechar = null, opcoes = null) {
   folhaGeracao++; /* invalida o fechamento anterior ainda em animação */
   folhaAoFechar = aoFechar;
@@ -303,7 +310,7 @@ function fecharFolha() {
   if (!folhaAberta) return;
   congelarKb(460);
   folhaAberta = false;
-  folha.classList.remove("maximizada", "tem-maximizar", "fin-transacao-dock");
+  folha.classList.remove("maximizada", "tem-maximizar", "fin-transacao-dock", "dock-area", "dock-tarefa", "dock-habito", "dock-journal", "dock-objetivo", "dock-captura", "dock-listas", "dock-detalhe");
   folhaAoMaximizar = null;
   const geracao = folhaGeracao;
   const aoFechar = folhaAoFechar; folhaAoFechar = null;
@@ -461,9 +468,9 @@ gestoFolha(folha, folhaScrim, {
 
 /* animação da escrita em todo campo de texto do Synapse — 29/12
    O valor entra na hora, sem segurar tecla nenhuma: uma camada leve
-   desenha só a letra recém-digitada desvanecendo de baixo pra cima
-   (nasce 12px abaixo, sobe clareando e pousa sobre ela mesma) e a
-   letra apagada desvanecendo pra cima.
+   desenha só a letra recém-digitada desvanecendo no lugar, sem subir
+   (pedido dele 29/12: a subida travava; aparecer é só opacity, com
+   máscara estática) e a letra apagada subindo desvanecendo.
    Otimizada pra digitação rápida (v88): o evento de input não mede
    layout nenhum — só enfileira; a medição acontece uma vez por quadro
    no requestAnimationFrame, com estilo/fundo do campo em cache, um
@@ -613,13 +620,14 @@ gestoFolha(folha, folhaScrim, {
     const pontos = posicoes(trabalho, c, r);
     /* duração dinâmica: digitação rápida encurta a animação pra letra
        pousar antes da próxima e nunca empilhar camada viva */
-    const base = apagando ? 260 : 340;
-    const dur = Math.max(apagando ? 140 : 170,
+    const base = apagando ? 260 : 220;
+    const dur = Math.max(apagando ? 140 : 110,
       Math.min(base, Math.round(base * cadencia / 140)));
     const passo = Math.min(14, Math.round(dur / 24));
+    const lote = [];
     caracteres.forEach((caractere, ordem) => {
       if (!caractere.trim()) return;
-      while (ativas.size >= 28) soltar(ativas.values().next().value.no);
+      while (ativas.size >= 18) soltar(ativas.values().next().value.no);
       const no = pegarNo();
       const atraso = Math.min(ordem * passo, 140);
       /* alterna o nome da animação (entra/entra-b) a cada reuso:
@@ -632,16 +640,20 @@ gestoFolha(folha, folhaScrim, {
         `--escrita-fundo:${c.fundo};--escrita-dur:${dur}ms;` +
         `transform:translate3d(${r.left + pontos[ordem].x}px,${r.top + pontos[ordem].y}px,0)`;
       no.mascara.style.display = apagando ? "none" : "";
-      no.mascara.style.animationDelay = atraso + "ms";
       no.span.textContent = caractere;
       no.span.style.animationDelay = atraso + "ms";
       camada.append(no.wrap);
       const item = { el, no, x: pontos[ordem].x, y: pontos[ordem].y };
       no.item = item;
       ativas.add(item);
-      /* rede de segurança se animationend não disparar (aba oculta) */
-      setTimeout(() => { if (no.item === item) soltar(no); }, dur + atraso + 120);
+      lote.push(item);
     });
+    /* rede de segurança se animationend não disparar: um timer por
+       lote, não um por letra */
+    if (lote.length)
+      setTimeout(() => {
+        for (const item of lote) if (item.no.item === item) soltar(item.no);
+      }, dur + 260);
   }
 
   function drenar() {
@@ -664,7 +676,7 @@ gestoFolha(folha, folhaScrim, {
       el, apagando, indice,
       valor: el.value,
       caracteres: Array.from(apagando ? removido : inserido)
-        .slice(0, apagando ? 12 : 28)
+        .slice(0, apagando ? 12 : 18)
     });
     if (!quadroMarcado) {
       quadroMarcado = true;
@@ -1036,7 +1048,7 @@ function blocoObjetivoHTML() {
           <div class="objetivo-pct">${pct}%</div>
         </div>
         <div class="objetivo-trilho" aria-hidden="true"><div class="objetivo-barra" style="transform:scaleX(${pct / 100})"></div></div>
-        <button class="objetivo-adicionar" data-home-objetivo-valor="${o.id}">+/−&nbsp; Valor</button>
+        <button class="objetivo-adicionar" data-home-objetivo-valor="${o.id}">Guardar / Resgatar</button>
       </div>`;
     }).join("") +
     (lista.length > visiveis.length ? `<div class="bloco-mais">+ ${lista.length - visiveis.length} objetivo${lista.length - visiveis.length > 1 ? "s" : ""}</div>` : "");
@@ -1646,9 +1658,8 @@ function telaTarefas() {
 function abrirListas() {
   const listas = listasTarefas();
   abrirFolha(`
-    <div class="folha-topo">
-      <div><div class="kick">Tarefas</div><div class="folha-titulo">Listas.</div></div>
-    </div>
+    ${dockCabecalho("#ffd60a", "Tarefas")}
+    <div class="dock-titulo-linha"><h2>Listas</h2></div>
     <div class="lista">${listas.map(l => `
       <div class="item"><span class="nome">${esc(l.nome)}</span>
       ${l.id !== "entrada" ? `<button class="mini-apagar" data-apagar-lista="${l.id}" aria-label="Apagar lista ${esc(l.nome)}">✕</button>` : `<span class="quando">padrão</span>`}
@@ -1670,7 +1681,7 @@ function abrirListas() {
       if (tarefaListaFiltro === id) tarefaListaFiltro = "todas";
       fecharFolha(); toast("Lista apagada.", "Tarefas movidas para Entrada."); setTimeout(telaTarefas, 200);
     }));
-  });
+  }, null, { classe: "dock-area dock-listas" });
 }
 
 function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = null) {
@@ -1698,13 +1709,13 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
 
   abrirFolha(`
     <div class="tf">
-    <div class="folha-topo">
-      <div><div class="kick">Tarefas</div><div class="folha-titulo">${existente ? "Editar tarefa." : "Nova tarefa."}</div></div>
-    </div>
+    ${dockCabecalho("#ffd60a", existente ? "Editar tarefa" : "Tarefa")}
+    <div class="dock-titulo-linha dock-so-max"><h2>${existente ? "Editar tarefa" : "Nova tarefa"}</h2></div>
     <input id="tf-titulo" class="tf-titulo" autocomplete="off" placeholder="Nome da tarefa" value="${esc(t.titulo)}">
     <textarea id="tf-notas" class="tf-notas" rows="1" placeholder="Notas">${esc(t.notas)}</textarea>
     <div class="tf-chips" id="tf-chips"></div>
     <div class="tf-painel" id="tf-painel" hidden></div>
+    <div class="dock-linhas" id="tf-dock-linhas"></div>
     <div class="tf-check">
       <div class="tf-check-topo"><span>Checklist</span><span id="tf-check-conta"></span></div>
       <div id="tf-check-itens"></div>
@@ -1716,7 +1727,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       <div id="tf-sub-novas"></div>
       <button type="button" class="tf-add-item" id="tf-add-sub">+&nbsp; Subtarefa</button>
     </div>
-    <button class="salvar tf-salvar" id="tf-salvar">Salvar</button>
+    <button class="salvar tf-salvar" id="tf-salvar"><span class="dock-rotulo-compacto">Salvar tarefa</span><span class="dock-rotulo-completo">Salvar</span></button>
     ${existente ? `<div class="acoes"><button id="tf-duplicar">Duplicar</button><button id="tf-apagar">Apagar</button></div>` : ""}
     </div>`, () => {
     const chipsEl = $("#tf-chips"), painelEl = $("#tf-painel");
@@ -1818,6 +1829,11 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     }
     function desenhar() {
       chipsEl.innerHTML = chipsHTML();
+      const linhas = $("#tf-dock-linhas");
+      if (linhas) linhas.innerHTML = `
+        <button type="button" class="dock-linha" data-dock-max><span>Lista</span><strong>${esc(nomeLista(estado.lista))}</strong></button>
+        <button type="button" class="dock-linha" data-dock-max><span>Checklist</span><strong>${estado.checklist.length ? estado.checklist.length + (estado.checklist.length === 1 ? " item" : " itens") : "Nenhum"}</strong></button>
+        <button type="button" class="dock-linha" data-dock-max><span>Subtarefa de</span><strong>${estado.pai ? esc((todas.find(m => m.id === estado.pai) || {}).titulo || "Principal") : "Nenhuma"}</strong></button>`;
       if (!painelAberto) { painelEl.hidden = true; painelEl.innerHTML = ""; return; }
       painelEl.hidden = false;
       painelEl.innerHTML = `<div class="tf-painel-inner">${painelHTML()}</div>`;
@@ -1872,6 +1888,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     desenhar(); desenharChecklist(); desenharSubtarefas();
 
     folhaConteudo.addEventListener("click", e => {
+      if (e.target.closest("[data-dock-max]")) { vibrar("leve"); dockMaximizar(); return; }
       const chip = e.target.closest("[data-painel]");
       if (chip) {
         vibrar("leve");
@@ -2015,7 +2032,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         folhaAoFechar = null; fecharFolha(); if (aoMudar) aoMudar();
       });
     }
-  }, aoFechar);
+  }, aoFechar, { classe: "dock-area dock-tarefa", aoMaximizar: dockMaximizar });
 }
 
 
@@ -2071,10 +2088,8 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
 
     folhaConteudo.innerHTML = `
     <div class="det">
-      <div class="folha-topo">
-        <div><div class="kick">${caminho.length ? esc(caminho.map(a => a.titulo).join(" · ")) : "Tarefas"}</div>
-        <div class="folha-titulo det-titulo ${t.feito ? "feito" : ""}">${esc(t.titulo)}</div></div>
-      </div>
+      ${dockCabecalho("#ffd60a", caminho.length ? esc(caminho.map(a => a.titulo).join(" · ")) : "Tarefa")}
+      <div class="dock-titulo-linha"><h2 class="det-titulo ${t.feito ? "feito" : ""}">${esc(t.titulo)}</h2></div>
       ${t.notas ? `<p class="det-notas">${esc(t.notas)}</p>` : ""}
       ${(t.checklist || []).length ? `
       <div class="tf-check det-check">
@@ -2139,7 +2154,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
       setTimeout(aplicarCheck, 460);
     }));
   }
-  abrirFolha("", desenhar);
+  abrirFolha("", desenhar, null, { classe: "dock-area dock-detalhe" });
 }
 
 
@@ -2366,9 +2381,8 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
   const ultimos28 = Array.from({ length: 28 }, (_, i) => somarDias(diaChave(), i - 27));
   const totalFeitos = Object.keys(h.registros).filter(d => habitoFeitoNoDia(h, d)).length;
   abrirFolha(`
-    <div class="folha-topo">
-      <div><div class="kick">Hábitos</div><div class="folha-titulo">${existente ? esc(h.nome) + "." : "Novo hábito."}</div></div>
-    </div>
+    ${dockCabecalho("#30d158", existente ? "Editar hábito" : "Hábito")}
+    <div class="dock-titulo-linha dock-so-max"><h2>${existente ? esc(h.nome) : "Novo hábito"}</h2></div>
     ${existente ? `
     <p class="texto">${sequencia(h)} ${h.freqTipo === "vezes" ? "semanas" : "dias"} seguidos · melhor ${melhorSequencia(h)} · ${totalFeitos} dias feitos no total.</p>
     <div class="historico" aria-label="Últimos 28 dias, tocar pra corrigir">
@@ -2377,9 +2391,9 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         aria-label="${esc(fmtData(d))}${habitoFeitoNoDia(h, d) ? ", feito" : ""}"></button>`).join("")}
     </div>
     <p class="quando historico-legenda">Últimos 28 dias. Tocar num dia corrige o registro.</p>` : ""}
-    <div class="form">
-      <div><label for="h-nome">Hábito</label><input id="h-nome" autocomplete="off" placeholder="Nome do hábito" value="${esc(h.nome)}"></div>
-      ${seletorHTML("h-freq", "Frequência", [["diaria", "Todo dia"], ["dias", "Dias da semana"], ["vezes", "Vezes por semana"]], h.freqTipo)}
+    <div class="form habito-form">
+      <div class="h-nome-bloco"><label for="h-nome">Hábito</label><input id="h-nome" autocomplete="off" placeholder="Nome do hábito" value="${esc(h.nome)}"></div>
+      <div class="h-freq-bloco">${seletorHTML("h-freq", "Frequência", [["diaria", "Todo dia"], ["dias", "Dias da semana"], ["vezes", "Vezes por semana"]], h.freqTipo)}</div>
       <div id="h-dias-bloco" ${h.freqTipo === "dias" ? "" : "hidden"}><label>Dias</label>
         <div class="capsulas dias-semana">${nomesDias.map(([d, r]) =>
           `<button type="button" data-dia-semana="${d}" class="${(h.dias || []).includes(d) ? "on" : ""}">${r}</button>`).join("")}</div></div>
@@ -2387,27 +2401,43 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         <div class="tf-intervalo"><button type="button" data-h-step="vezes|-1" aria-label="Diminuir">−</button>
         <strong id="h-vezes-valor">${vezesH}</strong>
         <button type="button" data-h-step="vezes|1" aria-label="Aumentar">+</button></div></div>
-      <div><label>Meta por dia</label>
+      <div class="h-meta-bloco"><label>Meta por dia</label>
         <div class="tf-intervalo"><button type="button" data-h-step="meta|-1" aria-label="Diminuir">−</button>
         <strong id="h-meta-valor">${metaH}</strong>
         <button type="button" data-h-step="meta|1" aria-label="Aumentar">+</button></div></div>
-      <div><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" placeholder="Ex.: páginas" value="${esc(h.unidade)}"></div>
-      <div><label>Lembretes</label>
+      <div class="h-unidade-bloco"><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" placeholder="Ex.: páginas" value="${esc(h.unidade)}"></div>
+      <div class="h-lembretes-bloco"><label>Lembretes</label>
         <div id="h-lembretes"></div>
         <div id="h-horario">${horarioHTML(horaNova)}</div>
         <button type="button" class="tf-add-item lemb-adicionar" id="h-lembrete-add">+&nbsp; Adicionar lembrete</button>
       </div>
     </div>
-    <button class="salvar" id="h-salvar">Salvar</button>
+    <button type="button" class="dock-linha dock-lembrete-linha" id="h-dock-lembrete"><span>Lembrete</span><strong id="h-dock-lembrete-valor">${lembretesH[0] || "Sem lembrete"}</strong></button>
+    <button class="salvar" id="h-salvar"><span class="dock-rotulo-compacto">Salvar hábito</span><span class="dock-rotulo-completo">Salvar</span></button>
     ${existente ? `<div class="acoes"><button id="h-arquivar">${h.arquivado ? "Desarquivar" : "Arquivar"}</button><button id="h-apagar">Apagar</button></div>` : ""}`, () => {
-    folhaConteudo.querySelectorAll("[data-dia-semana]").forEach(b => b.addEventListener("click", () => b.classList.toggle("on")));
+    folhaConteudo.querySelectorAll("[data-dia-semana]").forEach(b => b.addEventListener("click", () => {
+      b.classList.toggle("on");
+      const freq = $("#h-freq");
+      if (freq && !folha.classList.contains("maximizada")) {
+        freq.value = "dias";
+        freq.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }));
     const desenharLembretesH = () => {
       $("#h-lembretes").innerHTML = lembretesH.length
         ? `<div class="lemb-ativos">${lembretesH.map(x =>
             `<button type="button" class="lemb-ativo" data-h-lembrete-remover="${x}">${x}<span aria-hidden="true">✕</span></button>`).join("")}</div>`
         : `<p class="quando">Sem lembrete.</p>`;
+      const dockValor = $("#h-dock-lembrete-valor");
+      if (dockValor) dockValor.textContent = lembretesH[0] || "Sem lembrete";
     };
     desenharLembretesH();
+    const sincronizarDockHabito = () => {
+      const el = $("#h-dock-lembrete-valor");
+      if (el) el.textContent = lembretesH[0] || "Sem lembrete";
+    };
+    sincronizarDockHabito();
+    $("#h-dock-lembrete").addEventListener("click", () => { vibrar("leve"); dockMaximizar(); });
     ligarHorario($("#h-horario"), novo => { horaNova = novo; },
       novo => { horaNova = novo;
                 if (!lembretesH.includes(horaNova)) lembretesH = [...lembretesH, horaNova].sort();
@@ -2467,7 +2497,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         fecharFolha(); toast("Hábito apagado."); setTimeout(aoMudar, 200);
       });
     }
-  });
+  }, null, { classe: "dock-area dock-habito", aoMaximizar: dockMaximizar });
 }
 
 /* lembretes: no APK, alarme nativo do Android (toca com app fechado);
@@ -2593,11 +2623,9 @@ function telaJournal() {
 }
 function abrirEscreverJournal(aoMudar = telaJournal) {
   abrirFolha(`
-    <div class="folha-topo">
-      <div><div class="kick">Journal</div><div class="folha-titulo">Nova entrada.</div></div>
-    </div>
-    <textarea id="j-texto" placeholder="Escreva aqui"></textarea>
-    <button class="salvar" id="j-salvar">Salvar</button>`, () => {
+    ${dockCabecalho("#bf5af2", "Journal")}
+    <textarea id="j-texto" class="dock-texto" placeholder="Escreva aqui"></textarea>
+    <button class="salvar" id="j-salvar">Salvar entrada</button>`, () => {
     $("#j-salvar").addEventListener("click", () => {
       const texto = $("#j-texto").value.trim();
       if (!texto) { toast("Escreva o texto."); return; }
@@ -2613,7 +2641,7 @@ function abrirEscreverJournal(aoMudar = telaJournal) {
       toast("Entrada salva.");
       setTimeout(aoMudar, 200);
     });
-  });
+  }, null, { classe: "dock-area dock-journal" });
 }
 
 /* finanças: módulo completo abaixo; Objetivos na coleção própria. */
@@ -2653,7 +2681,7 @@ function telaObjetivos() {
         </div>
         <div class="objetivo-trilho" aria-hidden="true"><div class="objetivo-barra" style="transform:scaleX(${pct / 100})"></div></div>
         <div class="objetivo-acoes">
-          <button class="objetivo-adicionar" data-id="${o.id}">+/−&nbsp; Valor</button>
+          <button class="objetivo-adicionar" data-id="${o.id}">Guardar / Resgatar</button>
           <button class="objetivo-apagar" data-id="${o.id}" aria-label="Apagar objetivo ${esc(o.nome)}">✕</button>
         </div>
       </div>`;
@@ -2669,18 +2697,80 @@ function telaObjetivos() {
   $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
 
+function objetivoContasHTML(f, selecionada = "") {
+  if (!f.contas.length) return `<div class="objetivo-sem-conta">
+    Cadastre uma conta primeiro. Guardar sai de uma conta e resgatar volta para uma conta.</div>`;
+  return `<div class="objetivo-contas" role="radiogroup" aria-label="Conta do objetivo">
+    ${f.contas.map((c, i) => {
+      const saldo = finSaldoConta(f, c);
+      return `<button type="button" class="objetivo-conta ${c.id === selecionada ? "on" : ""}"
+        data-objetivo-conta="${c.id}" role="radio" aria-checked="${c.id === selecionada}"
+        style="--i:${i}">
+        ${finLogoHTML(c)}
+        <span class="objetivo-conta-texto"><span class="nome">${esc(c.nome)}</span>
+          <span class="fin-conta-tipo">${esc(c.tipo)}</span></span>
+        <span class="objetivo-conta-saldo"><small>saldo</small>R$ ${brl(saldo)}</span>
+        <span class="objetivo-conta-marca" aria-hidden="true"></span>
+      </button>`;
+    }).join("")}
+  </div>`;
+}
+function objetivoMovimentoSalvar(id, tipo, valor, contaId) {
+  const f = financas();
+  const conta = f.contas.find(c => c.id === contaId);
+  if (!conta) return { ok: false, msg: "Selecione a conta.",
+    sub: tipo === "guardar" ? "Conta de origem do valor." : "Conta de destino do resgate." };
+  const lista = objetivos();
+  const atual = lista.find(x => x.id === id);
+  if (!atual) return { ok: false, msg: "Objetivo não encontrado." };
+  const saldo = finSaldoConta(f, conta);
+  if (tipo === "guardar" && valor > saldo)
+    return { ok: false, msg: "Saldo insuficiente.",
+      sub: conta.nome + " · saldo R$ " + brl(saldo) };
+  if (tipo === "resgatar" && valor > atual.guardado)
+    return { ok: false, msg: "Valor maior que o guardado.",
+      sub: "Guardado: R$ " + brl(atual.guardado) };
+  /* Transferência interna: mexe no saldo da conta sem virar receita
+     nem despesa do mês. Guardar debita a origem; resgatar credita o destino. */
+  f.transacoes.push({ id: uid(), tipo: "transferencia",
+    descricao: (tipo === "guardar" ? "Guardar" : "Resgatar") + " · " + atual.nome,
+    valor, data: diaChave(),
+    contaId: tipo === "guardar" ? conta.id : "",
+    contaDestinoId: tipo === "resgatar" ? conta.id : "",
+    categoriaId: "", status: "efetivada", tags: ["objetivo"],
+    recorrente: false, objetivoId: atual.id, objetivoMovimento: tipo, cupom: null });
+  atual.guardado = tipo === "guardar"
+    ? atual.guardado + valor : Math.max(0, atual.guardado - valor);
+  salvarFinancas(f);
+  salvarObjetivos(lista);
+  return { ok: true, atual, conta,
+    saldoConta: saldo + (tipo === "guardar" ? -valor : valor) };
+}
+
 function abrirCriarObjetivo(aoMudar = telaObjetivos) {
+  const f = financas();
+  let contaId = f.contas[0] ? f.contas[0].id : "";
   abrirFolha(`
-    <div class="folha-topo">
-      <div><div class="kick">Finanças · Objetivos</div><div class="folha-titulo">Criar objetivo.</div></div>
+    ${dockCabecalho("#64d2ff", "Objetivo")}
+    <div class="form objetivo-form">
+      <div class="o-nome-bloco"><label for="o-nome">Nome</label><input id="o-nome" autocomplete="off"></div>
+      <div class="o-meta-bloco"><label for="o-meta">Meta</label><input id="o-meta" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
+      <div class="dock-completo"><label for="o-guardado">Valor guardado</label><input id="o-guardado" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
+      <div class="dock-completo"><label>Conta de origem do valor guardado</label>
+        <div id="o-contas">${objetivoContasHTML(f, contaId)}</div></div>
+      <div class="dock-completo"><label for="o-data">Data pretendida (opcional)</label><input id="o-data" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa"></div>
     </div>
-    <div class="form">
-      <div><label for="o-nome">Nome</label><input id="o-nome" autocomplete="off"></div>
-      <div><label for="o-meta">Meta</label><input id="o-meta" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
-      <div><label for="o-guardado">Valor guardado</label><input id="o-guardado" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
-      <div><label for="o-data">Data pretendida (opcional)</label><input id="o-data" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa"></div>
-    </div>
-    <button class="salvar" id="o-salvar">Salvar</button>`, () => {
+    <button class="salvar" id="o-salvar">Salvar objetivo</button>`, () => {
+    folhaConteudo.querySelectorAll("[data-objetivo-conta]").forEach(b =>
+      b.addEventListener("click", () => {
+        contaId = b.dataset.objetivoConta;
+        folhaConteudo.querySelectorAll("[data-objetivo-conta]").forEach(x => {
+          const on = x.dataset.objetivoConta === contaId;
+          x.classList.toggle("on", on);
+          x.setAttribute("aria-checked", String(on));
+        });
+        vibrar("leve");
+      }));
     $("#o-salvar").addEventListener("click", () => {
       const nome = $("#o-nome").value.trim();
       const meta = parseValor($("#o-meta").value);
@@ -2689,78 +2779,143 @@ function abrirCriarObjetivo(aoMudar = telaObjetivos) {
       if (!nome) { toast("Informe o nome."); return; }
       if (!isFinite(meta) || meta <= 0) { toast("Informe a meta."); return; }
       if (!isFinite(guardado) || guardado < 0) { toast("Valor guardado inválido."); return; }
+      const atualF = financas();
+      const conta = atualF.contas.find(c => c.id === contaId);
+      if (guardado > 0 && !conta) {
+        toast("Cadastre uma conta primeiro.", "O valor guardado precisa sair de uma conta.");
+        return;
+      }
+      if (guardado > 0 && guardado > finSaldoConta(atualF, conta)) {
+        toast("Saldo insuficiente.", conta.nome + " · saldo R$ " + brl(finSaldoConta(atualF, conta)));
+        return;
+      }
       const lista = objetivos();
-      lista.push({ id: uid(), nome, meta, guardado,
-        dataAlvo: finParseData($("#o-data").value) });
+      const novo = { id: uid(), nome, meta, guardado: 0,
+        dataAlvo: finParseData($("#o-data").value) };
+      lista.push(novo);
       salvarObjetivos(lista);
+      if (guardado > 0) {
+        const mov = objetivoMovimentoSalvar(novo.id, "guardar", guardado, contaId);
+        if (!mov.ok) { toast(mov.msg, mov.sub || ""); return; }
+      }
       fecharFolha();
-      toast("Objetivo criado.", nome + " · R$ " + brl(guardado) + " de R$ " + brl(meta));
+      toast("Objetivo criado.", nome + " · R$ " + brl(guardado) + " de R$ " + brl(meta) +
+        (guardado > 0 ? " · saiu de " + conta.nome : ""));
       setTimeout(aoMudar, 200);
     });
-  });
+  }, null, { classe: "dock-area dock-objetivo", aoMaximizar: dockMaximizar });
 }
 
-function abrirAdicionarValor(id, aoMudar = telaObjetivos) {
+function abrirAdicionarValor(id, aoMudar = telaObjetivos, tipoInicial = "guardar") {
   const o = objetivos().find(x => x.id === id);
   if (!o) return;
-  let tipo = "adicionar";
+  const f = financas();
+  let tipo = tipoInicial === "resgatar" ? "resgatar" : "guardar";
+  let contaId = f.contas[0] ? f.contas[0].id : "";
   abrirFolha(`
-    <div class="folha-topo">
-      <div><div class="kick">Objetivos</div><div class="folha-titulo">${esc(o.nome)}.</div></div>
-    </div>
-    <p class="texto">R$ ${brl(o.guardado)} de R$ ${brl(o.meta)}.</p>
+    ${dockCabecalho("#64d2ff", "Objetivo")}
+    <div class="dock-titulo-linha"><h2>${esc(o.nome)}</h2><div class="dock-valor-resumo">R$ ${brl(o.guardado)}<small> de R$ ${brl(o.meta)}</small></div></div>
     <div class="capsulas" id="o-tipo">
-      <button data-tipo-valor="adicionar" class="on">Adicionar</button>
-      <button data-tipo-valor="remover">Remover</button>
+      <button data-tipo-valor="guardar" class="${tipo === "guardar" ? "on" : ""}">Guardar</button>
+      <button data-tipo-valor="resgatar" class="${tipo === "resgatar" ? "on" : ""}">Resgatar</button>
     </div>
     <div class="form">
       <div><label for="o-valor">Valor</label><input id="o-valor" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
+      <div><label id="o-conta-rotulo">${tipo === "guardar" ? "Conta de origem" : "Conta de destino"}</label>
+        <div id="o-contas">${objetivoContasHTML(f, contaId)}</div></div>
     </div>
-    <button class="salvar" id="o-adicionar-salvar">Salvar</button>`, () => {
+    <p class="objetivo-previa" id="o-previa" aria-live="polite"></p>
+    ${f.contas.length ? "" : `<button class="fin-botao-claro" id="o-criar-conta">Criar conta</button>`}
+    <button class="salvar" id="o-adicionar-salvar">${tipo === "guardar" ? "Guardar" : "Resgatar"}</button>`, () => {
+    const atualizar = () => {
+      const valor = parseValor($("#o-valor").value) || 0;
+      const conta = f.contas.find(c => c.id === contaId);
+      $("#o-conta-rotulo").textContent =
+        tipo === "guardar" ? "Conta de origem" : "Conta de destino";
+      $("#o-adicionar-salvar").textContent = tipo === "guardar" ? "Guardar" : "Resgatar";
+      folhaConteudo.querySelectorAll("[data-tipo-valor]").forEach(x =>
+        x.classList.toggle("on", x.dataset.tipoValor === tipo));
+      folhaConteudo.querySelectorAll("[data-objetivo-conta]").forEach(x => {
+        const on = x.dataset.objetivoConta === contaId;
+        x.classList.toggle("on", on);
+        x.setAttribute("aria-checked", String(on));
+      });
+      const previa = $("#o-previa");
+      if (!conta) {
+        previa.textContent = "Sem conta, não dá para guardar nem resgatar.";
+      } else if (valor > 0) {
+        const saldoDepois = finSaldoConta(f, conta) + (tipo === "guardar" ? -valor : valor);
+        const guardadoDepois = o.guardado + (tipo === "guardar" ? valor : -valor);
+        previa.textContent = conta.nome + " fica R$ " + brl(saldoDepois) +
+          " · objetivo fica R$ " + brl(Math.max(0, guardadoDepois)) + ".";
+        previa.classList.toggle("erro",
+          (tipo === "guardar" && valor > finSaldoConta(f, conta)) ||
+          (tipo === "resgatar" && valor > o.guardado));
+      } else {
+        previa.textContent = tipo === "guardar"
+          ? "Sai de " + conta.nome + " e entra no objetivo."
+          : "Sai do objetivo e volta para " + conta.nome + ".";
+        previa.classList.remove("erro");
+      }
+      previa.classList.remove("troca"); void previa.offsetWidth;
+      previa.classList.add("troca");
+    };
     folhaConteudo.querySelectorAll("[data-tipo-valor]").forEach(b =>
+      b.addEventListener("click", () => { tipo = b.dataset.tipoValor; atualizar(); }));
+    folhaConteudo.querySelectorAll("[data-objetivo-conta]").forEach(b =>
       b.addEventListener("click", () => {
-        tipo = b.dataset.tipoValor;
-        folhaConteudo.querySelectorAll("[data-tipo-valor]").forEach(x =>
-          x.classList.toggle("on", x.dataset.tipoValor === tipo));
+        contaId = b.dataset.objetivoConta; vibrar("leve"); atualizar();
       }));
+    $("#o-valor").addEventListener("input", atualizar);
+    const criarConta = $("#o-criar-conta");
+    if (criarConta) criarConta.addEventListener("click", () =>
+      abrirFormConta("", () => abrirAdicionarValor(id, aoMudar, tipo)));
+    atualizar();
     $("#o-adicionar-salvar").addEventListener("click", () => {
       const valor = parseValor($("#o-valor").value);
       if (!isFinite(valor) || valor <= 0) { toast("Informe o valor."); return; }
-      const lista = objetivos();
-      const atual = lista.find(x => x.id === id);
-      if (!atual) return;
-      if (tipo === "remover" && valor > atual.guardado) {
-        toast("Valor maior que o guardado.", "Guardado: R$ " + brl(atual.guardado));
+      if (!contaId) {
+        toast("Cadastre uma conta primeiro.",
+          tipo === "guardar" ? "O valor precisa sair de uma conta."
+            : "O resgate precisa ir para uma conta.");
         return;
       }
-      atual.guardado = tipo === "remover"
-        ? Math.max(0, atual.guardado - valor)
-        : atual.guardado + valor;
-      salvarObjetivos(lista);
+      const mov = objetivoMovimentoSalvar(id, tipo, valor, contaId);
+      if (!mov.ok) { toast(mov.msg, mov.sub || ""); return; }
       fecharFolha();
-      toast((tipo === "remover" ? "Valor removido: R$ " : "Valor adicionado: R$ ") + brl(valor),
-        atual.nome + " · R$ " + brl(atual.guardado) + " de R$ " + brl(atual.meta));
+      toast((tipo === "guardar" ? "Valor guardado: R$ " : "Valor resgatado: R$ ") + brl(valor),
+        mov.atual.nome + " · R$ " + brl(mov.atual.guardado) + " de R$ " + brl(mov.atual.meta) +
+        " · " + mov.conta.nome + " R$ " + brl(mov.saldoConta));
       setTimeout(aoMudar, 200);
     });
-  });
+  }, null, { classe: "dock-area dock-objetivo", aoMaximizar: dockMaximizar });
 }
 
 function abrirApagarObjetivo(id) {
   const o = objetivos().find(x => x.id === id);
   if (!o) return;
   abrirFolha(`
-    <div class="folha-topo">
-      <div><div class="kick">Objetivos</div><div class="folha-titulo">Apagar objetivo.</div></div>
-    </div>
-    <p class="texto">${esc(o.nome)} · R$ ${brl(o.guardado)} de R$ ${brl(o.meta)}. Esta ação não pode ser desfeita.</p>
-    <button class="salvar" id="o-apagar-confirmar">Apagar</button>`, () => {
+    ${dockCabecalho("#64d2ff", "Objetivo")}
+    <div class="dock-titulo-linha"><h2>Apagar objetivo</h2></div>
+    <p class="texto">${esc(o.nome)} · R$ ${brl(o.guardado)} de R$ ${brl(o.meta)}.${
+      o.guardado > 0 ? " Resgate o valor para uma conta antes de apagar."
+        : " Esta ação não pode ser desfeita."}</p>
+    ${o.guardado > 0
+      ? `<button class="salvar" id="o-resgatar-antes">Resgatar para uma conta</button>`
+      : `<button class="salvar" id="o-apagar-confirmar">Apagar</button>`}`, () => {
+    const resgatarAntes = $("#o-resgatar-antes");
+    if (resgatarAntes) {
+      resgatarAntes.addEventListener("click", () =>
+        abrirAdicionarValor(id, telaObjetivos, "resgatar"));
+      return;
+    }
     $("#o-apagar-confirmar").addEventListener("click", () => {
       salvarObjetivos(objetivos().filter(x => x.id !== id));
       fecharFolha();
       toast("Objetivo apagado.");
       setTimeout(telaObjetivos, 200);
     });
-  });
+  }, null, { classe: "dock-area dock-objetivo" });
 }
 
 
@@ -2832,6 +2987,9 @@ function financas() {
       status: t.status === "pendente" ? "pendente" : "efetivada",
       tags: Array.isArray(t.tags) ? t.tags.map(String).filter(Boolean) : [],
       recorrente: !!t.recorrente,
+      objetivoId: String(t.objetivoId || ""),
+      objetivoMovimento: ["guardar", "resgatar"].includes(t.objetivoMovimento)
+        ? t.objetivoMovimento : "",
       cupom: (t.cupom && typeof t.cupom === "object") ? t.cupom : null })),
     categorias: arr("categorias").map(c => ({ id: c.id || uid(), nome: String(c.nome ?? ""),
       tipo: c.tipo === "receita" ? "receita" : "despesa",
@@ -3146,7 +3304,8 @@ function finTransacaoItemHTML(f, t, idx) {
     ? [finContaNome(f, t.contaId), finContaNome(f, t.contaDestinoId)].filter(Boolean).join(" → ")
     : finContaNome(f, t.contaId);
   const detalhe = [finDataBR(t.data),
-    t.tipo === "transferencia" ? "Transferência" : finCategoriaNome(f, t.categoriaId),
+    t.objetivoId ? "Objetivo" : t.tipo === "transferencia" ? "Transferência"
+      : finCategoriaNome(f, t.categoriaId),
     contas, t.status === "pendente" ? "pendente" : "",
     t.recorrente ? "recorrente" : "", ...(t.tags || []).map(x => "#" + x)]
     .filter(Boolean).join(" · ");
@@ -3162,7 +3321,14 @@ function finTransacaoItemHTML(f, t, idx) {
 }
 function ligarFinTransacoes(f, aoMudar) {
   app.querySelectorAll("[data-fin-transacao]").forEach(el =>
-    el.addEventListener("click", () => abrirFormTransacao(el.dataset.finTransacao, aoMudar)));
+    el.addEventListener("click", () => {
+      const t = f.transacoes.find(x => x.id === el.dataset.finTransacao);
+      if (t && t.objetivoId) {
+        toast("Movimento de objetivo.", "Guarde ou resgate em Objetivos para o saldo bater.");
+        return;
+      }
+      abrirFormTransacao(el.dataset.finTransacao, aoMudar);
+    }));
 }
 const finVoltarHome = `<div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
 function ligarVoltarHome() {
@@ -3466,22 +3632,20 @@ function ligarTecladoValor() {
     let comecou = false;
     const painel = document.createElement("div");
     painel.className = "fin-valor-teclado";
-    /* dock de Finanças igual ao mockup aprovado: números soltos,
-       vírgula na posição do apagar e Salvar na última tecla da grade */
+    /* dock de Finanças: números soltos, apagar visível na última
+       fileira e Salvar na última tecla da grade */
     const dockFin = input.id === "ft-valor" &&
       folha.classList.contains("fin-transacao-dock") &&
       !folha.classList.contains("maximizada");
     painel.innerHTML = `<div class="fin-valor-display" aria-live="polite"></div>
       <div class="horario-teclado" role="group" aria-label="Teclado de valor">
       ${(dockFin
-        ? ["1","2","3","4","5","6","7","8","9",",","0","ok"]
+        ? ["1","2","3","4","5","6","7","8","9","apagar","0","ok"]
         : ["1","2","3","4","5","6","7","8","9","00","0","apagar"]).map((t, i) =>
         t === "apagar"
           ? `<button type="button" class="horario-tecla apagar" data-valor-tecla="apagar" style="--i:${i}" aria-label="Apagar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z"/><path d="m12 9.5 5 5M17 9.5l-5 5"/></svg></button>`
           : t === "ok"
           ? `<button type="button" class="horario-tecla fin-valor-ok" data-valor-tecla="ok" style="--i:${i}">Salvar</button>`
-          : t === ","
-          ? `<button type="button" class="horario-tecla" data-valor-tecla="apagar" style="--i:${i}" aria-label="Apagar último dígito">,</button>`
           : `<button type="button" class="horario-tecla" data-valor-tecla="${t}" style="--i:${i}">${t}</button>`).join("")}
       </div>
       ${dockFin ? "" : `<button type="button" class="fin-valor-ok" data-valor-tecla="ok">OK</button>`}`;
@@ -4796,14 +4960,12 @@ function abrirCaptura(tipoInicial = "pensamento") {
     tarefa: "Título da tarefa"
   };
   abrirFolha(`
-    <div class="folha-topo">
-      <div><div class="kick">Capturar</div><div class="folha-titulo">Capturar.</div></div>
-    </div>
+    ${dockCabecalho("#ffffff", "Capturar")}
     <div class="capsulas" id="c-tipos">
       ${Object.entries(rotulos).map(([id, rotulo]) =>
         `<button data-tipo="${id}" class="${id === tipo ? "on" : ""}">${rotulo}</button>`).join("")}
     </div>
-    <textarea id="c-texto" placeholder="${placeholders[tipo]}"></textarea>
+    <textarea id="c-texto" class="dock-texto" placeholder="${placeholders[tipo]}"></textarea>
     <button class="salvar" id="c-salvar">Salvar</button>`, () => {
     const texto = $("#c-texto");
     folhaConteudo.querySelectorAll("#c-tipos button").forEach(b =>
@@ -4835,7 +4997,7 @@ function abrirCaptura(tipoInicial = "pensamento") {
       toast("Pensamento salvo.");
       if (rotaAtual() === "home") setTimeout(telaHome, 200);
     });
-  });
+  }, null, { classe: "dock-area dock-captura" });
 }
 
 /* vibração tátil em todo toque acionável do aplicativo: botões,
