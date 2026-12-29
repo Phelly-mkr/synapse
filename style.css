@@ -987,43 +987,66 @@ button:active{transform:scale(.98);transition-duration:.07s}
   .sub-arvore,#folha,#drawer{transition:none}
 }
 
-/* ===== relógio analógico próprio: preto/branco, ponteiros arrastáveis — 29/12 ===== */
-.relogio{padding:2px 0 0}
-.relogio-topo{display:flex;align-items:center;justify-content:space-between;gap:14px}
-.relogio-digital{display:flex;align-items:baseline;font:200 46px/1 Manrope,sans-serif;letter-spacing:.01em;color:#fff}
-.relogio-digital button{font:inherit;color:#4a4a4a;padding:2px 4px;transition:color .25s}
-.relogio-digital button.on{color:#fff}
-.relogio-digital span{color:#3a3a3a}
-.relogio-face{width:min(252px,68vw);aspect-ratio:1;margin:20px auto 6px;touch-action:none;cursor:grab;
-  -webkit-tap-highlight-color:transparent;outline:none;border-radius:50%}
-.relogio-face:active{cursor:grabbing}
-.relogio-face:focus-visible{outline:1px solid #4a4a4a;outline-offset:6px}
-.relogio-face svg{display:block;width:100%;height:100%}
-.relogio-aro{fill:#0a0a0a;stroke:#262626;stroke-width:1}
-.relogio-marca{stroke:#2e2e2e;stroke-width:1.4;stroke-linecap:round}
-.relogio-marca.grande{stroke:#5c5c5c;stroke-width:2}
-.relogio-numero{fill:#8a8a8a;font:300 15px Manrope,sans-serif;text-anchor:middle;dominant-baseline:central}
-.relogio-mao{transform-origin:130px 130px;transition:transform .18s var(--saida)}
-.relogio.arrastando .relogio-mao{transition:none}
-.relogio-mao line{stroke-linecap:round}
-.mao-hora line{stroke:#fff;stroke-width:7}
-.mao-minuto line{stroke:#fff;stroke-width:3.5}
-.relogio-mao circle{fill:#000;stroke:#fff;stroke-width:2}
-.relogio[data-modo="hora"] .mao-minuto line{stroke:#4a4a4a}
-.relogio[data-modo="hora"] .mao-minuto circle{stroke:#4a4a4a}
-.relogio[data-modo="minuto"] .mao-hora line{stroke:#4a4a4a}
-.relogio[data-modo="minuto"] .mao-hora circle{stroke:#4a4a4a}
-.relogio.vazio .relogio-mao line{stroke:#333}
-.relogio.vazio .relogio-mao circle{stroke:#333}
-.relogio-centro{fill:#fff}
-.relogio-controles{display:flex;justify-content:space-between;gap:12px;margin-top:16px;flex-wrap:wrap}
-.relogio-segmento{display:flex;border:1px solid #262626;border-radius:999px;padding:3px;gap:3px}
-.relogio-segmento button{border-radius:999px;padding:8px 16px;font-size:13px;color:#8a8a8a;
-  transition:background-color .25s,color .25s,transform .18s var(--suave)}
-.relogio-segmento button.on{background:#fff;color:#000}
-.relogio-dica{margin-top:14px;text-align:center;font-size:10px;font-weight:600;
-  letter-spacing:.3em;text-transform:uppercase;color:#3d3d3d}
-@media (prefers-reduced-motion:reduce){.relogio-mao{transition:none}}
+/* ===== horário digital: teclado próprio + chips, motion sem elástico — 29/12 =====
+   Entrada em cascata (display → chips → teclas), dígito que troca deslizando,
+   cursor que desliza entre posições, tecla que assenta no toque.
+   Só transform/opacity, curvas --saida/--suave, nada de overshoot. */
+.horario{padding:4px 0 2px}
+.horario>*{animation:bloco-entra .5s var(--saida) both}
+.horario-chips{animation-delay:.07s}
+.horario-teclado{animation-delay:.14s}
+.horario-display{position:relative;display:flex;justify-content:center;align-items:baseline;
+  gap:2px;font:200 62px/1.05 Manrope,sans-serif;font-variant-numeric:tabular-nums;color:#fff;
+  padding-bottom:12px}
+.horario-digito{width:42px;text-align:center;color:#fff;padding:2px 0;
+  transition:color .25s var(--suave),transform .2s var(--saida)}
+.horario-digito.vazio{color:#3d3d3d}
+.horario-digito.ativo{color:#fff}
+.horario-digito span{display:inline-block}
+.horario-digito span.troca{animation:horario-digito-troca .34s var(--saida) both}
+@keyframes horario-digito-troca{
+  from{opacity:0;transform:translate3d(0,12px,0) scale(.94)}
+  to{opacity:1;transform:none}}
+.horario-dois{width:18px;text-align:center;color:#666}
+.horario-cursor{position:absolute;bottom:2px;left:calc(50% - 97px);width:34px;height:2px;
+  border-radius:2px;background:#fff;opacity:.9;
+  transform:translate3d(var(--cursor-x,4px),0,0);
+  transition:transform .34s var(--saida),opacity .25s var(--suave)}
+.horario.completo .horario-cursor{opacity:.35}
+.horario.confirmado .horario-display{animation:horario-confirmado .42s var(--saida) both}
+@keyframes horario-confirmado{
+  from{transform:scale(.985);opacity:.72}
+  to{transform:none;opacity:1}}
+.horario-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
+.horario-chip{border:1px solid #262626;border-radius:999px;padding:8px 13px;font-size:13px;
+  color:#9a9a9a;background:#000;
+  animation:item-entra .46s var(--saida) both;animation-delay:calc(var(--i,0)*34ms + 60ms);
+  transition:background-color .25s var(--suave),color .25s var(--suave),
+    border-color .25s var(--suave),transform .2s var(--saida)}
+.horario-chip.on{background:#fff;border-color:#fff;color:#000}
+.horario-chip:active{transform:scale(.95)}
+.horario-teclado{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;
+  max-width:340px;margin:16px auto 0}
+.horario-tecla{height:54px;border:1px solid #222;border-radius:18px;background:#050505;
+  font:300 24px Manrope,sans-serif;color:#fff;display:flex;align-items:center;justify-content:center;
+  animation:item-entra .46s var(--saida) both;animation-delay:calc(var(--i,0)*26ms + 130ms);
+  transition:background-color .16s var(--suave),color .16s var(--suave),
+    border-color .16s var(--suave),opacity .2s var(--suave),transform .16s var(--saida)}
+.horario-tecla:active{background:#fff;color:#000;border-color:#fff;transform:scale(.94)}
+.horario-tecla:disabled{opacity:.16}
+.horario-tecla.apagar svg{width:26px;height:26px}
+.horario-tecla.ok{background:#fff;border-color:#fff;color:#000;
+  font-size:14px;font-weight:600;letter-spacing:.22em}
+.horario-tecla.ok:disabled{background:#161616;border-color:#222;color:#555;opacity:1}
+.horario-tecla.ok:active{transform:scale(.94)}
+#tf-painel{scroll-margin-top:16px}
+/* painel da tarefa fecha deslizando quando confirma no OK */
+.tf-painel-inner.saindo{animation:tf-painel-sai .2s var(--suave) both}
+@keyframes tf-painel-sai{to{opacity:0;transform:translate3d(0,8px,0)}}
+@media (prefers-reduced-motion:reduce){
+  .horario>*,.horario-chip,.horario-tecla,.horario-digito span.troca,
+  .horario.confirmado .horario-display,.tf-painel-inner.saindo{animation:none}
+  .horario-cursor,.horario-tecla,.horario-chip{transition:none}}
 
 
 /* ===== notificação sem apagar a tela + subtarefa discreta — 29/12 =====

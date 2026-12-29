@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:59 */
+/* SYNAPSE_VERSAO:62 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -78,124 +78,189 @@ function toast(msg, sub = "") {
 const folha = $("#folha"), folhaScrim = $("#folha-scrim"), folhaConteudo = $("#folha-conteudo");
 let folhaAberta = false, folhaAoFechar = null, folhaGeracao = 0, syncRenderPendente = false;
 
-/* ===== relógio analógico próprio: arrastar ponteiros, sem grade — 29/12 ===== */
-function relogioHTML(valor, limparRotulo = "", limparCampo = "") {
+/* ===== horário digital: teclado próprio + chips rápidos — 29/12 =====
+   Sem relógio analógico, sem caixa do Android e sem teclado do sistema:
+   quatro toques no teclado do próprio Synapse e o horário está pronto.
+   O teclado só existe dentro do painel que ele abre tocando em Hora/Fim
+   (ou na folha do hábito) — nada abre nem foca sozinho. */
+function horarioHTML(valor, limparRotulo = "", limparCampo = "") {
   const atual = /^\d{2}:\d{2}$/.test(valor || "") ? valor : "";
-  const [h, m] = (atual || "08:00").split(":").map(Number);
-  const marcas = Array.from({ length: 60 }, (_, i) => {
-    const a = i * 6 * Math.PI / 180, grande = i % 5 === 0;
-    const r1 = grande ? 103 : 110, r2 = 117;
-    return `<line class="relogio-marca${grande ? " grande" : ""}" x1="${(130 + Math.sin(a) * r1).toFixed(1)}" y1="${(130 - Math.cos(a) * r1).toFixed(1)}" x2="${(130 + Math.sin(a) * r2).toFixed(1)}" y2="${(130 - Math.cos(a) * r2).toFixed(1)}"/>`;
-  }).join("");
-  const numeros = Array.from({ length: 12 }, (_, i) => {
-    const a = i * 30 * Math.PI / 180;
-    return `<text class="relogio-numero" x="${(130 + Math.sin(a) * 86).toFixed(1)}" y="${(130 - Math.cos(a) * 86).toFixed(1)}">${i === 0 ? 12 : i}</text>`;
-  }).join("");
+  const digitos = atual ? atual.replace(":", "").split("") : ["–", "–", "–", "–"];
+  const chips = [
+    ["agora", "Agora"], ["mais15", "+15 min"], ["mais60", "+1 h"],
+    ["06:00", "06:00"], ["12:00", "12:00"], ["18:00", "18:00"], ["21:00", "21:00"]
+  ];
+  if (limparRotulo) chips.push(["limpar", limparRotulo]);
+  const digito = i =>
+    `<button type="button" class="horario-digito${atual ? "" : " vazio"}" data-horario-pos="${i}" style="--i:${i}" aria-label="${i < 2 ? "Hora" : "Minuto"}"><span>${digitos[i]}</span></button>`;
+  const teclas = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "apagar", "0", "ok"];
   return `
-  <div class="relogio ${atual ? "" : "vazio"}" data-relogio data-valor="${atual || "08:00"}" data-modo="hora">
-    <div class="relogio-topo">
-      <div class="relogio-digital" role="group" aria-label="Horário">
-        <button type="button" data-relogio-modo="hora" class="on" aria-label="Ajustar hora">${atual ? atual.slice(0, 2) : "--"}</button><span>:</span><button type="button" data-relogio-modo="minuto" aria-label="Ajustar minuto">${atual ? atual.slice(3) : "--"}</button>
-      </div>
-      ${limparRotulo ? `<button type="button" class="tf-opcao ${atual ? "" : "on"}" data-hora-limpar="${limparCampo}">${limparRotulo}</button>` : ""}
+  <div class="horario${atual ? "" : " vazio"}" data-horario data-valor="${atual}" data-pos="0">
+    <div class="horario-display" role="group" aria-label="Horário ${atual || "não definido"}">
+      ${digito(0)}${digito(1)}<span class="horario-dois" aria-hidden="true">:</span>${digito(2)}${digito(3)}
+      <span class="horario-cursor" aria-hidden="true"></span>
     </div>
-    <div class="relogio-face" role="slider" tabindex="0" aria-label="Relógio, arraste o ponteiro" aria-valuetext="${atual || "sem horário"}">
-      <svg viewBox="0 0 260 260" aria-hidden="true">
-        <circle class="relogio-aro" cx="130" cy="130" r="124"/>
-        ${marcas}${numeros}
-        <g class="relogio-mao mao-hora" data-mao="hora" style="transform:rotate(${(h % 12) * 30 + m * .5}deg)">
-          <line x1="130" y1="140" x2="130" y2="68"/><circle cx="130" cy="68" r="7"/>
-        </g>
-        <g class="relogio-mao mao-minuto" data-mao="minuto" style="transform:rotate(${m * 6}deg)">
-          <line x1="130" y1="144" x2="130" y2="42"/><circle cx="130" cy="42" r="6"/>
-        </g>
-        <circle class="relogio-centro" cx="130" cy="130" r="5"/>
-      </svg>
+    <div class="horario-chips" role="group" aria-label="Horários rápidos">
+      ${chips.map(([v, r], i) =>
+        `<button type="button" class="horario-chip" data-horario-chip="${v}"${v === "limpar" ? ` data-hora-limpar="${limparCampo}"` : ""} style="--i:${i}">${r}</button>`).join("")}
     </div>
-    <div class="relogio-controles">
-      <div class="relogio-segmento" role="group" aria-label="Ponteiro">
-        <button type="button" data-relogio-modo="hora" class="on">Hora</button>
-        <button type="button" data-relogio-modo="minuto">Minuto</button>
-      </div>
-      <div class="relogio-segmento" role="group" aria-label="Período">
-        <button type="button" data-relogio-periodo="0" class="${h < 12 ? "on" : ""}">00–11</button>
-        <button type="button" data-relogio-periodo="12" class="${h >= 12 ? "on" : ""}">12–23</button>
-      </div>
+    <div class="horario-teclado" role="group" aria-label="Teclado de horário">
+      ${teclas.map((t, i) => t === "apagar"
+        ? `<button type="button" class="horario-tecla apagar" data-horario-tecla="apagar" style="--i:${i}" aria-label="Apagar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z"/><path d="m12 9.5 5 5M17 9.5l-5 5"/></svg></button>`
+        : t === "ok"
+          ? `<button type="button" class="horario-tecla ok" data-horario-tecla="ok" style="--i:${i}" aria-label="Confirmar horário">OK</button>`
+          : `<button type="button" class="horario-tecla" data-horario-tecla="${t}" style="--i:${i}">${t}</button>`).join("")}
     </div>
-    <p class="relogio-dica">Arraste o ponteiro</p>
   </div>`;
 }
-function ligarRelogio(raiz, aoMudar) {
-  const el = raiz.querySelector("[data-relogio]");
+function ligarHorario(raiz, aoMudar, aoConfirmar = null, aoLimpar = null) {
+  const el = raiz.querySelector("[data-horario]");
   if (!el) return;
-  const face = el.querySelector(".relogio-face");
-  const maoHora = el.querySelector('[data-mao="hora"]');
-  const maoMinuto = el.querySelector('[data-mao="minuto"]');
-  const botoesDigital = el.querySelectorAll(".relogio-digital [data-relogio-modo]");
-  let arrastando = false;
-  const partes = () => el.dataset.valor.split(":").map(Number);
-  function desenhar() {
-    const [h, m] = partes(), vazio = el.classList.contains("vazio");
-    maoHora.style.transform = `rotate(${(h % 12) * 30 + m * .5}deg)`;
-    maoMinuto.style.transform = `rotate(${m * 6}deg)`;
-    botoesDigital[0].textContent = vazio ? "--" : String(h).padStart(2, "0");
-    botoesDigital[1].textContent = vazio ? "--" : String(m).padStart(2, "0");
-    el.querySelectorAll("[data-relogio-modo]").forEach(b =>
-      b.classList.toggle("on", b.dataset.relogioModo === el.dataset.modo));
-    el.querySelectorAll("[data-relogio-periodo]").forEach(b =>
-      b.classList.toggle("on", Number(b.dataset.relogioPeriodo) === (h >= 12 ? 12 : 0)));
-    face.setAttribute("aria-valuetext", vazio ? "sem horário" : el.dataset.valor);
-    const limpar = el.querySelector("[data-hora-limpar]");
-    if (limpar) limpar.classList.toggle("on", vazio);
+  const botoesDigito = [...el.querySelectorAll("[data-horario-pos]")];
+  const spans = botoesDigito.map(b => b.querySelector("span"));
+  const chips = [...el.querySelectorAll("[data-horario-chip]")];
+  const teclas = [...el.querySelectorAll("[data-horario-tecla]")];
+  const cursorX = [4, 48, 108, 152]; /* centro de cada dígito, px */
+  let digitos = el.dataset.valor ? el.dataset.valor.replace(":", "").split("") : [null, null, null, null];
+  let valorAtual = el.dataset.valor || "";
+  let pos = 0;
+  let segmentoLimpo = false;
+  let segmentoExplicito = false; /* tocar num dígito edita só aquele segmento;
+     digitar direto começa um horário novo inteiro, sem fechar no meio */
+  const completo = () => digitos.every(d => d !== null);
+  const textoValor = () => digitos.slice(0, 2).join("") + ":" + digitos.slice(2).join("");
+  const agoraTexto = () => {
+    const d = new Date();
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  };
+  function desenhar(animar = []) {
+    digitos.forEach((d, i) => {
+      spans[i].textContent = d === null ? "–" : d;
+      botoesDigito[i].classList.toggle("vazio", d === null);
+      botoesDigito[i].classList.toggle("ativo", pos === i);
+      if (animar.includes(i)) {
+        spans[i].classList.remove("troca");
+        void spans[i].offsetWidth;
+        spans[i].classList.add("troca");
+      }
+    });
+    el.dataset.pos = String(pos);
+    el.style.setProperty("--cursor-x", cursorX[Math.min(pos, 3)] + "px");
+    el.classList.toggle("completo", completo());
+    el.querySelector(".horario-display").setAttribute("aria-label",
+      "Horário " + (completo() ? textoValor() : "incompleto"));
+    const agora = agoraTexto();
+    chips.forEach(c => {
+      const v = c.dataset.horarioChip;
+      c.classList.toggle("on",
+        v === "limpar" ? !valorAtual && !completo()
+        : v === "agora" ? completo() && textoValor() === agora
+        : /^\d{2}:\d{2}$/.test(v) && completo() && textoValor() === v);
+    });
+    teclas.forEach(t => {
+      const v = t.dataset.horarioTecla;
+      t.disabled = v === "ok" ? !completo()
+        : /^\d$/.test(v) && pos === 1 && digitos[0] === "2" && Number(v) > 3;
+    });
   }
-  function aplicar(novo) {
-    if (novo === el.dataset.valor && !el.classList.contains("vazio")) return;
+  function aplicar(novo, animar = [0, 1, 2, 3]) {
+    digitos = novo.replace(":", "").split("");
+    valorAtual = novo;
+    pos = 4;
+    segmentoLimpo = false;
+    segmentoExplicito = false;
     el.dataset.valor = novo;
     el.classList.remove("vazio");
-    desenhar();
+    desenhar(animar);
     aoMudar(novo);
-    const m = Number(novo.slice(3));
-    if (el.dataset.modo === "hora" || m % 5 === 0) vibrar("leve");
+    vibrar("leve");
   }
-  function doPonteiro(e) {
-    const r = face.getBoundingClientRect();
-    const x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
-    if (Math.hypot(x, y) < 14) return;
-    const graus = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
-    const [h, m] = partes();
-    if (el.dataset.modo === "hora") {
-      const nh = Math.round(graus / 30) % 12 + (h >= 12 ? 12 : 0);
-      aplicar(String(nh).padStart(2, "0") + ":" + String(m).padStart(2, "0"));
-    } else {
-      aplicar(String(h).padStart(2, "0") + ":" + String(Math.round(graus / 6) % 60).padStart(2, "0"));
+  function selecionar(novaPos, limparTudo = false) {
+    pos = novaPos;
+    if (limparTudo) digitos = [null, null, null, null];
+    else if (pos < 2) { digitos[0] = null; digitos[1] = null; }
+    else { digitos[2] = null; digitos[3] = null; }
+    segmentoLimpo = true;
+    desenhar();
+  }
+  function digitar(d) {
+    if (pos >= 4) { selecionar(0, true); segmentoExplicito = false; }
+    if (!segmentoLimpo) {
+      if (segmentoExplicito) selecionar(pos);
+      else selecionar(0, true);
     }
+    if (pos === 0 && Number(d) > 2) {          /* 8 vira 08 e já pula pro minuto */
+      digitos[0] = "0"; digitos[1] = d; pos = 2;
+      segmentoLimpo = digitos[2] === null && digitos[3] === null;
+      desenhar([0, 1]); vibrar("leve"); return;
+    }
+    if (pos === 1 && digitos[0] === "2" && Number(d) > 3) return;
+    if (pos === 2 && Number(d) > 5) {          /* 8 no minuto vira 08 e fecha */
+      digitos[2] = "0"; digitos[3] = d;
+      aplicar(textoValor(), [2, 3]); return;
+    }
+    digitos[pos] = d;
+    const animar = [pos];
+    pos++;
+    if (pos === 2) segmentoLimpo = digitos[2] === null && digitos[3] === null;
+    if (completo()) aplicar(textoValor(), animar);
+    else { desenhar(animar); vibrar("leve"); }
   }
-  face.addEventListener("pointerdown", e => {
-    e.preventDefault();
-    arrastando = true;
-    el.classList.add("arrastando");
-    try { face.setPointerCapture(e.pointerId); } catch {}
-    doPonteiro(e);
-  });
-  face.addEventListener("pointermove", e => { if (arrastando) doPonteiro(e); });
-  const soltar = () => { arrastando = false; el.classList.remove("arrastando"); };
-  face.addEventListener("pointerup", soltar);
-  face.addEventListener("pointercancel", soltar);
-  face.addEventListener("keydown", e => {
-    if (!["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].includes(e.key)) return;
-    e.preventDefault();
-    const passo = (e.key === "ArrowUp" || e.key === "ArrowRight") ? 1 : -1;
-    const [h, m] = partes();
-    if (el.dataset.modo === "hora") aplicar(String((h + passo + 24) % 24).padStart(2, "0") + ":" + String(m).padStart(2, "0"));
-    else aplicar(String(h).padStart(2, "0") + ":" + String((m + passo + 60) % 60).padStart(2, "0"));
-  });
+  function apagar() {
+    if (pos >= 4) { pos = 3; digitos[3] = null; }
+    else if (digitos[pos] !== null) digitos[pos] = null;
+    else if (pos > 0) { pos--; digitos[pos] = null; }
+    else return;
+    segmentoLimpo = true;
+    desenhar();
+    vibrar("leve");
+  }
+  function chip(v) {
+    if (v === "limpar") {
+      digitos = [null, null, null, null];
+      valorAtual = ""; pos = 0; segmentoLimpo = true; segmentoExplicito = false;
+      el.dataset.valor = "";
+      el.classList.add("vazio");
+      desenhar();
+      if (aoLimpar) aoLimpar();
+      vibrar("leve");
+      return;
+    }
+    if (v === "agora") { aplicar(agoraTexto()); return; }
+    if (v === "mais15" || v === "mais60") {
+      const base = completo() ? textoValor() : agoraTexto();
+      const [h, m] = base.split(":").map(Number);
+      const total = (h * 60 + m + (v === "mais15" ? 15 : 60)) % 1440;
+      aplicar(String(Math.floor(total / 60)).padStart(2, "0") + ":" +
+              String(total % 60).padStart(2, "0"));
+      return;
+    }
+    aplicar(v);
+  }
   el.addEventListener("click", e => {
-    const modo = e.target.closest("[data-relogio-modo]");
-    if (modo) { el.dataset.modo = modo.dataset.relogioModo; vibrar("leve"); desenhar(); return; }
-    const periodo = e.target.closest("[data-relogio-periodo]");
-    if (periodo) {
-      const [h, m] = partes();
-      aplicar(String(h % 12 + Number(periodo.dataset.relogioPeriodo)).padStart(2, "0") + ":" + String(m).padStart(2, "0"));
+    const dig = e.target.closest("[data-horario-pos]");
+    if (dig) { segmentoExplicito = true; selecionar(Number(dig.dataset.horarioPos)); vibrar("leve"); return; }
+    const c = e.target.closest("[data-horario-chip]");
+    if (c) { e.stopPropagation(); chip(c.dataset.horarioChip); return; }
+    const t = e.target.closest("[data-horario-tecla]");
+    if (!t || t.disabled) return;
+    const v = t.dataset.horarioTecla;
+    if (v === "apagar") apagar();
+    else if (v === "ok") {
+      if (!completo()) return;
+      el.classList.remove("confirmado");
+      void el.offsetWidth;
+      el.classList.add("confirmado");
+      vibrar("leve");
+      if (aoConfirmar) aoConfirmar(textoValor());
+    } else digitar(v);
+  });
+  el.addEventListener("keydown", e => {
+    if (/^\d$/.test(e.key)) { e.preventDefault(); digitar(e.key); }
+    else if (e.key === "Backspace") { e.preventDefault(); apagar(); }
+    else if (e.key === "Enter" && completo()) {
+      e.preventDefault();
+      if (aoConfirmar) aoConfirmar(textoValor());
     }
   });
   desenhar();
@@ -1346,7 +1411,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         <div class="tf-mes">${dias}</div>`;
     }
     function horaHTML(campo) {
-      return relogioHTML(estado[campo], "Sem " + (campo === "hora" ? "hora" : "fim"), campo);
+      return horarioHTML(estado[campo], "Sem " + (campo === "hora" ? "hora" : "fim"), campo);
     }
     function painelHTML() {
       if (painelAberto === "data") return calendarioHTML();
@@ -1397,7 +1462,16 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       painelEl.innerHTML = `<div class="tf-painel-inner">${painelHTML()}</div>`;
       if (painelAberto === "hora" || painelAberto === "fim") {
         const campo = painelAberto;
-        ligarRelogio(painelEl, novo => { estado[campo] = novo; chipsEl.innerHTML = chipsHTML(); });
+        ligarHorario(painelEl,
+          novo => { estado[campo] = novo; chipsEl.innerHTML = chipsHTML(); },
+          () => { const inner = painelEl.querySelector(".tf-painel-inner");
+                  if (inner) inner.classList.add("saindo");
+                  setTimeout(() => { if (painelAberto === campo) { painelAberto = ""; desenhar(); } }, 190); },
+          () => { estado[campo] = ""; chipsEl.innerHTML = chipsHTML(); });
+        /* teclado inteiro à vista sem ele precisar rolar a folha */
+        requestAnimationFrame(() => painelEl.scrollIntoView({
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+          block: "start" }));
       }
     }
     function desenharChecklist(focarUltimo = false) {
@@ -1965,7 +2039,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
       <div><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" placeholder="Ex.: páginas" value="${esc(h.unidade)}"></div>
       <div><label>Lembretes</label>
         <div id="h-lembretes"></div>
-        <div id="h-relogio">${relogioHTML(horaNova)}</div>
+        <div id="h-horario">${horarioHTML(horaNova)}</div>
         <button type="button" class="tf-add-item lemb-adicionar" id="h-lembrete-add">+&nbsp; Adicionar lembrete</button>
       </div>
     </div>
@@ -1979,7 +2053,10 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         : `<p class="quando">Sem lembrete.</p>`;
     };
     desenharLembretesH();
-    ligarRelogio($("#h-relogio"), novo => { horaNova = novo; });
+    ligarHorario($("#h-horario"), novo => { horaNova = novo; },
+      novo => { horaNova = novo;
+                if (!lembretesH.includes(horaNova)) lembretesH = [...lembretesH, horaNova].sort();
+                desenharLembretesH(); });
     folhaConteudo.addEventListener("click", e => {
       const step = e.target.closest("[data-h-step]");
       if (step) {
