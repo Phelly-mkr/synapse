@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:41 */
+/* SYNAPSE_VERSAO:44 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -28,6 +28,17 @@ const store = {
   set(k, v) { try { localStorage.setItem("synapse:" + k, JSON.stringify(v)); } catch {} if (window.__synapseSync) window.__synapseSync(k); }
 };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* seta (chevron) em SVG limpo e centrado — nunca glifo de fonte,
+   que renderizava torto e desalinhado conforme a fonte do aparelho */
+const CAMINHOS_SETA = {
+  baixo: "M6 9.5 12 15.5 18 9.5",
+  cima: "M6 14.5 12 8.5 18 14.5",
+  esquerda: "M14.5 6 8.5 12 14.5 18",
+  direita: "M9.5 6 15.5 12 9.5 18"
+};
+const iconeSeta = (dir = "baixo") =>
+  `<svg class="icone-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${CAMINHOS_SETA[dir]}"/></svg>`;
 
 /* vibração tátil seletiva: só toque importante (concluir, salvar, menu, erro) */
 const PADROES_VIBRACAO = { leve: 8, menu: 10, medio: 16, sucesso: [12, 45, 20], erro: [28, 45, 28] };
@@ -287,7 +298,7 @@ function seletorHTML(id, titulo, opcoes, valor) {
   const atual = ops.find(([v]) => v === String(valor ?? "")) || ops[0] || ["", ""];
   return `<div><label id="${id}-rotulo">${esc(titulo)}</label>` +
     `<button type="button" class="seletor" data-seletor="${id}" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="${id}-rotulo">` +
-    `<span class="seletor-texto">${esc(atual[1])}</span><span class="seletor-seta" aria-hidden="true">⌄</span></button>` +
+    `<span class="seletor-texto">${esc(atual[1])}</span><span class="seletor-seta" aria-hidden="true">${iconeSeta("baixo")}</span></button>` +
     `<input type="hidden" id="${id}" value="${esc(atual[0])}"></div>`;
 }
 let seletorAbertoId = null;
@@ -364,6 +375,7 @@ relogio(); setInterval(relogio, 20000);
 
 /* menu lateral que vai e volta, expandido: Home, Rotina, Finanças */
 const drawer = $("#drawer"), scrim = $("#scrim");
+let menuAquecimento = 0; /* geração: abrir o menu cancela o aquecimento */
 function expandirGrupo(nome, abrir) {
   drawer.querySelectorAll(".grupo").forEach(g => {
     const eh = g.dataset.grupo === nome;
@@ -374,6 +386,9 @@ function expandirGrupo(nome, abrir) {
 }
 function abrirMenu() {
   vibrar("menu");
+  menuAquecimento++;
+  drawer.classList.remove("aquecendo", "aquecendo-fim");
+  scrim.classList.remove("aquecendo", "aquecendo-fim");
   drawer.classList.add("on"); drawer.setAttribute("aria-hidden", "false");
   scrim.hidden = false; requestAnimationFrame(() => scrim.classList.add("on"));
   const atual = rotaAtual();
@@ -404,32 +419,52 @@ drawer.querySelectorAll("[data-go]").forEach(b =>
     setTimeout(() => { location.hash = destino; }, 170);
   }));
 
-/* Pré-carregamento do menu — 29/12 (pacote, aguardando permissão)
+/* Pré-carregamento do menu — 29/12 (pacote v43, aguardando permissão)
    Primeira abertura travava de leve: drawer fechado estava
    visibility:hidden + will-change:auto, então o primeiro toque pagava
    pintura/raster da fonte grande, criação da camada GPU, scrim saindo
    do hidden e o acordeão do grupo abrindo — tudo no mesmo quadro.
-   Agora, no ocioso logo após abrir o app, o menu é pintado uma vez
-   invisível (opacity 0, sem transição, sem toque), a fonte do menu é
-   carregada e o grupo Rotina já fica expandido. O primeiro toque só
-   desliza uma camada já pronta, igual às aberturas seguintes. */
+   No ocioso logo após abrir o app, o menu é pintado uma vez invisível
+   (opacity 0, sem transição, sem toque), a fonte do menu é carregada
+   e o grupo Rotina já fica expandido. O primeiro toque só desliza uma
+   camada já pronta, igual às aberturas seguintes.
+   BUG v41: tirar .aquecendo de uma vez restaurava opacity 1 + a
+   transição, e o menu fechava animado na tela ao abrir o app. Agora
+   ele volta à posição fechada ainda invisível e sem transição
+   (.aquecendo-fim); só depois a classe sai, já fora da tela. */
 let menuAquecido = false;
 function aquecerMenu() {
   if (menuAquecido || drawer.classList.contains("on")) return;
   menuAquecido = true;
+  const geracao = ++menuAquecimento;
   try {
     document.fonts?.load('200 40px Manrope');
     document.fonts?.load('300 19px Manrope');
     document.fonts?.load('500 14px Manrope');
   } catch {}
-  expandirGrupo("rotina", true);
   drawer.classList.add("aquecendo");
   scrim.hidden = false; scrim.classList.add("aquecendo");
+  expandirGrupo("rotina", true);
   void drawer.offsetHeight; /* força layout/pintura agora, não no toque */
   requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (geracao !== menuAquecimento) return; /* ele abriu o menu: cancela */
+    if (drawer.classList.contains("on")) {
+      drawer.classList.remove("aquecendo", "aquecendo-fim");
+      scrim.classList.remove("aquecendo", "aquecendo-fim");
+      return;
+    }
+    /* estado fechado aplicado ainda invisível, sem transição nenhuma */
+    drawer.classList.add("aquecendo-fim");
+    scrim.classList.add("aquecendo-fim");
     drawer.classList.remove("aquecendo");
     scrim.classList.remove("aquecendo");
-    if (!drawer.classList.contains("on")) scrim.hidden = true;
+    void drawer.offsetHeight;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (geracao !== menuAquecimento) return;
+      if (!drawer.classList.contains("on")) scrim.hidden = true;
+      drawer.classList.remove("aquecendo-fim");
+      scrim.classList.remove("aquecendo-fim");
+    }));
   }));
 }
 if ("requestIdleCallback" in window)
@@ -502,7 +537,7 @@ function cabecalhoBloco(tipo, resumo, rota) {
   return `<div class="bloco-topo">
     <span class="kick">${BLOCOS_HOME[tipo].nome}</span>
     <span class="bloco-resumo">${esc(resumo || "")}</span>
-    ${rota ? `<button class="bloco-abrir" data-home-rota="${rota}" aria-label="Abrir ${BLOCOS_HOME[tipo].nome}">›</button>` : ""}
+    ${rota ? `<button class="bloco-abrir" data-home-rota="${rota}" aria-label="Abrir ${BLOCOS_HOME[tipo].nome}">${iconeSeta("direita")}</button>` : ""}
   </div>`;
 }
 function blocoTarefaHTML() {
@@ -681,8 +716,8 @@ function abrirPersonalizarHome() {
           </div>
           ${ativo ? `
           <div class="personalizar-ordem">
-            <button data-mover="${tipo}|-1" ${idx === 0 ? "disabled" : ""} aria-label="Subir ${BLOCOS_HOME[tipo].nome}">↑</button>
-            <button data-mover="${tipo}|1" ${idx === ativos.length - 1 ? "disabled" : ""} aria-label="Descer ${BLOCOS_HOME[tipo].nome}">↓</button>
+            <button data-mover="${tipo}|-1" ${idx === 0 ? "disabled" : ""} aria-label="Subir ${BLOCOS_HOME[tipo].nome}">${iconeSeta("cima")}</button>
+            <button data-mover="${tipo}|1" ${idx === ativos.length - 1 ? "disabled" : ""} aria-label="Descer ${BLOCOS_HOME[tipo].nome}">${iconeSeta("baixo")}</button>
           </div>
           <button class="personalizar-alternar remover" data-alternar="${tipo}">Remover</button>`
           : `<button class="personalizar-alternar" data-alternar="${tipo}">Adicionar</button>`}
@@ -981,7 +1016,7 @@ function itemTarefaHTML(t, idx, todas, nivel = 0, opcoes = {}) {
     ${opcoes.arvore ? `
     <span class="tarefa-acoes-arvore">
       <button class="tarefa-mais-sub" data-nova-sub="${t.id}" aria-label="Nova subtarefa de ${esc(t.titulo)}">+</button>
-      ${opcoes.temFilhas ? `<button class="tarefa-recolher ${opcoes.recolhida ? "recolhida" : ""}" data-recolher="${t.id}" aria-expanded="${!opcoes.recolhida}" aria-label="${opcoes.recolhida ? "Expandir" : "Recolher"} subtarefas de ${esc(t.titulo)}">⌄</button>` : `<span class="tarefa-recolher-vazio"></span>`}
+      ${opcoes.temFilhas ? `<button class="tarefa-recolher ${opcoes.recolhida ? "recolhida" : ""}" data-recolher="${t.id}" aria-expanded="${!opcoes.recolhida}" aria-label="${opcoes.recolhida ? "Expandir" : "Recolher"} subtarefas de ${esc(t.titulo)}">${iconeSeta("baixo")}</button>` : `<span class="tarefa-recolher-vazio"></span>`}
     </span>` : ""}
   </div>`;
 }
@@ -1086,7 +1121,7 @@ function telaTarefas() {
     ${arvore.total ? `<div class="lista tarefas-lista tk-lista${animarListaTarefas ? " lista-entra" : ""}">${arvore.html}</div>`
       : `<div class="tk-vazio"><div class="tk-vazio-circulo">✓</div><p>${tarefaBusca ? "Nenhum resultado." : "Nada por aqui."}</p><span>${tarefaBusca ? "Tente outra busca." : "Toque em + para criar."}</span></div>`}
     <div class="tk-secundarias">
-      <button id="voltar-home">‹ Home</button>
+      <button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button>
       ${tarefaVista !== "concluidas" ? `<button id="t-concluidas">${mostrarConcluidas ? "Ocultar concluídas" : "Concluídas"}</button>` : ""}
       ${"Notification" in window && Notification.permission === "default" ? `<button id="t-avisos">Lembretes</button>` : ""}
     </div>
@@ -1235,9 +1270,9 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           <button type="button" class="tf-opcao ${estado.data === somarDias(hoje, 1) ? "on" : ""}" data-dia="${somarDias(hoje, 1)}">Amanhã</button>
         </div>
         <div class="tf-mes-topo">
-          <button type="button" data-mes="-1" aria-label="Mês anterior">‹</button>
+          <button type="button" data-mes="-1" aria-label="Mês anterior">${iconeSeta("esquerda")}</button>
           <span>${meses[mes - 1]} ${ano}</span>
-          <button type="button" data-mes="1" aria-label="Próximo mês">›</button>
+          <button type="button" data-mes="1" aria-label="Próximo mês">${iconeSeta("direita")}</button>
         </div>
         <div class="tf-semana"><span>seg</span><span>ter</span><span>qua</span><span>qui</span><span>sex</span><span>sáb</span><span>dom</span></div>
         <div class="tf-mes">${dias}</div>`;
@@ -1459,7 +1494,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
           ${metaTarefaHTML(sub, todas)}
         </button>
         <button class="tarefa-mais-sub" data-det-nova-sub="${sub.id}" aria-label="Nova subtarefa de ${esc(sub.titulo)}">+</button>
-        ${filhas.length ? `<button class="tarefa-recolher ${recolhidas.has(sub.id) ? "recolhida" : ""}" data-det-recolher="${sub.id}" aria-expanded="${!recolhidas.has(sub.id)}" aria-label="${recolhidas.has(sub.id) ? "Expandir" : "Recolher"} subtarefas de ${esc(sub.titulo)}">⌄</button>` : `<span class="tarefa-recolher-vazio"></span>`}
+        ${filhas.length ? `<button class="tarefa-recolher ${recolhidas.has(sub.id) ? "recolhida" : ""}" data-det-recolher="${sub.id}" aria-expanded="${!recolhidas.has(sub.id)}" aria-label="${recolhidas.has(sub.id) ? "Expandir" : "Recolher"} subtarefas de ${esc(sub.titulo)}">${iconeSeta("baixo")}</button>` : `<span class="tarefa-recolher-vazio"></span>`}
       </div>`;
       const animando = subAnimacao && subAnimacao.id === sub.id;
       if (filhas.length && (!recolhidas.has(sub.id) || animando)) {
@@ -1474,7 +1509,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
     folhaConteudo.innerHTML = `
     <div class="det">
       <div class="folha-topo">
-        <div><div class="kick">${caminho.length ? esc(caminho.map(a => a.titulo).join(" › ")) : "Tarefas"}</div>
+        <div><div class="kick">${caminho.length ? esc(caminho.map(a => a.titulo).join(" · ")) : "Tarefas"}</div>
         <div class="folha-titulo det-titulo ${t.feito ? "feito" : ""}">${esc(t.titulo)}</div></div>
         <span class="det-topo-acoes">
           <button class="det-editar" id="det-editar">Editar</button>
@@ -1595,9 +1630,9 @@ function telaCalendario() {
     const inicio = somarDias(inicioSemana(hoje), calSemanaOffset * 7);
     corpo = `
       <div class="acoes cal-nav">
-        <button id="cal-antes">‹ Semana</button>
+        <button id="cal-antes">${iconeSeta("esquerda")}<span>Semana</span></button>
         <button id="cal-hoje">${fmtData(inicio)} – ${fmtData(somarDias(inicio, 6))}</button>
-        <button id="cal-depois">Semana ›</button>
+        <button id="cal-depois"><span>Semana</span>${iconeSeta("direita")}</button>
       </div>` + Array.from({ length: 7 }, (_, i) => blocoDia(somarDias(inicio, i))).join("");
   } else {
     const agora = new Date();
@@ -1614,9 +1649,9 @@ function telaCalendario() {
     const celulas = Array.from({ length: 42 }, (_, i) => somarDias(gradeInicio, i));
     corpo = `
       <div class="acoes cal-nav">
-        <button id="cal-mes-antes" aria-label="Mês anterior">‹ Mês</button>
+        <button id="cal-mes-antes" aria-label="Mês anterior">${iconeSeta("esquerda")}<span>Mês</span></button>
         <button id="cal-mes-hoje" class="cal-mes-nome">${mesesLongos[mes][0].toUpperCase() + mesesLongos[mes].slice(1)} de ${ano}</button>
-        <button id="cal-mes-depois" aria-label="Próximo mês">Mês ›</button>
+        <button id="cal-mes-depois" aria-label="Próximo mês"><span>Mês</span>${iconeSeta("direita")}</button>
       </div>
       <div class="cal-mes-semana" aria-hidden="true">
         ${["seg", "ter", "qua", "qui", "sex", "sáb", "dom"].map(d => `<span>${d}</span>`).join("")}
@@ -1645,7 +1680,7 @@ function telaCalendario() {
       <button data-cal="mes" class="${calModo === "mes" ? "on" : ""}">Mês</button>
     </div>
     <div class="cal">${corpo}</div>
-    <div class="acoes"><button id="voltar-home">‹&nbsp;&nbsp;Home</button></div>`;
+    <div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
   app.querySelectorAll("[data-cal]").forEach(b => b.addEventListener("click", () => { calModo = b.dataset.cal; telaCalendario(); }));
   app.querySelectorAll("[data-nova-dia]").forEach(b => b.addEventListener("click", () =>
     abrirTarefa("", { data: b.dataset.novaDia }, telaCalendario)));
@@ -1761,7 +1796,7 @@ function telaHabitos() {
     }).join("")}</div>`
     : `<div class="vazio">Nenhum hábito cadastrado.</div>`}
     <button class="salvar" id="h-adicionar">+&nbsp; Novo hábito</button>
-    <div class="acoes"><button id="voltar-home">‹&nbsp;&nbsp;Home</button></div>`;
+    <div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
   const mexer = (id, fn) => {
     const l = habitos(); const h = l.find(x => x.id === id); if (!h) return;
     fn(h); salvarHabitos(l); telaHabitos();
@@ -1980,7 +2015,7 @@ function telaJournal() {
       </div>`).join("")}</div>`
     : `<div class="vazio">Nenhuma entrada.</div>`}
     <button class="salvar" id="j-escrever">Nova entrada</button>
-    <div class="acoes"><button id="voltar-home">‹&nbsp;&nbsp;Home</button></div>`;
+    <div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
   app.querySelectorAll(".journal-apagar").forEach(el =>
     el.addEventListener("click", () => {
       const lista = journal();
@@ -2053,7 +2088,7 @@ function telaObjetivos() {
     }).join("")}</div>`
     : `<div class="vazio">Nenhum objetivo cadastrado.</div>`}
     <button class="salvar" id="o-criar">+&nbsp; Criar objetivo</button>
-    <div class="acoes"><button id="voltar-home">‹&nbsp;&nbsp;Home</button></div>`;
+    <div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
   app.querySelectorAll(".objetivo-adicionar").forEach(el =>
     el.addEventListener("click", () => abrirAdicionarValor(el.dataset.id)));
   app.querySelectorAll(".objetivo-apagar").forEach(el =>

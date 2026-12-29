@@ -13,17 +13,18 @@
 <link rel="apple-touch-icon" href="icon.svg">
 
 <script>try{if((performance.getEntriesByType("navigation")[0]||{}).type==="reload")document.documentElement.classList.add("sem-entrada")}catch(e){}</script>
+<link rel="stylesheet" href="assets/fonts.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<button id="handle" aria-label="Abrir menu"><span class="bar"></span><span class="chev">›</span></button>
+<button id="handle" aria-label="Abrir menu"><span class="bar"></span><span class="chev"><svg class="icone-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.5 6 15.5 12 9.5 18"/></svg></span></button>
 
 <div id="scrim" hidden></div>
 <nav id="drawer" aria-label="Menu" aria-hidden="true">
   <div class="drawer-inner">
     <button class="mod home-link" data-go="home"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9h13v-9"/></svg><span>Home</span></button>
     <div class="grupo" data-grupo="rotina">
-      <button class="mod grupo-titulo" data-expande="rotina" aria-expanded="false"><span>Rotina</span><span class="grupo-chev" aria-hidden="true">›</span></button>
+      <button class="mod grupo-titulo" data-expande="rotina" aria-expanded="false"><span>Rotina</span><span class="grupo-chev" aria-hidden="true"><svg class="icone-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.5 6 15.5 12 9.5 18"/></svg></span></button>
       <div class="subitens"><div class="subitens-inner">
         <button class="sub" data-go="rotina/tarefas">Tarefas</button>
         <button class="sub" data-go="rotina/calendario">Calendário</button>
@@ -32,13 +33,13 @@
       </div></div>
     </div>
     <div class="grupo" data-grupo="financas">
-      <button class="mod grupo-titulo" data-expande="financas" aria-expanded="false"><span>Finanças</span><span class="grupo-chev" aria-hidden="true">›</span></button>
+      <button class="mod grupo-titulo" data-expande="financas" aria-expanded="false"><span>Finanças</span><span class="grupo-chev" aria-hidden="true"><svg class="icone-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.5 6 15.5 12 9.5 18"/></svg></span></button>
       <div class="subitens"><div class="subitens-inner">
         <button class="sub" data-go="financas/objetivos">Objetivos</button>
       </div></div>
     </div>
   </div>
-  <button id="drawer-close" aria-label="Fechar menu"><span class="chev">‹</span></button>
+  <button id="drawer-close" aria-label="Fechar menu"><span class="chev"><svg class="icone-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 6 8.5 12 14.5 18"/></svg></span></button>
 </nav>
 
 <main id="app"></main>

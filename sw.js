@@ -1,5 +1,5 @@
-const CACHE = "synapse-v41";
-const ARQUIVOS = [".","index.html","style.css","app.js","config.js","manifest.webmanifest","icon.svg"];
+const CACHE = "synapse-v44";
+const ARQUIVOS = [".","index.html","style.css","app.js","config.js","manifest.webmanifest","icon.svg","assets/fonts.css"];
 
 self.addEventListener("install", e => {
   /* baixa a versão nova sem trocar no meio do uso:
