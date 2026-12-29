@@ -2346,7 +2346,6 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
 .dock-k{color:#8b8b8b;font-size:11.5px;letter-spacing:.14em;
   text-transform:uppercase;display:flex;align-items:center;
   animation:bloco-entra .38s var(--saida) both}
-.dock-ponto{width:8px;height:8px;border-radius:50%;margin-right:8px;flex:none}
 .dock-titulo-linha{display:flex;justify-content:space-between;
   align-items:flex-end;gap:16px;margin-top:8px;
   animation:bloco-entra .42s var(--saida) both}
@@ -2498,3 +2497,10 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
 @media (prefers-reduced-motion:reduce){
   .fin-valor-teclado .horario-tecla.apagar svg{transition:none}
   .fin-valor-teclado .horario-tecla.apagar:active svg{transform:none}}
+
+/* ===== v102: docks das áreas sem pontinhos coloridos =====
+   Cabeçalho só com o rótulo; o ponto colorido permanece apenas no
+   dock de Finanças, pela cor do tipo da transação. */
+.dock-k{animation:bloco-entra .38s var(--saida) both}
+@media (prefers-reduced-motion:reduce){.dock-k{animation:none}}
+.ft-chip[hidden]{display:none!important}

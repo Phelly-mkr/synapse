@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:101 */
+/* SYNAPSE_VERSAO:102 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -274,8 +274,11 @@ function ligarHorario(raiz, aoMudar, aoConfirmar = null, aoLimpar = null) {
   desenhar();
 }
 
-function dockCabecalho(cor, rotulo) {
-  return `<div class="dock-k"><span class="dock-ponto" style="background:${cor}"></span><span>${rotulo}</span></div>`;
+function dockCabecalho(_cor, rotulo) {
+  /* v102: sem pontinhos coloridos nos docks das áreas; o ponto de cor
+     fica só em Finanças (despesa vermelha, receita verde,
+     transferência amarela). */
+  return `<div class="dock-k"><span>${rotulo}</span></div>`;
 }
 function dockMaximizar() {
   folha.classList.add("maximizada");
