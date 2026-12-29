@@ -847,3 +847,8 @@ body.toast-on #app.home.home-centro{padding-top:0}
 .tk-lista .tarefa-abrir .quando{white-space:normal;overflow:visible;text-overflow:clip}
 .tk-lista .prio-alta{display:none}
 .tk-progresso{background:#222}
+
+/* imersao: nenhuma barra de rolagem visivel, em nenhuma tela */
+html,body,*,*::before,*::after{scrollbar-width:none!important;-ms-overflow-style:none!important}
+*::-webkit-scrollbar,html::-webkit-scrollbar,body::-webkit-scrollbar{width:0!important;height:0!important;display:none!important;background:transparent!important}
+*::-webkit-scrollbar-thumb,*::-webkit-scrollbar-track{background:transparent!important;border:0!important}

@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:32 */
+/* SYNAPSE_VERSAO:33 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
