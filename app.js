@@ -249,7 +249,7 @@ function tarefas() {
   store.set("tarefas", lista);
   return lista;
 }
-function salvarTarefas(l) { store.set("tarefas", l); }
+function salvarTarefas(l) { store.set("tarefas", l); agendarAlarmesNativos(); }
 
 let tarefaVista = "hoje", tarefaBusca = "", tarefaListaFiltro = "todas", mostrarConcluidas = false;
 function tarefaCombinaVista(t) {
@@ -630,7 +630,7 @@ function habitos() {
     }, h, { registros });
   });
 }
-function salvarHabitos(l) { store.set("habitos", l.map(({ feitos, ...resto }) => resto)); }
+function salvarHabitos(l) { store.set("habitos", l.map(({ feitos, ...resto }) => resto)); agendarAlarmesNativos(); }
 function habitoAgendado(h, chave) {
   if (h.freqTipo === "diaria") return true;
   if (h.freqTipo === "dias") return (h.dias || []).includes(dataDe(chave).getDay());
