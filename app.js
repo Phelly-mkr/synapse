@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:54 */
+/* SYNAPSE_VERSAO:56 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -430,7 +430,6 @@ function fecharMenu() {
   scrim.classList.remove("on"); setTimeout(() => { scrim.hidden = true; }, 340);
 }
 $("#handle").addEventListener("click", abrirMenu);
-$("#drawer-close").addEventListener("click", fecharMenu);
 scrim.addEventListener("click", fecharMenu);
 drawer.querySelectorAll(".grupo-titulo").forEach(b =>
   b.addEventListener("click", () => {

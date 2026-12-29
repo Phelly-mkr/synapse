@@ -1436,3 +1436,15 @@ body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
   background:#000!important;
   -webkit-backdrop-filter:blur(10px);
   backdrop-filter:blur(10px)}
+
+/* ===== menu Home discreto, sem botão voltar — 29/12 (pacote v56) =====
+   Correção dele: Home como antes (casinha pequena e discreta, não
+   "HOME" grandão) e sem o botão circular de voltar — fecha clicando
+   fora do menu (scrim). A regra .mod de 38px vinha depois e vencia
+   a do home-link por ordem; aqui a especificidade é maior. */
+#drawer .mod.home-link{
+  display:flex;align-items:center;gap:10px;
+  font-size:14px;font-weight:500;letter-spacing:.14em;
+  text-transform:uppercase;color:#5c5c5c;padding:6px 0 22px}
+#drawer .mod.home-link.atual{color:#a8a8a8}
+#drawer .mod.home-link svg{width:17px;height:17px;flex:none}
