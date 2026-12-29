@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:30 */
+/* SYNAPSE_VERSAO:31 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -64,6 +64,10 @@ function abrirFolha(html, aoMontar, aoFechar = null) {
   vibrar("leve");
   folhaConteudo.innerHTML = html;
   folha.hidden = false; folhaScrim.hidden = false;
+  /* conteúdo novo entra deslizando de baixo, sem apagar a folha */
+  folhaConteudo.classList.remove("conteudo-entra");
+  void folhaConteudo.offsetWidth;
+  folhaConteudo.classList.add("conteudo-entra");
   folha.setAttribute("aria-hidden", "false");
   requestAnimationFrame(() => requestAnimationFrame(() => {
     folha.classList.add("on"); folhaScrim.classList.add("on");
@@ -664,6 +668,17 @@ function tarefasRecolhidas() {
   try { const v = JSON.parse(localStorage.getItem("synapse:tarefas-recolhidas") || "[]"); return new Set(Array.isArray(v) ? v : []); }
   catch { return new Set(); }
 }
+/* expandir/recolher subtarefa com altura suave: o ramo fica no DOM
+   dentro de .sub-arvore e só a altura anima — o resto da tela não
+   redesenha com animação, então não pisca */
+let subAnimacao = null;
+function animarSubArvore(container, id, abrindo) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const w = container.querySelector(`[data-sub-arvore="${String(id).replace(/"/g, "")}"]`);
+    if (w) w.classList.toggle("fechada", !abrindo);
+    setTimeout(() => { if (subAnimacao && subAnimacao.id === id) subAnimacao = null; }, 460);
+  }));
+}
 function alternarRecolhida(id) {
   const conj = tarefasRecolhidas();
   if (conj.has(id)) conj.delete(id); else conj.add(id);
@@ -687,7 +702,12 @@ function arvoreTarefasHTML(todas) {
   function ramo(t, nivel) {
     const filhas = filhasDe(todas, t.id).filter(f => incluidas.has(f.id));
     let html = itemTarefaHTML(t, idx++, todas, nivel, { arvore: true, temFilhas: filhas.length > 0, recolhida: recolhidas.has(t.id) });
-    if (filhas.length && !recolhidas.has(t.id)) html += filhas.map(f => ramo(f, nivel + 1)).join("");
+    const animando = subAnimacao && subAnimacao.id === t.id;
+    if (filhas.length && (!recolhidas.has(t.id) || animando)) {
+      const fechada = animando && subAnimacao.abrindo ? " fechada" : "";
+      html += `<div class="sub-arvore${animando ? " animando" : ""}${fechada}" data-sub-arvore="${t.id}"><div class="sub-arvore-inner">` +
+        filhas.map(f => ramo(f, nivel + 1)).join("") + `</div></div>`;
+    }
     return html;
   }
   const raizes = ordenarTarefas(todas.filter(t => incluidas.has(t.id) && (!t.pai || !incluidas.has(t.pai) || !mapa.has(t.pai))));
@@ -711,7 +731,7 @@ function ocorreEm(t, chave) {
   if (t.recorrencia === "anual") return b.getMonth() === a.getMonth() && (b.getFullYear() - a.getFullYear()) % n === 0;
   return t.data === chave;
 }
-let tarefaVista = "hoje", tarefaBusca = "", tarefaListaFiltro = "todas", mostrarConcluidas = false;
+let tarefaVista = "hoje", tarefaBusca = "", tarefaListaFiltro = "todas", mostrarConcluidas = false, animarListaTarefas = false;
 function tarefaCombinaVista(t) {
   const hoje = diaChave();
   if (tarefaListaFiltro !== "todas" && t.lista !== tarefaListaFiltro) return false;
@@ -772,7 +792,15 @@ function ligarItensTarefa(aoMudar) {
   if (ultimoConcluido) setTimeout(() => { ultimoConcluido = ""; }, 600);
   app.querySelectorAll("[data-marcar]").forEach(b => b.addEventListener("click", () => concluirTarefa(b.dataset.marcar, aoMudar)));
   app.querySelectorAll("[data-abrir]").forEach(b => b.addEventListener("click", () => abrirDetalheTarefa(b.dataset.abrir, aoMudar)));
-  app.querySelectorAll("[data-recolher]").forEach(b => b.addEventListener("click", () => { vibrar("leve"); alternarRecolhida(b.dataset.recolher); if (aoMudar) aoMudar(); }));
+  app.querySelectorAll("[data-recolher]").forEach(b => b.addEventListener("click", () => {
+    vibrar("leve");
+    const id = b.dataset.recolher;
+    const abrindo = tarefasRecolhidas().has(id);
+    subAnimacao = { id, abrindo };
+    alternarRecolhida(id);
+    if (aoMudar) aoMudar();
+    animarSubArvore(app, id, abrindo);
+  }));
   app.querySelectorAll("[data-nova-sub]").forEach(b => b.addEventListener("click", () => {
     const pai = tarefas().find(t => t.id === b.dataset.novaSub);
     if (pai) abrirTarefa("", { pai: pai.id, lista: pai.lista, data: pai.data }, aoMudar);
@@ -856,7 +884,7 @@ function telaTarefas() {
       ${listasTarefas().map(l => `<button data-lista="${l.id}" class="${tarefaListaFiltro === l.id ? "on" : ""}">${esc(l.nome)}</button>`).join("")}
       <button id="t-listas" class="lista-nova">+ Lista</button>
     </div>
-    ${arvore.total ? `<div class="lista tarefas-lista">${arvore.html}</div>`
+    ${arvore.total ? `<div class="lista tarefas-lista${animarListaTarefas ? " lista-entra" : ""}">${arvore.html}</div>`
       : `<div class="vazio tarefas-vazio">${tarefaBusca ? "Nenhum resultado." : "Nenhuma tarefa."}</div>`}
     <div class="tarefas-rodape">
       <button class="salvar salvar-compacto" id="t-nova">+&nbsp; Nova tarefa</button>
@@ -873,8 +901,9 @@ function telaTarefas() {
     telaTarefas();
     const nova = $("#t-busca"); nova.focus(); nova.setSelectionRange(pos, pos);
   });
-  app.querySelectorAll("[data-vista]").forEach(b => b.addEventListener("click", () => { tarefaVista = b.dataset.vista; telaTarefas(); }));
-  app.querySelectorAll("[data-lista]").forEach(b => b.addEventListener("click", () => { tarefaListaFiltro = b.dataset.lista; telaTarefas(); }));
+  animarListaTarefas = false;
+  app.querySelectorAll("[data-vista]").forEach(b => b.addEventListener("click", () => { tarefaVista = b.dataset.vista; animarListaTarefas = true; telaTarefas(); }));
+  app.querySelectorAll("[data-lista]").forEach(b => b.addEventListener("click", () => { tarefaListaFiltro = b.dataset.lista; animarListaTarefas = true; telaTarefas(); }));
   $("#t-listas").addEventListener("click", abrirListas);
   $("#t-nova").addEventListener("click", () => abrirTarefa("", {
     data: tarefaVista === "amanha" ? somarDias(diaChave(), 1) : tarefaVista === "sem-data" ? "" : diaChave(),
@@ -1245,7 +1274,12 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
         <button class="tarefa-mais-sub" data-det-nova-sub="${sub.id}" aria-label="Nova subtarefa de ${esc(sub.titulo)}">+</button>
         ${filhas.length ? `<button class="tarefa-recolher ${recolhidas.has(sub.id) ? "recolhida" : ""}" data-det-recolher="${sub.id}" aria-expanded="${!recolhidas.has(sub.id)}" aria-label="${recolhidas.has(sub.id) ? "Expandir" : "Recolher"} subtarefas de ${esc(sub.titulo)}">⌄</button>` : `<span class="tarefa-recolher-vazio"></span>`}
       </div>`;
-      if (filhas.length && !recolhidas.has(sub.id)) html += filhas.map(f => ramo(f, nivel + 1)).join("");
+      const animando = subAnimacao && subAnimacao.id === sub.id;
+      if (filhas.length && (!recolhidas.has(sub.id) || animando)) {
+        const fechada = animando && subAnimacao.abrindo ? " fechada" : "";
+        html += `<div class="sub-arvore${animando ? " animando" : ""}${fechada}" data-sub-arvore="${sub.id}"><div class="sub-arvore-inner">` +
+          filhas.map(f => ramo(f, nivel + 1)).join("") + `</div></div>`;
+      }
       return html;
     }
     const filhas = filhasDe(todas, t.id);
@@ -1299,7 +1333,12 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
     folhaConteudo.querySelectorAll("[data-det-abrir]").forEach(b => b.addEventListener("click", () =>
       abrirDetalheTarefa(b.dataset.detAbrir, aoMudar)));
     folhaConteudo.querySelectorAll("[data-det-recolher]").forEach(b => b.addEventListener("click", () => {
-      vibrar("leve"); alternarRecolhida(b.dataset.detRecolher); desenhar();
+      vibrar("leve");
+      const id = b.dataset.detRecolher;
+      const abrindo = tarefasRecolhidas().has(id);
+      subAnimacao = { id, abrindo };
+      alternarRecolhida(id); desenhar();
+      animarSubArvore(folhaConteudo, id, abrindo);
     }));
     folhaConteudo.querySelectorAll("[data-det-nova-sub]").forEach(b => b.addEventListener("click", () => {
       const pai = tarefas().find(x => x.id === b.dataset.detNovaSub);
@@ -2014,7 +2053,7 @@ function redesenharRota() {
     "financas/objetivos": telaObjetivos
   }[rota] || telaHome)();
 }
-let primeiraRender = true, renderToken = 0;
+let primeiraRender = true, renderToken = 0, rotaAnterior = "";
 function render() {
   fecharMenu(); fecharFolha();
   const rota = rotaAtual();
@@ -2031,9 +2070,19 @@ function render() {
     app.scrollTop = 0;
     app.classList.remove("saindo");
   };
-  /* troca de janela direta, sem fade: era o pisca ao navegar */
+  /* troca de tela com motion suave sem pisca: o container desliza e
+     clareia de 25% (nunca apaga pra preto) uma vez só. Redesenho da
+     mesma tela (sync, marcar, expandir) não passa por aqui. */
+  const trocou = !primeiraRender && rota !== rotaAnterior;
   primeiraRender = false;
+  rotaAnterior = rota;
   desenhar();
+  if (trocou) {
+    app.classList.remove("tela-entra");
+    void app.offsetWidth;
+    app.classList.add("tela-entra");
+    setTimeout(() => app.classList.remove("tela-entra"), 420);
+  }
 }
 addEventListener("hashchange", render);
 render();

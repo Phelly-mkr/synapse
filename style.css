@@ -750,3 +750,32 @@ body.toast-on #app.home.home-centro{padding-top:0}
 #drawer.on{box-shadow:24px 0 60px rgba(0,0,0,.55);visibility:visible;transition:transform .42s var(--suave)}
 #scrim{visibility:hidden;transition:opacity .32s var(--suave),visibility 0s .35s}
 #scrim.on{visibility:visible;transition:opacity .32s var(--suave)}
+
+/* ===== motion suave de volta, sem pisca — 29/12 =====
+   Regra: anima só a navegação de verdade (trocar de tela, abrir folha,
+   menu, expandir subtarefa). Redesenho da mesma tela (sync, marcar,
+   buscar) não anima nada — era isso que piscava. */
+@keyframes tela-entra{from{opacity:.25;transform:translateX(18px)}to{opacity:1;transform:none}}
+#app.tela-entra{animation:tela-entra .34s var(--saida) both;will-change:transform,opacity}
+@keyframes lista-entra{from{opacity:.3;transform:translateY(10px)}to{opacity:1;transform:none}}
+.lista-entra{animation:lista-entra .3s var(--saida) both}
+/* subtarefa expande/recolhe em altura (grid 0fr<->1fr), itens só dentro do ramo */
+.sub-arvore{display:grid;grid-template-rows:1fr;opacity:1;
+  transition:grid-template-rows .38s var(--saida),opacity .3s var(--suave)}
+.sub-arvore.fechada{grid-template-rows:0fr;opacity:0}
+.sub-arvore-inner{overflow:hidden;min-height:0}
+.sub-arvore .tarefa-item{content-visibility:visible}
+@keyframes sub-entra{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.sub-arvore.animando .tarefa-item,.sub-arvore.animando .det-sub{
+  animation:sub-entra .35s var(--saida) both;animation-delay:calc(min(var(--i,0),6)*35ms)}
+/* conteúdo novo da folha desliza de baixo enquanto a folha sobe */
+@keyframes folha-conteudo-entra{from{opacity:.3;transform:translateY(14px)}to{opacity:1;transform:none}}
+#folha-conteudo.conteudo-entra{animation:folha-conteudo-entra .36s var(--saida) both}
+/* menu desliza (já existia) com itens em cascata curta */
+#drawer{transition:transform .46s var(--saida),visibility 0s .5s}
+#drawer.on{transition:transform .46s var(--saida)}
+@media (prefers-reduced-motion:reduce){
+  #app.tela-entra,.lista-entra,#folha-conteudo.conteudo-entra,
+  .sub-arvore.animando .tarefa-item,.sub-arvore.animando .det-sub{animation:none}
+  .sub-arvore{transition:none}
+}
