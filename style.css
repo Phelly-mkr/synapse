@@ -673,3 +673,47 @@ body:not(.teclado-aberto) #folha .salvar{position:static;box-shadow:none}
 .personalizar-alternar:active{background:#fff;color:#000;border-color:#fff}
 @media (prefers-reduced-motion:reduce){.home-bloco{animation:none}}
 
+/* ===== subtarefas aninhadas + detalhe da tarefa — 29/12 ===== */
+.tarefas-lista .tarefa-item{margin-left:calc(var(--nivel,0)*22px)}
+.tarefas-lista .tarefa-item.filha{margin-left:calc(var(--nivel,0)*22px);background:#050505}
+.tarefa-acoes-arvore{display:flex;align-items:center;gap:2px;flex:none}
+.tarefa-mais-sub{width:34px;height:34px;border:1px solid #262626;border-radius:50%;color:#a8a8a8;font-size:18px;font-weight:300;line-height:1;transition:transform .18s var(--suave),background-color .25s,color .25s}
+.tarefa-mais-sub:active{background:#fff;color:#000;transform:scale(.92)}
+.tarefa-recolher{width:34px;height:34px;color:#8a8a8a;font-size:19px;line-height:1;transition:transform .3s var(--suave),color .25s}
+.tarefa-recolher.recolhida{transform:rotate(-90deg)}
+.tarefa-recolher:active{color:#fff}
+.tarefa-recolher-vazio{width:34px;flex:none}
+.sub-progresso{display:block;height:3px;border-radius:999px;background:#222;margin-top:9px;overflow:hidden;max-width:220px}
+.sub-progresso>span{display:block;height:100%;background:#fff;border-radius:999px;transition:width .5s var(--suave)}
+.det-topo-acoes{display:flex;align-items:center;gap:12px;flex:none}
+.det-editar{border:1px solid #2e2e2e;border-radius:999px;padding:10px 18px;font-size:10.5px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:#d8d8d8;transition:background-color .25s,color .25s,transform .18s var(--suave)}
+.det-editar:active{background:#fff;color:#000;transform:scale(.95)}
+.det-titulo.feito{color:#4a4a4a;text-decoration:line-through}
+.det-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.det-chip{border:1px solid #242424;border-radius:999px;padding:8px 14px;font-size:12px;color:#a8a8a8;letter-spacing:.03em}
+.det-notas{margin-top:18px;color:#8a8a8a;font-size:15px;font-weight:300;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.det-check{margin-top:28px}
+.det-check-texto{flex:1;min-width:0;color:#e8e8e8;font-size:16.5px;font-weight:300;padding:8px 0}
+.tf-item.feito .det-check-texto{color:#4a4a4a;text-decoration:line-through}
+.det-subs{margin-top:30px}
+.det-progresso{max-width:none;margin:14px 0 6px}
+.det-sem-sub{color:#4a4a4a;font-size:15px;font-weight:300;padding:16px 0 4px}
+.det-sub{display:flex;align-items:flex-start;gap:13px;padding:13px 0 12px;border-bottom:1px solid #161616;margin-left:calc(var(--nivel,0)*22px);animation:sobe .35s var(--saida) both}
+.det-sub .marca{width:25px;height:25px;flex:none;border:1px solid #333;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;color:#000;transition:background-color .25s,border-color .25s,transform .3s var(--pop)}
+.det-sub.feito .marca{background:#fff;border-color:#fff}
+.det-sub:active .marca{transform:scale(1.15)}
+.det-sub-abrir{flex:1;text-align:left;display:flex;flex-direction:column;gap:3px;min-width:0;padding:1px 0}
+.det-sub-abrir .nome{display:block;font-size:16px;font-weight:300;color:#f0f0f0;line-height:1.35}
+.det-sub.feito .nome{color:#4a4a4a;text-decoration:line-through}
+.det-sub-abrir .quando{display:block;font-size:12px;color:#666;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.det-nova-sub{display:flex;align-items:center;gap:14px;margin-top:18px}
+.det-nova-sub input{flex:1;min-width:0;background:none;border:0;border-bottom:1px solid #2a2a2a;color:#fff;font:300 17px Manrope,sans-serif;padding:10px 0;outline:none;transition:border-color .3s}
+.det-nova-sub input:focus{border-bottom-color:#fff}
+.det-nova-sub input::placeholder{color:#3d3d3d}
+.det-nova-sub button{flex:none;border:1px dashed #2e2e2e;border-radius:999px;padding:11px 18px;font-size:10.5px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:#a8a8a8}
+.det-nova-sub button:active{background:#fff;color:#000;border-color:#fff}
+@media (max-width:380px){
+  .tarefas-lista .tarefa-item,.tarefas-lista .tarefa-item.filha{margin-left:calc(var(--nivel,0)*14px)}
+  .det-sub{margin-left:calc(var(--nivel,0)*14px)}
+}
+@media (prefers-reduced-motion:reduce){.det-sub{animation:none}.tarefa-recolher,.sub-progresso>span{transition:none}}

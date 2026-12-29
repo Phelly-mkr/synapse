@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:26 */
+/* SYNAPSE_VERSAO:27 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -57,8 +57,9 @@ function toast(msg, sub = "") {
 
 /* folha (pop-up) que sobe suave, tela limpa atrás */
 const folha = $("#folha"), folhaScrim = $("#folha-scrim"), folhaConteudo = $("#folha-conteudo");
-let folhaAberta = false;
-function abrirFolha(html, aoMontar) {
+let folhaAberta = false, folhaAoFechar = null;
+function abrirFolha(html, aoMontar, aoFechar = null) {
+  folhaAoFechar = aoFechar;
   vibrar("leve");
   folhaConteudo.innerHTML = html;
   folha.hidden = false; folhaScrim.hidden = false;
@@ -75,9 +76,10 @@ function abrirFolha(html, aoMontar) {
 function fecharFolha() {
   if (!folhaAberta) return;
   folhaAberta = false;
+  const aoFechar = folhaAoFechar; folhaAoFechar = null;
   folha.classList.remove("on"); folhaScrim.classList.remove("on");
   folha.setAttribute("aria-hidden", "true");
-  setTimeout(() => { folha.hidden = true; folhaScrim.hidden = true; folhaConteudo.innerHTML = ""; }, 470);
+  setTimeout(() => { folha.hidden = true; folhaScrim.hidden = true; folhaConteudo.innerHTML = ""; if (aoFechar) aoFechar(); }, 470);
 }
 folhaScrim.addEventListener("click", fecharFolha);
 addEventListener("keydown", e => { if (e.key !== "Escape") return; if (seletorAbertoId) { fecharSeletor(); return; } fecharFolha(); fecharMenu(); });
@@ -452,7 +454,7 @@ function telaHome() {
   app.querySelectorAll("[data-tipo]").forEach(b =>
     b.addEventListener("click", () => abrirCaptura(b.dataset.tipo)));
   const proxEl = app.querySelector("[data-home-tarefa]");
-  if (proxEl) proxEl.addEventListener("click", () => abrirTarefa(proxEl.dataset.homeTarefa, {}, telaHome));
+  if (proxEl) proxEl.addEventListener("click", () => abrirDetalheTarefa(proxEl.dataset.homeTarefa, telaHome));
   const novaTarefa = app.querySelector("[data-home-nova-tarefa]");
   if (novaTarefa) novaTarefa.addEventListener("click", () => abrirTarefa("", { data: diaChave() }, telaHome));
   const criarObjetivo = app.querySelector("[data-home-criar-objetivo]");
@@ -617,6 +619,69 @@ function tarefas() {
 }
 function salvarTarefas(l) { store.set("tarefas", l); agendarAlarmesNativos(); }
 
+/* ===== subtarefas aninhadas estilo TickTick: pai > filha > neta... =====
+   Qualquer tarefa pode ser pai de várias; subtarefa é tarefa de verdade
+   (data, prioridade, lembretes próprios), não item de checklist. */
+function mapaTarefas(todas) { return new Map(todas.map(t => [t.id, t])); }
+function filhasDe(todas, id) { return todas.filter(t => t.pai === id).sort((a, b) => (a.ordem - b.ordem) || a.titulo.localeCompare(b.titulo)); }
+function descendentesDe(todas, id) {
+  const saida = [], vistos = new Set([id]), fila = [id];
+  while (fila.length) {
+    const atual = fila.shift();
+    for (const f of todas.filter(t => t.pai === atual)) {
+      if (vistos.has(f.id)) continue;
+      vistos.add(f.id); saida.push(f); fila.push(f.id);
+    }
+  }
+  return saida;
+}
+function ancestraisDe(todas, t) {
+  const mapa = mapaTarefas(todas), saida = [], vistos = new Set([t.id]);
+  let atual = t;
+  while (atual && atual.pai && mapa.has(atual.pai) && !vistos.has(atual.pai)) {
+    atual = mapa.get(atual.pai); vistos.add(atual.id); saida.unshift(atual);
+  }
+  return saida;
+}
+function progressoSubtarefas(todas, t) {
+  const desc = descendentesDe(todas, t.id);
+  return { feitas: desc.filter(x => x.feito).length, total: desc.length };
+}
+/* recolhidas: preferência do aparelho, não sincroniza */
+function tarefasRecolhidas() {
+  try { const v = JSON.parse(localStorage.getItem("synapse:tarefas-recolhidas") || "[]"); return new Set(Array.isArray(v) ? v : []); }
+  catch { return new Set(); }
+}
+function alternarRecolhida(id) {
+  const conj = tarefasRecolhidas();
+  if (conj.has(id)) conj.delete(id); else conj.add(id);
+  try { localStorage.setItem("synapse:tarefas-recolhidas", JSON.stringify([...conj])); } catch {}
+}
+/* monta a árvore visível: quem combina com a vista + ancestrais (contexto)
+   + descendentes de quem combina (subtarefa aparece dentro do pai) */
+function arvoreTarefasHTML(todas) {
+  const mapa = mapaTarefas(todas);
+  const combinam = todas.filter(tarefaCombinaVista);
+  const incluidas = new Set();
+  for (const t of combinam) {
+    incluidas.add(t.id);
+    ancestraisDe(todas, t).forEach(a => incluidas.add(a.id));
+    if (!tarefaBusca) descendentesDe(todas, t.id).forEach(d => {
+      if (tarefaVista !== "concluidas" || d.feito) incluidas.add(d.id);
+    });
+  }
+  const recolhidas = tarefasRecolhidas();
+  let idx = 0;
+  function ramo(t, nivel) {
+    const filhas = filhasDe(todas, t.id).filter(f => incluidas.has(f.id));
+    let html = itemTarefaHTML(t, idx++, todas, nivel, { arvore: true, temFilhas: filhas.length > 0, recolhida: recolhidas.has(t.id) });
+    if (filhas.length && !recolhidas.has(t.id)) html += filhas.map(f => ramo(f, nivel + 1)).join("");
+    return html;
+  }
+  const raizes = ordenarTarefas(todas.filter(t => incluidas.has(t.id) && (!t.pai || !incluidas.has(t.pai) || !mapa.has(t.pai))));
+  return { html: raizes.map(t => ramo(t, 0)).join(""), total: incluidas.size };
+}
+
 let tarefaVista = "hoje", tarefaBusca = "", tarefaListaFiltro = "todas", mostrarConcluidas = false;
 function tarefaCombinaVista(t) {
   const hoje = diaChave();
@@ -650,26 +715,39 @@ function metaTarefa(t, todas) {
   if (lems.length) partes.push("lembrete " + lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", "));
   const cl = t.checklist || [];
   if (cl.length) partes.push(`checklist ${cl.filter(c => c.feito).length}/${cl.length}`);
-  const filhas = todas.filter(x => x.pai === t.id);
-  if (filhas.length) partes.push(`subtarefas ${filhas.filter(x => x.feito).length}/${filhas.length}`);
+  const prog = progressoSubtarefas(todas, t);
+  if (prog.total) partes.push(`subtarefas ${prog.feitas}/${prog.total}`);
   return partes.join(" · ");
 }
 let ultimoConcluido = "";
-function itemTarefaHTML(t, idx, todas) {
+function itemTarefaHTML(t, idx, todas, nivel = 0, opcoes = {}) {
+  const prog = progressoSubtarefas(todas, t);
+  const pct = prog.total ? Math.round(prog.feitas / prog.total * 100) : 0;
   return `
-  <div class="item tarefa-item ${t.feito ? "feito" : ""} ${t.pai ? "filha" : ""} ${t.prioridade === "alta" && !t.feito ? "prio-alta-item" : ""}" style="--i:${Math.min(idx, 8)}">
+  <div class="item tarefa-item ${t.feito ? "feito" : ""} ${nivel ? "filha" : ""} ${t.prioridade === "alta" && !t.feito ? "prio-alta-item" : ""}" style="--i:${Math.min(idx, 8)};--nivel:${Math.min(nivel, 5)}">
     <button class="marca tarefa-marca ${t.id === ultimoConcluido ? "pop" : ""}" data-marcar="${t.id}" aria-label="${t.feito ? "Desmarcar" : "Concluir"} ${esc(t.titulo)}">${t.feito ? "✓" : ""}</button>
     <button class="tarefa-abrir" data-abrir="${t.id}">
       <span class="nome">${t.prioridade === "alta" ? '<span class="prio-alta" aria-hidden="true">!</span> ' : ""}${esc(t.titulo)}</span>
       <span class="quando">${esc(metaTarefa(t, todas))}</span>
+      ${prog.total ? `<span class="sub-progresso" aria-label="Subtarefas ${prog.feitas} de ${prog.total}"><span style="width:${pct}%"></span></span>` : ""}
       ${t.notas ? `<span class="tarefa-notas">${esc(t.notas)}</span>` : ""}
     </button>
+    ${opcoes.arvore ? `
+    <span class="tarefa-acoes-arvore">
+      <button class="tarefa-mais-sub" data-nova-sub="${t.id}" aria-label="Nova subtarefa de ${esc(t.titulo)}">+</button>
+      ${opcoes.temFilhas ? `<button class="tarefa-recolher ${opcoes.recolhida ? "recolhida" : ""}" data-recolher="${t.id}" aria-expanded="${!opcoes.recolhida}" aria-label="${opcoes.recolhida ? "Expandir" : "Recolher"} subtarefas de ${esc(t.titulo)}">⌄</button>` : `<span class="tarefa-recolher-vazio"></span>`}
+    </span>` : ""}
   </div>`;
 }
 function ligarItensTarefa(aoMudar) {
   if (ultimoConcluido) setTimeout(() => { ultimoConcluido = ""; }, 600);
   app.querySelectorAll("[data-marcar]").forEach(b => b.addEventListener("click", () => concluirTarefa(b.dataset.marcar, aoMudar)));
-  app.querySelectorAll("[data-abrir]").forEach(b => b.addEventListener("click", () => abrirTarefa(b.dataset.abrir, {}, aoMudar)));
+  app.querySelectorAll("[data-abrir]").forEach(b => b.addEventListener("click", () => abrirDetalheTarefa(b.dataset.abrir, aoMudar)));
+  app.querySelectorAll("[data-recolher]").forEach(b => b.addEventListener("click", () => { vibrar("leve"); alternarRecolhida(b.dataset.recolher); if (aoMudar) aoMudar(); }));
+  app.querySelectorAll("[data-nova-sub]").forEach(b => b.addEventListener("click", () => {
+    const pai = tarefas().find(t => t.id === b.dataset.novaSub);
+    if (pai) abrirTarefa("", { pai: pai.id, lista: pai.lista, data: pai.data }, aoMudar);
+  }));
 }
 function proximaDataRecorrente(t) {
   const base = t.data || diaChave();
@@ -697,6 +775,7 @@ function concluirTarefa(id, aoMudar) {
   if (!t.feito && t.recorrencia !== "nenhuma") {
     t.data = proximaDataRecorrente(t);
     t.checklist = (t.checklist || []).map(c => ({ ...c, feito: false }));
+    descendentesDe(lista, t.id).forEach(d => { d.feito = false; d.feitoEm = ""; });
     t.feitoEm = new Date().toISOString();
     t.lembreteDisparado = ""; t.lembretesDisparados = [];
     salvarTarefas(lista);
@@ -713,7 +792,7 @@ function concluirTarefa(id, aoMudar) {
 function telaTarefas() {
   app.className = "";
   const todas = tarefas();
-  const visiveis = ordenarTarefas(todas.filter(tarefaCombinaVista));
+  const arvore = arvoreTarefasHTML(todas);
   const hoje = diaChave();
   const atrasadas = todas.filter(t => !t.feito && t.data && t.data < hoje).length;
   const vistas = [["hoje", "Hoje"], ["amanha", "Amanhã"], ["atrasadas", "Atrasadas" + (atrasadas ? ` (${atrasadas})` : "")],
@@ -745,7 +824,7 @@ function telaTarefas() {
       ${listasTarefas().map(l => `<button data-lista="${l.id}" class="${tarefaListaFiltro === l.id ? "on" : ""}">${esc(l.nome)}</button>`).join("")}
       <button id="t-listas" class="lista-nova">+ Lista</button>
     </div>
-    ${visiveis.length ? `<div class="lista tarefas-lista">${visiveis.map((t, i) => itemTarefaHTML(t, i, todas)).join("")}</div>`
+    ${arvore.total ? `<div class="lista tarefas-lista">${arvore.html}</div>`
       : `<div class="vazio tarefas-vazio">${tarefaBusca ? "Nenhum resultado." : "Nenhuma tarefa."}</div>`}
     <div class="tarefas-rodape">
       <button class="salvar salvar-compacto" id="t-nova">+&nbsp; Nova tarefa</button>
@@ -808,11 +887,13 @@ function abrirListas() {
   });
 }
 
-function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas) {
+function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = null) {
   const todas = tarefas();
   const existente = id ? todas.find(t => t.id === id) : null;
   const t = existente || novaTarefaBase(preset);
-  const maes = todas.filter(x => !x.pai && x.id !== t.id);
+  const proibidas = new Set([t.id, ...descendentesDe(todas, t.id).map(d => d.id)]);
+  const maes = ordenarTarefas(todas.filter(x => !proibidas.has(x.id)));
+  const rotuloPai = m => "— ".repeat(Math.min(ancestraisDe(todas, m).length, 4)) + m.titulo;
   const estado = {
     data: t.data || "", hora: t.hora || "", fim: t.fim || "",
     recorrencia: t.recorrencia || "nenhuma", intervalo: Math.max(1, Number(t.intervalo) || 1),
@@ -859,7 +940,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas) {
           : estado.lembretes.length + " lembretes"],
         ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]],
         ["lista", "Lista", nomeLista(estado.lista)],
-        ["pai", "Subtarefa de", estado.pai ? (maes.find(m => m.id === estado.pai) || {}).titulo || "Principal" : "Principal"]
+        ["pai", "Subtarefa de", estado.pai ? (todas.find(m => m.id === estado.pai) || {}).titulo || "Principal" : "Principal"]
       ];
       return defs.map(([chave, nome, valor]) => `
         <button type="button" class="tf-chip ${painelAberto === chave ? "on" : ""} ${chave === "prioridade" ? "pri-" + estado.prioridade : ""}" data-painel="${chave}" aria-expanded="${painelAberto === chave}">
@@ -940,7 +1021,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas) {
         </div>`;
       if (painelAberto === "prioridade") return opcoesHTML("prioridade", Object.entries(PRIORIDADES));
       if (painelAberto === "lista") return opcoesHTML("lista", listasTarefas().map(l => [l.id, l.nome]));
-      if (painelAberto === "pai") return opcoesHTML("pai", [["", "Nenhuma, tarefa principal"], ...maes.map(m => [m.id, m.titulo])]);
+      if (painelAberto === "pai") return opcoesHTML("pai", [["", "Nenhuma, tarefa principal"], ...maes.map(m => [m.id, rotuloPai(m)])]);
       return "";
     }
     function desenhar() {
@@ -1056,25 +1137,158 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas) {
         lembreteDisparado: ""
       };
       const lista = tarefas();
+      if (dados.pai && (dados.pai === id || descendentesDe(lista, id).some(d => d.id === dados.pai))) dados.pai = "";
       if (existente) Object.assign(lista.find(x => x.id === id), dados);
       else lista.push(novaTarefaBase(dados));
       salvarTarefas(lista);
-      fecharFolha(); toast("Tarefa salva.", titulo);
+      folhaAoFechar = null; fecharFolha(); toast("Tarefa salva.", titulo);
       setTimeout(aoMudar, 200);
     });
     if (existente) {
       $("#tf-duplicar").addEventListener("click", () => {
         const lista = tarefas();
         const original = lista.find(x => x.id === id);
-        lista.push(novaTarefaBase({ ...original, id: uid(), titulo: original.titulo + " (cópia)", feito: false, feitoEm: "", ordem: Date.now() }));
-        salvarTarefas(lista); fecharFolha(); toast("Tarefa duplicada."); setTimeout(aoMudar, 200);
+        const mapaIds = new Map();
+        const copiar = (orig, paiNovo) => {
+          const novoId = uid(); mapaIds.set(orig.id, novoId);
+          lista.push(novaTarefaBase({ ...orig, id: novoId, pai: paiNovo,
+            titulo: orig.id === id ? orig.titulo + " (cópia)" : orig.titulo,
+            feito: false, feitoEm: "", ordem: Date.now() + mapaIds.size,
+            checklist: (orig.checklist || []).map(c => ({ ...c, feito: false })) }));
+          filhasDe(tarefas(), orig.id).forEach(f => copiar(f, novoId));
+        };
+        copiar(original, original.pai || "");
+        salvarTarefas(lista); folhaAoFechar = null; fecharFolha(); toast("Tarefa duplicada."); setTimeout(aoMudar, 200);
       });
       $("#tf-apagar").addEventListener("click", () => {
-        salvarTarefas(tarefas().filter(x => x.id !== id && x.pai !== id));
-        fecharFolha(); toast("Tarefa apagada."); setTimeout(aoMudar, 200);
+        const apagarIds = new Set([id, ...descendentesDe(tarefas(), id).map(d => d.id)]);
+        salvarTarefas(tarefas().filter(x => !apagarIds.has(x.id)));
+        folhaAoFechar = null; fecharFolha(); toast("Tarefa apagada."); setTimeout(aoMudar, 200);
       });
     }
-  });
+  }, aoFechar);
+}
+
+
+
+/* ===== detalhe da tarefa: subtarefas marcáveis, editar separado =====
+   Tocar numa tarefa abre o detalhe (não o formulário). Configuração
+   (data, prioridade, lembretes...) fica no botão Editar, separado. */
+function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
+  function desenhar() {
+    const todas = tarefas();
+    const t = todas.find(x => x.id === id);
+    if (!t) { fecharFolha(); if (aoMudar) aoMudar(); return; }
+    const caminho = ancestraisDe(todas, t);
+    const prog = progressoSubtarefas(todas, t);
+    const pct = prog.total ? Math.round(prog.feitas / prog.total * 100) : 0;
+    const recolhidas = tarefasRecolhidas();
+    const chips = [nomeLista(t.lista), fmtData(t.data) + (t.hora ? " · " + t.hora + (t.fim ? "–" + t.fim : "") : "")];
+    if (t.prioridade !== "nenhuma") chips.push(PRIORIDADES[t.prioridade]);
+    if (t.recorrencia !== "nenhuma") chips.push("↻ " + RECORRENCIAS[t.recorrencia].toLowerCase());
+    const lems = lembretesTarefa(t);
+    if (lems.length) chips.push("lembrete " + lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", "));
+
+    function ramo(sub, nivel) {
+      const filhas = filhasDe(todas, sub.id);
+      const p = progressoSubtarefas(todas, sub);
+      let html = `
+      <div class="det-sub ${sub.feito ? "feito" : ""}" style="--nivel:${Math.min(nivel, 5)}">
+        <button class="marca det-sub-marca" data-det-marcar="${sub.id}" aria-label="${sub.feito ? "Desmarcar" : "Concluir"} ${esc(sub.titulo)}">${sub.feito ? "✓" : ""}</button>
+        <button class="det-sub-abrir" data-det-abrir="${sub.id}">
+          <span class="nome">${sub.prioridade === "alta" ? '<span class="prio-alta" aria-hidden="true">!</span> ' : ""}${esc(sub.titulo)}</span>
+          <span class="quando">${esc(metaTarefa(sub, todas))}</span>
+        </button>
+        <button class="tarefa-mais-sub" data-det-nova-sub="${sub.id}" aria-label="Nova subtarefa de ${esc(sub.titulo)}">+</button>
+        ${filhas.length ? `<button class="tarefa-recolher ${recolhidas.has(sub.id) ? "recolhida" : ""}" data-det-recolher="${sub.id}" aria-expanded="${!recolhidas.has(sub.id)}" aria-label="${recolhidas.has(sub.id) ? "Expandir" : "Recolher"} subtarefas de ${esc(sub.titulo)}">⌄</button>` : `<span class="tarefa-recolher-vazio"></span>`}
+      </div>`;
+      if (filhas.length && !recolhidas.has(sub.id)) html += filhas.map(f => ramo(f, nivel + 1)).join("");
+      return html;
+    }
+    const filhas = filhasDe(todas, t.id);
+
+    folhaConteudo.innerHTML = `
+    <div class="det">
+      <div class="folha-topo">
+        <div><div class="kick">${caminho.length ? esc(caminho.map(a => a.titulo).join(" › ")) : "Tarefas"}</div>
+        <div class="folha-titulo det-titulo ${t.feito ? "feito" : ""}">${esc(t.titulo)}</div></div>
+        <span class="det-topo-acoes">
+          <button class="det-editar" id="det-editar">Editar</button>
+          <button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button>
+        </span>
+      </div>
+      <div class="det-chips">${chips.map(c => `<span class="det-chip">${esc(c)}</span>`).join("")}</div>
+      ${t.notas ? `<p class="det-notas">${esc(t.notas)}</p>` : ""}
+      ${(t.checklist || []).length ? `
+      <div class="tf-check det-check">
+        <div class="tf-check-topo"><span>Checklist</span><span>${t.checklist.filter(c => c.feito).length} de ${t.checklist.length}</span></div>
+        ${t.checklist.map((c, i) => `
+        <div class="tf-item ${c.feito ? "feito" : ""}">
+          <button type="button" class="tf-item-marca" data-det-check="${i}" aria-label="Marcar item">${c.feito ? "✓" : ""}</button>
+          <span class="det-check-texto">${esc(c.texto)}</span>
+        </div>`).join("")}
+      </div>` : ""}
+      <div class="det-subs">
+        <div class="tf-check-topo"><span>Subtarefas</span><span>${prog.total ? prog.feitas + " de " + prog.total : ""}</span></div>
+        ${prog.total ? `<div class="sub-progresso det-progresso"><span style="width:${pct}%"></span></div>` : ""}
+        ${filhas.length ? filhas.map(f => ramo(f, 0)).join("") : `<div class="det-sem-sub">Nenhuma subtarefa.</div>`}
+        <div class="det-nova-sub">
+          <input id="det-nova-sub-texto" autocomplete="off" placeholder="Nova subtarefa" aria-label="Nova subtarefa de ${esc(t.titulo)}">
+          <button id="det-nova-sub-add">+&nbsp; Adicionar</button>
+        </div>
+      </div>
+      <button class="salvar tf-salvar" id="det-concluir">${t.feito ? "Reabrir tarefa" : "Concluir tarefa"}</button>
+    </div>`;
+
+    folhaConteudo.querySelector("[data-fechar-folha]").addEventListener("click", fecharFolha);
+    $("#det-editar").addEventListener("click", () => {
+      const voltar = () => {
+        if (aoMudar) aoMudar();
+        if (tarefas().some(x => x.id === id)) abrirDetalheTarefa(id, aoMudar);
+      };
+      abrirTarefa(id, {}, voltar, voltar);
+    });
+    $("#det-concluir").addEventListener("click", () => { concluirTarefa(id, null); desenhar(); if (aoMudar) aoMudar(); });
+    folhaConteudo.querySelectorAll("[data-det-marcar]").forEach(b => b.addEventListener("click", () => {
+      concluirTarefa(b.dataset.detMarcar, null); desenhar(); if (aoMudar) aoMudar();
+    }));
+    folhaConteudo.querySelectorAll("[data-det-abrir]").forEach(b => b.addEventListener("click", () =>
+      abrirDetalheTarefa(b.dataset.detAbrir, aoMudar)));
+    folhaConteudo.querySelectorAll("[data-det-recolher]").forEach(b => b.addEventListener("click", () => {
+      vibrar("leve"); alternarRecolhida(b.dataset.detRecolher); desenhar();
+    }));
+    folhaConteudo.querySelectorAll("[data-det-nova-sub]").forEach(b => b.addEventListener("click", () => {
+      const pai = tarefas().find(x => x.id === b.dataset.detNovaSub);
+      if (!pai) return;
+      const voltar = () => { if (aoMudar) aoMudar(); abrirDetalheTarefa(id, aoMudar); };
+      abrirTarefa("", { pai: pai.id, lista: pai.lista, data: pai.data }, voltar, voltar);
+    }));
+    folhaConteudo.querySelectorAll("[data-det-check]").forEach(b => b.addEventListener("click", () => {
+      const lista = tarefas();
+      const atual = lista.find(x => x.id === id);
+      const item = atual && atual.checklist[Number(b.dataset.detCheck)];
+      if (!item) return;
+      item.feito = !item.feito; vibrar("leve");
+      salvarTarefas(lista); desenhar(); if (aoMudar) aoMudar();
+    }));
+    const campo = $("#det-nova-sub-texto");
+    const adicionar = () => {
+      const titulo = campo.value.trim();
+      if (!titulo) { toast("Informe o nome da subtarefa."); return; }
+      const lista = tarefas();
+      const pai = lista.find(x => x.id === id);
+      if (!pai) return;
+      lista.push(novaTarefaBase({ titulo, pai: pai.id, lista: pai.lista, data: pai.data, ordem: Date.now() }));
+      salvarTarefas(lista);
+      if (tarefasRecolhidas().has(id)) alternarRecolhida(id);
+      vibrar("sucesso"); desenhar(); if (aoMudar) aoMudar();
+      const novoCampo = $("#det-nova-sub-texto");
+      if (novoCampo) novoCampo.focus({ preventScroll: true });
+    };
+    $("#det-nova-sub-add").addEventListener("click", adicionar);
+    campo.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); adicionar(); } });
+  }
+  abrirFolha("", desenhar);
 }
 
 
