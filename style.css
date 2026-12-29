@@ -717,3 +717,23 @@ body:not(.teclado-aberto) #folha .salvar{position:static;box-shadow:none}
   .det-sub{margin-left:calc(var(--nivel,0)*14px)}
 }
 @media (prefers-reduced-motion:reduce){.det-sub{animation:none}.tarefa-recolher,.sub-progresso>span{transition:none}}
+
+/* ===== tela cheia: margem mínima simétrica, menu só botão sobreposto — 29/12 =====
+   Nenhuma página reserva faixa pro menu: conteúdo usa a tela toda com
+   16px dos dois lados; a alça é só um botão fino sobreposto na borda. */
+:root{--margem:16px}
+#app{padding:calc(18px + env(safe-area-inset-top)) var(--margem) calc(68px + var(--kb,0px) + env(safe-area-inset-bottom))}
+#app.home{padding-top:calc(52px + env(safe-area-inset-top))}
+#app.home.home-centro{padding-top:0}
+.home-personalizar{top:calc(10px + env(safe-area-inset-top));right:var(--margem)}
+#handle{width:24px;height:64px;padding-left:7px;gap:0;background:transparent}
+#handle .bar{height:38px}
+#handle .chev{display:none}
+#drawer{width:min(82vw,320px);padding:0 24px}
+#foot{padding:14px var(--margem) calc(14px + env(safe-area-inset-bottom))}
+#folha{padding:10px var(--margem) calc(20px + env(safe-area-inset-bottom))}
+.seletor-painel{padding:10px var(--margem) calc(20px + env(safe-area-inset-bottom))}
+#toast{left:var(--margem);right:var(--margem);top:calc(14px + env(safe-area-inset-top));padding:0}
+body.toast-on #app{padding-top:calc(18px + env(safe-area-inset-top))}
+body.toast-on #app.home{padding-top:calc(52px + env(safe-area-inset-top))}
+body.toast-on #app.home.home-centro{padding-top:0}
