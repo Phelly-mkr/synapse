@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:103 */
+/* SYNAPSE_VERSAO:104 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -3661,47 +3661,72 @@ function telaFinResumo() {
   $("#fin-nova-transacao").addEventListener("click", e =>
     abrirOpcoesNovaTransacao(telaFinResumo, e.currentTarget));
 }
-/* teclado de valor próprio nos pop-ups de Finanças/Objetivos:
-   tocar no campo abre o teclado do Synapse, dígitos viram centavos,
-   sem teclado do sistema e sem foco automático */
+/* teclado de valor próprio em TODO campo de valor (real ou %):
+   mesmo dock de receita/despesa — números soltos sem quadrado,
+   apagar e OK/Salvar na última fileira, valor grande animando,
+   sem teclado do sistema e sem foco automático. Tocar no campo
+   sobe o teclado; OK confirma e ele some, voltando o formulário. */
+function fecharTecladosValor() {
+  document.querySelectorAll(".fin-valor-teclado").forEach(p => {
+    if (p._campo) p._campo.classList.remove("valor-oculto");
+    if (p._input) delete p._input.dataset.tecladoValor;
+    p.remove();
+  });
+}
 function ligarTecladoValor() {
   document.addEventListener("click", e => {
     const input = e.target.closest('input[inputmode="decimal"]');
-    if (!input || /poupanca|alerta/.test(input.id)) return;
+    if (!input) return;
     if (input.dataset.tecladoValor) return;
+    fecharTecladosValor();
     input.dataset.tecladoValor = "1";
     input.readOnly = true;
     input.blur();
-    let centavos = Math.round((parseValor(input.value) || 0) * 100);
+    const percentual = /poupanca|alerta/.test(input.id);
+    let centavos = percentual
+      ? Math.min(100, Math.round(parseValor(input.value) || 0))
+      : Math.round((parseValor(input.value) || 0) * 100);
     let comecou = false;
     const painel = document.createElement("div");
     painel.className = "fin-valor-teclado";
-    /* dock de Finanças: números soltos, apagar visível na última
-       fileira e Salvar na última tecla da grade */
+    /* dock compacto de Finanças/Objetivo: Salvar na última tecla
+       salva de verdade; nos outros campos a última tecla é OK,
+       que só fecha o teclado e devolve o formulário */
     const dockFin = ((input.id === "ft-valor" &&
         folha.classList.contains("fin-transacao-dock")) ||
       (input.id === "o-valor" &&
         folha.classList.contains("dock-objetivo-movimento"))) &&
       !folha.classList.contains("maximizada");
+    const campo = input.closest("div");
+    const rotuloEl = campo ? campo.querySelector("label") : null;
+    const rotulo = rotuloEl ? rotuloEl.textContent.trim() : "";
     painel.innerHTML = `<div class="fin-valor-display" aria-live="polite"></div>
       <div class="horario-teclado" role="group" aria-label="Teclado de valor">
-      ${(dockFin
-        ? ["1","2","3","4","5","6","7","8","9","apagar","0","ok"]
-        : ["1","2","3","4","5","6","7","8","9","00","0","apagar"]).map((t, i) =>
+      ${["1","2","3","4","5","6","7","8","9","apagar","0","ok"].map((t, i) =>
         t === "apagar"
           ? `<button type="button" class="horario-tecla apagar" data-valor-tecla="apagar" style="--i:${i}" aria-label="Apagar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z"/><path d="m12 9.5 5 5M17 9.5l-5 5"/></svg></button>`
           : t === "ok"
-          ? `<button type="button" class="horario-tecla fin-valor-ok" data-valor-tecla="ok" style="--i:${i}">Salvar</button>`
+          ? `<button type="button" class="horario-tecla fin-valor-ok" data-valor-tecla="ok" style="--i:${i}">${dockFin ? "Salvar" : "OK"}</button>`
           : `<button type="button" class="horario-tecla" data-valor-tecla="${t}" style="--i:${i}">${t}</button>`).join("")}
-      </div>
-      ${dockFin ? "" : `<button type="button" class="fin-valor-ok" data-valor-tecla="ok">OK</button>`}`;
-    input.closest("div").after(painel);
+      </div>`;
+    campo.after(painel);
+    painel._input = input;
+    painel._campo = dockFin ? null : campo;
+    /* fora do dock compacto o campo some enquanto digita: fica só
+       o rótulo + valor grande + teclado, igual ao dock, sem valor
+       duplicado na tela */
+    if (!dockFin) campo.classList.add("valor-oculto");
     const display = painel.querySelector(".fin-valor-display");
     const desenhar = animar => {
       const txt = brl(centavos / 100), [inteiro, cents] = txt.split(",");
-      display.innerHTML = `<span class="fin-saldo-moeda">R$</span>` +
-        `<span class="fin-valor-inteiro">${inteiro}</span>` +
-        `<span class="fin-saldo-centavos">,${cents}</span>`;
+      display.innerHTML =
+        (rotulo && !dockFin ? `<span class="fin-valor-rotulo">${esc(rotulo)}</span>` : "") +
+        (percentual
+          ? `<span class="fin-valor-inteiro">${centavos}</span>` +
+            `<span class="fin-saldo-centavos">%</span>`
+          : `<span class="fin-saldo-moeda">R$</span>` +
+            `<span class="fin-valor-inteiro">${inteiro}</span>` +
+            `<span class="fin-saldo-centavos">,${cents}</span>`);
       if (animar) {
         display.classList.remove("troca", "sobe", "desce"); void display.offsetWidth;
         display.classList.add("troca", animar === "desce" ? "desce" : "sobe");
@@ -3717,7 +3742,7 @@ function ligarTecladoValor() {
           cab.classList.add("troca", animar === "desce" ? "desce" : "sobe");
         }
       }
-      input.value = centavos ? txt : "";
+      input.value = centavos ? (percentual ? String(centavos) : txt) : "";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     desenhar(false);
@@ -3726,8 +3751,7 @@ function ligarTecladoValor() {
       centavos = Math.round((parseValor(input.value) || 0) * 100);
       comecou = true; desenhar("sobe");
     });
-    if (!folha.classList.contains("fin-transacao-dock") &&
-        !folha.classList.contains("dock-objetivo-movimento"))
+    if (!dockFin)
       painel.scrollIntoView({ behavior: "auto", block: "nearest" });
     painel.addEventListener("click", ev => {
       const b = ev.target.closest("[data-valor-tecla]");
@@ -3742,12 +3766,16 @@ function ligarTecladoValor() {
           if (salvar) { salvar.click(); return; }
         }
         painel.classList.add("saindo");
-        setTimeout(() => { painel.remove(); delete input.dataset.tecladoValor; }, 220);
+        setTimeout(() => {
+          campo.classList.remove("valor-oculto");
+          painel.remove(); delete input.dataset.tecladoValor;
+        }, 220);
         return;
       }
       if (!comecou) { centavos = 0; comecou = true; }
       if (t === "apagar") centavos = Math.floor(centavos / 10);
-      else centavos = Math.min(999999999, centavos * (t === "00" ? 100 : 10) + Number(t));
+      else centavos = Math.min(percentual ? 100 : 999999999,
+        centavos * 10 + Number(t));
       desenhar(t === "apagar" ? "desce" : "sobe");
     });
   });
@@ -4002,7 +4030,7 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
         toast("Conta apagada.");
         setTimeout(aoMudar, 200);
       }));
-  });
+  }, null, { classe: "dock-area" });
 }
 
 /* ---------- Transações ---------- */
@@ -4623,7 +4651,7 @@ function abrirFormPlanejamento() {
         "Teto R$ " + brl(receitaMensal * (1 - poupancaPct / 100)) + " no mês.");
       setTimeout(telaFinOrcamentos, 200);
     });
-  });
+  }, null, { classe: "dock-area" });
 }
 function abrirFormOrcamento(id) {
   const f = financas();
@@ -4694,7 +4722,7 @@ function abrirFormOrcamento(id) {
         toast("Orçamento apagado.");
         setTimeout(telaFinOrcamentos, 200);
       }));
-  });
+  }, null, { classe: "dock-area" });
 }
 
 /* ---------- Categorias (Planejar) — modelo Mobills ---------- */
