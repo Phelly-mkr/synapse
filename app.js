@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:25 */
+/* SYNAPSE_VERSAO:26 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -263,22 +263,176 @@ addEventListener("touchend", e => {
   toqueX = null;
 }, { passive: true });
 
-/* atividade de agora */
-function atividadeAgora() {
-  const h = new Date().getHours();
-  if (h >= 22 || h < 5) return "Preparar<br>para dormir.";
-  if (h < 8) return "Acordar.";
-  if (h < 12) return "Trabalhar.";
-  if (h < 14) return "Pausa.";
-  if (h < 18) return "Trabalhar.";
-  if (h < 21) return "Encerrar<br>o dia.";
-  return "Preparar<br>para dormir.";
+/* ===== Home personalizável — 29/12 =====
+   Sem texto genérico: cada bloco agrega dados reais da área dele.
+   Ele escolhe quais blocos aparecem e a ordem. Padrão: só Captura. */
+const BLOCOS_HOME = {
+  tarefa:   { nome: "Tarefa",   desc: "Próxima tarefa com horário" },
+  objetivo: { nome: "Objetivo", desc: "Guardado, meta e porcentagem" },
+  habito:   { nome: "Hábito",   desc: "Hábitos de hoje" },
+  journal:  { nome: "Journal",  desc: "Última entrada" },
+  captura:  { nome: "Captura",  desc: "Pensamento e nova tarefa" }
+};
+function blocosHome() {
+  const salvo = store.get("home-blocos", null);
+  if (!Array.isArray(salvo)) return ["captura"];
+  return [...new Set(salvo.filter(b => BLOCOS_HOME[b]))];
+}
+function salvarBlocosHome(lista) {
+  store.set("home-blocos", [...new Set(lista.filter(b => BLOCOS_HOME[b]))]);
 }
 
-
+/* próxima tarefa real com horário: pendente, data e hora válidas.
+   Atrasada continua aparecendo até concluir; sem horário não entra. */
+function instanteTarefa(data, hora) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data || "") || !/^\d{2}:\d{2}$/.test(hora || "")) return null;
+  const [a, m, d] = data.split("-").map(Number);
+  const [hh, mm] = hora.split(":").map(Number);
+  if (hh > 23 || mm > 59) return null;
+  const dt = new Date(a, m - 1, d, hh, mm);
+  if (dt.getFullYear() !== a || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return dt;
+}
+function proximaTarefaHome() {
+  const agora = new Date();
+  const candidatas = tarefas()
+    .filter(t => !t.feito && String(t.titulo || "").trim())
+    .map(t => ({ t, inicio: instanteTarefa(t.data, t.hora) }))
+    .filter(x => x.inicio)
+    .sort((a, b) => a.inicio - b.inicio || (a.t.ordem - b.t.ordem));
+  if (!candidatas.length) return null;
+  const { t, inicio } = candidatas[0];
+  let fim = instanteTarefa(t.data, t.fim);
+  if (fim && fim <= inicio) fim = new Date(fim.getTime() + 86400000);
+  const estado = agora < inicio ? "Próxima tarefa"
+    : (fim && agora < fim) || agora - inicio < 60000 ? "Agora" : "Atrasada";
+  const quando = fmtData(t.data) + " · " + t.hora + (t.fim ? "–" + t.fim : "") +
+    (t.recorrencia !== "nenhuma" ? " · ↻ " + RECORRENCIAS[t.recorrencia].toLowerCase() : "");
+  return { t, inicio, estado, quando };
+}
+function cabecalhoBloco(tipo, resumo, rota) {
+  return `<div class="bloco-topo">
+    <span class="kick">${BLOCOS_HOME[tipo].nome}</span>
+    <span class="bloco-resumo">${esc(resumo || "")}</span>
+    ${rota ? `<button class="bloco-abrir" data-home-rota="${rota}" aria-label="Abrir ${BLOCOS_HOME[tipo].nome}">›</button>` : ""}
+  </div>`;
+}
+function blocoTarefaHTML() {
+  const hoje = diaChave();
+  const todas = tarefas().filter(t => !t.feito);
+  const pendentesHoje = todas.filter(t => t.data === hoje).length;
+  const atrasadas = todas.filter(t => t.data && t.data < hoje).length;
+  const resumo = [
+    pendentesHoje ? `${pendentesHoje} pendente${pendentesHoje > 1 ? "s" : ""} hoje` : "",
+    atrasadas ? `${atrasadas} atrasada${atrasadas > 1 ? "s" : ""}` : ""
+  ].filter(Boolean).join(" · ");
+  const prox = proximaTarefaHome();
+  if (!prox) return cabecalhoBloco("tarefa", resumo, "rotina/tarefas") + `
+    <div class="bloco-vazio">Nenhuma tarefa com horário.</div>
+    <button class="bloco-acao" data-home-nova-tarefa>Nova tarefa</button>`;
+  const prio = ["alta", "media", "baixa"].includes(prox.t.prioridade)
+    ? `<span class="home-prio pri-${prox.t.prioridade}" aria-hidden="true"></span>` : "";
+  return cabecalhoBloco("tarefa", resumo, "rotina/tarefas") + `
+    <button class="home-proxima" data-home-tarefa="${prox.t.id}">
+      <span class="home-estado ${prox.estado === "Atrasada" ? "atrasada" : ""}">${prio}${prox.estado}</span>
+      <span class="big home-tarefa-titulo">${esc(prox.t.titulo)}</span>
+      <span class="home-quando">${esc(prox.quando)}</span>
+    </button>`;
+}
+function blocoObjetivoHTML() {
+  const lista = objetivos();
+  if (!lista.length) return cabecalhoBloco("objetivo", "", "financas/objetivos") + `
+    <div class="bloco-vazio">Nenhum objetivo cadastrado.</div>
+    <button class="bloco-acao" data-home-criar-objetivo>Criar objetivo</button>`;
+  const totalGuardado = lista.reduce((soma, o) => soma + o.guardado, 0);
+  const totalMeta = lista.reduce((soma, o) => soma + o.meta, 0);
+  const visiveis = lista.slice(0, 3);
+  return cabecalhoBloco("objetivo", `R$ ${brl(totalGuardado)} de R$ ${brl(totalMeta)}`, "financas/objetivos") +
+    visiveis.map(o => {
+      const pct = o.meta > 0 ? Math.min(100, Math.round(o.guardado / o.meta * 100)) : 0;
+      const falta = Math.max(0, o.meta - o.guardado);
+      return `<div class="home-objetivo">
+        <div class="objetivo-topo">
+          <div><div class="nome">${esc(o.nome)}</div>
+          <div class="quando">R$ ${brl(o.guardado)} de R$ ${brl(o.meta)}${falta > 0 ? ` · faltam R$ ${brl(falta)}` : " · meta atingida"}</div></div>
+          <div class="objetivo-pct">${pct}%</div>
+        </div>
+        <div class="objetivo-trilho" aria-hidden="true"><div class="objetivo-barra" style="transform:scaleX(${pct / 100})"></div></div>
+        <button class="objetivo-adicionar" data-home-objetivo-valor="${o.id}">+/−&nbsp; Valor</button>
+      </div>`;
+    }).join("") +
+    (lista.length > visiveis.length ? `<div class="bloco-mais">+ ${lista.length - visiveis.length} objetivo${lista.length - visiveis.length > 1 ? "s" : ""}</div>` : "");
+}
+function blocoHabitoHTML() {
+  const hoje = diaChave();
+  const ativos = habitos().filter(h => !h.arquivado && String(h.nome || "").trim());
+  if (!ativos.length) return cabecalhoBloco("habito", "", "rotina/habitos") + `
+    <div class="bloco-vazio">Nenhum hábito cadastrado.</div>
+    <button class="bloco-acao" data-home-novo-habito>Novo hábito</button>`;
+  const deHoje = ativos.filter(h => habitoAgendado(h, hoje))
+    .sort((a, b) => habitoFeitoNoDia(a, hoje) - habitoFeitoNoDia(b, hoje));
+  if (!deHoje.length) return cabecalhoBloco("habito", "", "rotina/habitos") + `
+    <div class="bloco-vazio">Nenhum hábito hoje.</div>`;
+  const feitos = deHoje.filter(h => habitoFeitoNoDia(h, hoje)).length;
+  return cabecalhoBloco("habito", `${feitos}/${deHoje.length} hoje`, "rotina/habitos") +
+    deHoje.slice(0, 5).map(h => {
+      const feito = habitoFeitoNoDia(h, hoje);
+      const qtd = h.registros[hoje] || 0;
+      const seq = sequencia(h);
+      const detalhe = [
+        h.metaQtd > 1 || h.unidade ? `hoje ${qtd}/${h.metaQtd}${h.unidade ? " " + h.unidade : ""}` : (feito ? "feito hoje" : "pendente hoje"),
+        seq > 1 ? `${seq} ${h.freqTipo === "vezes" ? "semanas" : "dias"} seguidos` : ""
+      ].filter(Boolean).join(" · ");
+      return `<div class="item habito-item home-habito ${feito ? "feito-hoje" : ""}">
+        <button class="marca" data-home-habito-marcar="${h.id}" aria-label="${feito ? "Desmarcar" : "Marcar"} ${esc(h.nome)} hoje">${feito ? "✓" : ""}</button>
+        <button class="tarefa-abrir" data-home-habito-abrir="${h.id}">
+          <span class="nome">${esc(h.nome)}</span><span class="quando">${esc(detalhe)}</span>
+        </button>
+      </div>`;
+    }).join("") +
+    (deHoje.length > 5 ? `<div class="bloco-mais">+ ${deHoje.length - 5} hábitos hoje</div>` : "");
+}
+function blocoJournalHTML() {
+  const entradas = journal();
+  const ultima = entradas[0];
+  return cabecalhoBloco("journal", entradas.length ? `${entradas.length} entrada${entradas.length > 1 ? "s" : ""}` : "", "rotina/journal") +
+    (ultima ? `<div class="home-journal-texto">${esc(ultima.texto)}</div>
+      <div class="home-quando">${esc(ultima.quando || "")}</div>`
+      : `<div class="bloco-vazio">Nenhuma entrada.</div>`) +
+    `<button class="bloco-acao" data-home-nova-entrada>Nova entrada</button>`;
+}
+function blocoCapturaHTML() {
+  const salvas = store.get("capturas", []);
+  const lista = Array.isArray(salvas) ? salvas.filter(c => c && typeof c === "object") : [];
+  const ultima = lista[0];
+  return cabecalhoBloco("captura", lista.length ? `${lista.length} captura${lista.length > 1 ? "s" : ""}` : "", "") + `
+    <div class="capsulas captura-tipos home-captura-tipos">
+      <button data-tipo="pensamento">Pensamento</button>
+      <button data-tipo="tarefa">Nova tarefa</button>
+    </div>
+    ${ultima ? `<div class="home-captura-ultima">
+      <span>${esc(ultima.texto || "")}</span>
+      <span class="home-quando">${esc(ultima.quando || "")}</span>
+    </div>` : ""}`;
+}
+const BLOCO_HTML = {
+  tarefa: blocoTarefaHTML, objetivo: blocoObjetivoHTML, habito: blocoHabitoHTML,
+  journal: blocoJournalHTML, captura: blocoCapturaHTML
+};
+let assinaturaHomeAtual = "";
+function assinaturaHome() {
+  const prox = proximaTarefaHome();
+  return JSON.stringify([
+    blocosHome(), prox ? [prox.t.id, prox.estado, prox.quando, prox.t.titulo] : null,
+    store.get("tarefas", []), store.get("objetivos", []), store.get("habitos", []),
+    store.get("journal", []), store.get("capturas", [])
+  ]);
+}
 function telaHome() {
   const semEntrada = entradaHomeFeita || entradaHomeJaTocou;
-  app.className = semEntrada ? "home sem-entrada" : "home";
+  const blocos = blocosHome();
+  app.className = "home" + (semEntrada ? " sem-entrada" : "") +
+    (blocos.length <= 1 ? " home-centro" : "");
   if (!semEntrada) {
     entradaHomeJaTocou = true;
     setTimeout(() => {
@@ -286,17 +440,98 @@ function telaHome() {
       if (app.classList.contains("home")) app.classList.add("sem-entrada");
     }, 1750);
   }
+  assinaturaHomeAtual = assinaturaHome();
   app.innerHTML = `
-    <div class="big atividade">${atividadeAgora()}</div>
-    <div class="linha"></div>
-    <button class="capturar" id="ir-captura">Capturar</button>
-    <div class="capsulas captura-tipos">
-      <button data-tipo="pensamento">Pensamento</button>
-      <button data-tipo="tarefa">Nova tarefa</button>
+    <button class="home-personalizar" id="home-personalizar">Personalizar</button>
+    <div class="home-blocos">
+      ${blocos.map((tipo, i) => `<section class="home-bloco bloco-${tipo}" style="--i:${i}">${BLOCO_HTML[tipo]()}</section>`).join("")}
     </div>`;
-  $("#ir-captura").addEventListener("click", () => abrirCaptura("pensamento"));
+  $("#home-personalizar").addEventListener("click", abrirPersonalizarHome);
+  app.querySelectorAll("[data-home-rota]").forEach(b =>
+    b.addEventListener("click", () => { location.hash = "#/" + b.dataset.homeRota; }));
   app.querySelectorAll("[data-tipo]").forEach(b =>
     b.addEventListener("click", () => abrirCaptura(b.dataset.tipo)));
+  const proxEl = app.querySelector("[data-home-tarefa]");
+  if (proxEl) proxEl.addEventListener("click", () => abrirTarefa(proxEl.dataset.homeTarefa, {}, telaHome));
+  const novaTarefa = app.querySelector("[data-home-nova-tarefa]");
+  if (novaTarefa) novaTarefa.addEventListener("click", () => abrirTarefa("", { data: diaChave() }, telaHome));
+  const criarObjetivo = app.querySelector("[data-home-criar-objetivo]");
+  if (criarObjetivo) criarObjetivo.addEventListener("click", () => abrirCriarObjetivo(telaHome));
+  app.querySelectorAll("[data-home-objetivo-valor]").forEach(b =>
+    b.addEventListener("click", () => abrirAdicionarValor(b.dataset.homeObjetivoValor, telaHome)));
+  const novoHabito = app.querySelector("[data-home-novo-habito]");
+  if (novoHabito) novoHabito.addEventListener("click", () => abrirHabito("", telaHome));
+  app.querySelectorAll("[data-home-habito-abrir]").forEach(b =>
+    b.addEventListener("click", () => abrirHabito(b.dataset.homeHabitoAbrir, telaHome)));
+  app.querySelectorAll("[data-home-habito-marcar]").forEach(b =>
+    b.addEventListener("click", () => {
+      const hoje = diaChave();
+      const lista = habitos(); const h = lista.find(x => x.id === b.dataset.homeHabitoMarcar);
+      if (!h) return;
+      h.registros[hoje] = habitoFeitoNoDia(h, hoje) ? 0 : Math.max(1, Number(h.metaQtd) || 1);
+      salvarHabitos(lista); vibrar("sucesso"); telaHome();
+    }));
+  const novaEntrada = app.querySelector("[data-home-nova-entrada]");
+  if (novaEntrada) novaEntrada.addEventListener("click", () => abrirEscreverJournal(telaHome));
+}
+/* o relógio muda o estado da próxima tarefa; dado novo também.
+   Redesenha direto, sem replay da animação de entrada. */
+setInterval(() => {
+  if (folhaAberta || drawer.classList.contains("on")) return;
+  if (typeof rotaAtual !== "function" || rotaAtual() !== "home") return;
+  if (assinaturaHome() !== assinaturaHomeAtual) telaHome();
+}, 30000);
+function abrirPersonalizarHome() {
+  abrirFolha(`<div id="personalizar-home"></div>`, () => {
+    const raiz = $("#personalizar-home");
+    function desenhar() {
+      const ativos = blocosHome();
+      const inativos = Object.keys(BLOCOS_HOME).filter(b => !ativos.includes(b));
+      const linha = (tipo, ativo, idx) => `
+        <div class="personalizar-item ${ativo ? "on" : ""}">
+          <div class="personalizar-texto">
+            <span class="nome">${BLOCOS_HOME[tipo].nome}</span>
+            <span class="quando">${BLOCOS_HOME[tipo].desc}</span>
+          </div>
+          ${ativo ? `
+          <div class="personalizar-ordem">
+            <button data-mover="${tipo}|-1" ${idx === 0 ? "disabled" : ""} aria-label="Subir ${BLOCOS_HOME[tipo].nome}">↑</button>
+            <button data-mover="${tipo}|1" ${idx === ativos.length - 1 ? "disabled" : ""} aria-label="Descer ${BLOCOS_HOME[tipo].nome}">↓</button>
+          </div>
+          <button class="personalizar-alternar remover" data-alternar="${tipo}">Remover</button>`
+          : `<button class="personalizar-alternar" data-alternar="${tipo}">Adicionar</button>`}
+        </div>`;
+      raiz.innerHTML = `
+        <div class="folha-topo">
+          <div><div class="kick">Home</div><div class="folha-titulo">Personalizar.</div></div>
+          <button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button>
+        </div>
+        <div class="personalizar-lista">
+          ${ativos.map((tipo, i) => linha(tipo, true, i)).join("")}
+          ${inativos.map(tipo => linha(tipo, false, -1)).join("")}
+        </div>
+        <button class="salvar" data-fechar-folha>Pronto</button>`;
+      raiz.querySelectorAll("[data-fechar-folha]").forEach(b => b.addEventListener("click", fecharFolha));
+      raiz.querySelectorAll("[data-alternar]").forEach(b =>
+        b.addEventListener("click", () => {
+          const tipo = b.dataset.alternar;
+          const atual = blocosHome();
+          salvarBlocosHome(atual.includes(tipo) ? atual.filter(x => x !== tipo) : [...atual, tipo]);
+          vibrar("leve"); desenhar(); telaHome();
+        }));
+      raiz.querySelectorAll("[data-mover]").forEach(b =>
+        b.addEventListener("click", () => {
+          const [tipo, passoTxt] = b.dataset.mover.split("|");
+          const atual = blocosHome();
+          const i = atual.indexOf(tipo), j = i + Number(passoTxt);
+          if (i < 0 || j < 0 || j >= atual.length) return;
+          [atual[i], atual[j]] = [atual[j], atual[i]];
+          salvarBlocosHome(atual);
+          vibrar("leve"); desenhar(); telaHome();
+        }));
+    }
+    desenhar();
+  });
 }
 
 /* ===== tarefas completas + calendário + hábitos completos — 28/12 =====
@@ -1055,7 +1290,7 @@ function telaHabitos() {
   $("#h-adicionar").addEventListener("click", () => abrirHabito(""));
   $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
-function abrirHabito(id = "") {
+function abrirHabito(id = "", aoMudar = telaHabitos) {
   const existente = id ? habitos().find(h => h.id === id) : null;
   const h = existente || { id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5], vezesSemana: 3, metaQtd: 1, unidade: "", lembrete: "", registros: {}, arquivado: false, criado: diaChave() };
   const nomesDias = [[1, "seg"], [2, "ter"], [3, "qua"], [4, "qui"], [5, "sex"], [6, "sáb"], [0, "dom"]];
@@ -1163,17 +1398,17 @@ function abrirHabito(id = "") {
       if (existente) Object.assign(l.find(x => x.id === id), dados);
       else l.push(Object.assign(h, dados));
       salvarHabitos(l);
-      fecharFolha(); toast("Hábito salvo.", nome); setTimeout(telaHabitos, 200);
+      fecharFolha(); toast("Hábito salvo.", nome); setTimeout(aoMudar, 200);
     });
     if (existente) {
       $("#h-arquivar").addEventListener("click", () => {
         const l = habitos(); const atual = l.find(x => x.id === id);
         atual.arquivado = !atual.arquivado; salvarHabitos(l);
-        fecharFolha(); toast(atual.arquivado ? "Hábito arquivado." : "Hábito desarquivado."); setTimeout(telaHabitos, 200);
+        fecharFolha(); toast(atual.arquivado ? "Hábito arquivado." : "Hábito desarquivado."); setTimeout(aoMudar, 200);
       });
       $("#h-apagar").addEventListener("click", () => {
         salvarHabitos(habitos().filter(x => x.id !== id));
-        fecharFolha(); toast("Hábito apagado."); setTimeout(telaHabitos, 200);
+        fecharFolha(); toast("Hábito apagado."); setTimeout(aoMudar, 200);
       });
     }
   });
@@ -1280,7 +1515,7 @@ function telaJournal() {
   $("#j-escrever").addEventListener("click", abrirEscreverJournal);
   $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
-function abrirEscreverJournal() {
+function abrirEscreverJournal(aoMudar = telaJournal) {
   abrirFolha(`
     <div class="folha-topo">
       <div><div class="kick">Journal</div><div class="folha-titulo">Nova entrada.</div></div>
@@ -1301,7 +1536,7 @@ function abrirEscreverJournal() {
       store.set("journal", lista);
       fecharFolha();
       toast("Entrada salva.");
-      setTimeout(telaJournal, 200);
+      setTimeout(aoMudar, 200);
     });
   });
 }
@@ -1351,7 +1586,7 @@ function telaObjetivos() {
   $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
 
-function abrirCriarObjetivo() {
+function abrirCriarObjetivo(aoMudar = telaObjetivos) {
   abrirFolha(`
     <div class="folha-topo">
       <div><div class="kick">Finanças · Objetivos</div><div class="folha-titulo">Criar objetivo.</div></div>
@@ -1376,12 +1611,12 @@ function abrirCriarObjetivo() {
       salvarObjetivos(lista);
       fecharFolha();
       toast("Objetivo criado.", nome + " · R$ " + brl(guardado) + " de R$ " + brl(meta));
-      setTimeout(telaObjetivos, 200);
+      setTimeout(aoMudar, 200);
     });
   });
 }
 
-function abrirAdicionarValor(id) {
+function abrirAdicionarValor(id, aoMudar = telaObjetivos) {
   const o = objetivos().find(x => x.id === id);
   if (!o) return;
   let tipo = "adicionar";
@@ -1422,7 +1657,7 @@ function abrirAdicionarValor(id) {
       fecharFolha();
       toast((tipo === "remover" ? "Valor removido: R$ " : "Valor adicionado: R$ ") + brl(valor),
         atual.nome + " · R$ " + brl(atual.guardado) + " de R$ " + brl(atual.meta));
-      setTimeout(telaObjetivos, 200);
+      setTimeout(aoMudar, 200);
     });
   });
 }
@@ -1481,6 +1716,7 @@ function abrirCaptura(tipoInicial = "pensamento") {
         salvarTarefas(lista);
         fecharFolha();
         toast("Tarefa salva.", "Hoje · Entrada");
+        if (rotaAtual() === "home") setTimeout(telaHome, 200);
         return;
       }
       const salvas = store.get("capturas", []);
@@ -1491,6 +1727,7 @@ function abrirCaptura(tipoInicial = "pensamento") {
       store.set("capturas", lista);
       fecharFolha();
       toast("Pensamento salvo.");
+      if (rotaAtual() === "home") setTimeout(telaHome, 200);
     });
   });
 }
@@ -1544,7 +1781,7 @@ render();
 (function(){
   const CFG = window.SYNAPSE_CONFIG || {};
   const URLB = (CFG.supabaseUrl||"").replace(/\/$/,""), ANON = CFG.supabaseAnonKey||"";
-  const CHAVES = ["tarefas","listas-tarefas","habitos","journal","objetivos","capturas"];
+  const CHAVES = ["tarefas","listas-tarefas","habitos","journal","objetivos","capturas","home-blocos"];
   let empurrando=false, timer=null, ultimoOk=false;
 
   /* captura da chave pessoal do link privado, uma vez só */
@@ -1576,8 +1813,14 @@ render();
         }
       }
       salvarMeta(m); ultimoOk=true;
-      /* Home não mostra coleção nenhuma: sync não re-renderiza (sem replay) */
-      if(mudou && !folhaAberta && rotaAtual() !== "home") render();
+      /* Home agrega as coleções: redesenha direto, sem replay da entrada.
+         Se a animação de abertura ainda toca, espera ela terminar. */
+      if(mudou && !folhaAberta){
+        if(rotaAtual() === "home"){
+          const espera = entradaHomeFeita ? 0 : 1800;
+          setTimeout(()=>{ if(!folhaAberta && rotaAtual() === "home") telaHome(); }, espera);
+        } else render();
+      }
     }catch{ ultimoOk=false; }
   }
   async function empurrar(){
