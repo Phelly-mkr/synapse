@@ -1,4 +1,4 @@
 window.SYNAPSE_CONFIG = {
   supabaseUrl: "https://ycmwvugwaretnkjtbwlz.supabase.co",
-  supabaseAnonKey: ""
+  supabaseAnonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InljbXd2dWd3YXJldG5ranRid2x6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg1MDg4NDcsImV4cCI6MjExNDA4NDg0N30.QNgyqWjG8NjFDIYR5tSye6Lv5e05eIifI_N7ZunzQvI"
 };
