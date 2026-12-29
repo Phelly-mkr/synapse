@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:94 */
+/* SYNAPSE_VERSAO:96 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -3400,14 +3400,25 @@ function ligarTecladoValor() {
     let comecou = false;
     const painel = document.createElement("div");
     painel.className = "fin-valor-teclado";
+    /* dock de Finanças igual ao mockup aprovado: números soltos,
+       vírgula na posição do apagar e Salvar na última tecla da grade */
+    const dockFin = input.id === "ft-valor" &&
+      folha.classList.contains("fin-transacao-dock") &&
+      !folha.classList.contains("maximizada");
     painel.innerHTML = `<div class="fin-valor-display" aria-live="polite"></div>
       <div class="horario-teclado" role="group" aria-label="Teclado de valor">
-      ${["1","2","3","4","5","6","7","8","9","00","0","apagar"].map((t, i) =>
+      ${(dockFin
+        ? ["1","2","3","4","5","6","7","8","9",",","0","ok"]
+        : ["1","2","3","4","5","6","7","8","9","00","0","apagar"]).map((t, i) =>
         t === "apagar"
           ? `<button type="button" class="horario-tecla apagar" data-valor-tecla="apagar" style="--i:${i}" aria-label="Apagar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z"/><path d="m12 9.5 5 5M17 9.5l-5 5"/></svg></button>`
+          : t === "ok"
+          ? `<button type="button" class="horario-tecla fin-valor-ok" data-valor-tecla="ok" style="--i:${i}">Salvar</button>`
+          : t === ","
+          ? `<button type="button" class="horario-tecla" data-valor-tecla="apagar" style="--i:${i}" aria-label="Apagar último dígito">,</button>`
           : `<button type="button" class="horario-tecla" data-valor-tecla="${t}" style="--i:${i}">${t}</button>`).join("")}
       </div>
-      <button type="button" class="fin-valor-ok" data-valor-tecla="ok">${input.id === "ft-valor" && !folha.classList.contains("maximizada") ? "Salvar" : "OK"}</button>`;
+      ${dockFin ? "" : `<button type="button" class="fin-valor-ok" data-valor-tecla="ok">OK</button>`}`;
     input.closest("div").after(painel);
     const display = painel.querySelector(".fin-valor-display");
     const desenhar = animar => {
@@ -3419,10 +3430,25 @@ function ligarTecladoValor() {
         display.classList.remove("troca", "sobe", "desce"); void display.offsetWidth;
         display.classList.add("troca", animar === "desce" ? "desce" : "sobe");
       }
+      /* valor do cabeçalho do dock, igual ao mockup: inteiro grande,
+         centavos menores, sem R$ */
+      const cab = document.querySelector("#ft-dock-valor");
+      if (cab && input.id === "ft-valor") {
+        cab.innerHTML = `${inteiro}<small>,${cents}</small>`;
+        if (animar) {
+          cab.classList.remove("troca", "sobe", "desce"); void cab.offsetWidth;
+          cab.classList.add("troca", animar === "desce" ? "desce" : "sobe");
+        }
+      }
       input.value = centavos ? txt : "";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     desenhar(false);
+    /* cupom lido preenche o valor por fora: teclado acompanha */
+    input.addEventListener("valor-externo", () => {
+      centavos = Math.round((parseValor(input.value) || 0) * 100);
+      comecou = true; desenhar("sobe");
+    });
     if (!folha.classList.contains("fin-transacao-dock"))
       painel.scrollIntoView({ behavior: "smooth", block: "nearest" });
     painel.addEventListener("click", ev => {
@@ -3587,9 +3613,13 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
       <div class="folha-titulo">${conta ? "Editar conta." : "Criar conta."}</div></div>
     </div>
     <div class="form">
-      <div><label for="fc-nome">Nome</label><input id="fc-nome" autocomplete="off"
-        aria-autocomplete="list" aria-controls="fc-sugestoes"
-        value="${esc(conta ? conta.nome : "")}">
+      <div><label for="fc-nome">Nome</label>
+        <div class="fin-conta-nome-campo${logo ? " com-logo" : ""}" id="fc-nome-campo">
+          <span class="fin-conta-logo-selecionado" id="fc-logo-selecionado" ${logo ? "" : "hidden"}>${logo ? finLogoHTML({ logo, nome: conta.nome }) : ""}</span>
+          <input id="fc-nome" autocomplete="off"
+            aria-autocomplete="list" aria-controls="fc-sugestoes"
+            value="${esc(conta ? conta.nome : "")}">
+        </div>
         <div class="fin-conta-sugestoes" id="fc-sugestoes" role="listbox" hidden></div></div>
       <div><label>Tipo</label><div class="capsulas fin-capsulas" id="fc-tipo">
         ${tipos.map(t => `<button data-valor="${t}" class="${t === tipo ? "on" : ""}">${t}</button>`).join("")}
@@ -3605,7 +3635,20 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
     <button class="salvar" id="fc-salvar">Salvar</button>
     ${conta ? `<button class="fin-apagar" id="fc-apagar">Apagar conta</button>` : ""}`, () => {
     const campoNome = $("#fc-nome");
+    const campoNomeCaixa = $("#fc-nome-campo");
+    const logoSelecionado = $("#fc-logo-selecionado");
     const sugestoes = $("#fc-sugestoes");
+    const mostrarLogoSelecionado = () => {
+      campoNomeCaixa.classList.toggle("com-logo", !!logo);
+      logoSelecionado.hidden = !logo;
+      logoSelecionado.innerHTML = logo
+        ? finLogoHTML({ logo, nome: campoNome.value }) : "";
+      if (logo) {
+        logoSelecionado.classList.remove("entrou");
+        void logoSelecionado.offsetWidth;
+        logoSelecionado.classList.add("entrou");
+      }
+    };
     const mostrarSugestoes = () => {
       const busca = finNorm(campoNome.value).trim();
       const lista = finSugestoesConta(campoNome.value).filter(s =>
@@ -3626,12 +3669,20 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
           logo = escolhida.id;
           sugestoes.hidden = true;
           sugestoes.innerHTML = "";
-          campoNome.focus();
-          campoNome.setSelectionRange(campoNome.value.length, campoNome.value.length);
+          mostrarLogoSelecionado();
+          campoNome.blur();
           vibrar("leve");
         }));
     };
-    campoNome.addEventListener("input", mostrarSugestoes);
+    campoNome.addEventListener("input", () => {
+      const atual = finSugestoesConta(campoNome.value)
+        .find(s => s.id === logo && finNorm(campoNome.value).trim() === finNorm(s.preenche));
+      if (logo && !atual && campoNome.value.trim()) {
+        logo = "";
+        mostrarLogoSelecionado();
+      }
+      mostrarSugestoes();
+    });
     folhaConteudo.querySelectorAll("#fc-tipo button").forEach(b =>
       b.addEventListener("click", () => {
         tipo = b.dataset.valor;
@@ -3886,7 +3937,34 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
     : [["efetivada", "Efetivada"], ["pendente", "Pendente"]];
   const tituloTipo = () => tipo === "receita" ? "Nova receita."
     : tipo === "despesa" ? "Nova despesa." : "Nova transferência.";
+  /* cabeçalho do dock igual ao mockup aprovado (sem pontinho):
+     ponto do tipo + nome, título em duas linhas, valor à direita e
+     chips categoria/conta/data/QR. Arrastar pra cima maximiza. */
+  const corTipo = () => tipo === "receita" ? "#34d399"
+    : tipo === "transferencia" ? "#ffd60a" : "#ff5a4e";
+  const nomeTipo = () => tipo === "receita" ? "Receita"
+    : tipo === "transferencia" ? "Transferência" : "Despesa";
+  const tituloDock = () => trans ? "Editar<br>transação"
+    : tipo === "receita" ? "Nova<br>receita"
+    : tipo === "transferencia" ? "Nova<br>transferência" : "Nova<br>despesa";
+  const valorInicial = parseValor(rascunho?.valor ?? (trans ? brl(trans.valor) : "")) || 0;
+  const [valorInteiro, valorCentavos] = brl(valorInicial).split(",");
   abrirFolha(`
+    <div class="ft-dock-topo">
+      <div class="ft-dock-k"><span class="ft-dock-ponto" id="ft-dock-ponto"
+        style="background:${corTipo()}"></span><span id="ft-dock-tipo">${nomeTipo()}</span></div>
+      <div class="ft-dock-linha">
+        <h2 id="ft-dock-titulo">${tituloDock()}</h2>
+        <div class="ft-dock-valor" id="ft-dock-valor" aria-live="polite">${valorInteiro}<small>,${valorCentavos}</small></div>
+      </div>
+      <div class="ft-dock-chips">
+        <button type="button" class="ft-chip" id="ft-chip-categoria">Categoria</button>
+        <button type="button" class="ft-chip" id="ft-chip-conta">Conta</button>
+        <button type="button" class="ft-chip" id="ft-chip-data">Hoje</button>
+        <button type="button" class="ft-chip ft-chip-qr" id="ft-chip-qr"
+          aria-label="Ler cupom pelo QR Code"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/></svg></button>
+      </div>
+    </div>
     <div class="folha-topo">
       <div><div class="kick">Finanças · Transações</div>
       <div class="folha-titulo" id="ft-titulo">${trans ? "Editar transação." : tituloTipo()}</div></div>
@@ -3915,7 +3993,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
       </div>
     </div>
     <div class="form">
-      <div><label for="ft-descricao">Descrição</label>
+      <div class="ft-descricao-campo"><label for="ft-descricao">Descrição</label>
         <input id="ft-descricao" autocomplete="off"
           value="${esc(rascunho?.descricao ?? (trans ? trans.descricao : ""))}"></div>
       <div class="ft-valor-campo"><label for="ft-valor">Valor</label>
@@ -3970,6 +4048,40 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           aoEscolher(b.dataset.valor);
         }));
     };
+    /* chips do dock refletem categoria/conta/data escolhidas;
+       tocar em categoria/conta maximiza pra configuração completa */
+    const atualizarDock = () => {
+      $("#ft-dock-ponto").style.background = corTipo();
+      $("#ft-dock-tipo").textContent = nomeTipo();
+      $("#ft-dock-titulo").innerHTML = tituloDock();
+      const catId = $("#ft-categoria") ? $("#ft-categoria").value : "";
+      const catNome = catId ? finCategoriaNome(f, catId) : "";
+      const chipCat = $("#ft-chip-categoria");
+      chipCat.hidden = tipo === "transferencia";
+      chipCat.textContent = catNome || "Categoria";
+      chipCat.classList.toggle("on", !!catNome);
+      const contaId = $("#ft-conta") ? $("#ft-conta").value : "";
+      const conta = f.contas.find(c => c.id === contaId);
+      const chipConta = $("#ft-chip-conta");
+      chipConta.textContent = conta ? conta.nome : "Conta";
+      chipConta.classList.toggle("on", !!conta && tipo === "transferencia");
+      const dataTxt = $("#ft-data") ? $("#ft-data").value : "";
+      const hoje = finDataBR(diaChave());
+      const ontemD = new Date(); ontemD.setDate(ontemD.getDate() - 1);
+      $("#ft-chip-data").textContent = dataTxt === hoje ? "Hoje"
+        : dataTxt === finDataBR(diaChave(ontemD)) ? "Ontem" : (dataTxt || "Hoje");
+      $("#ft-chip-qr").hidden = tipo !== "despesa";
+    };
+    $("#ft-chip-categoria").addEventListener("click", () => maximizarFolha());
+    $("#ft-chip-conta").addEventListener("click", () => maximizarFolha());
+    $("#ft-chip-data").addEventListener("click", () => {
+      const hoje = finDataBR(diaChave());
+      const d = new Date();
+      if ($("#ft-data").value === hoje) d.setDate(d.getDate() - 1);
+      $("#ft-data").value = finDataBR(diaChave(d));
+      atualizarDock();
+    });
+    $("#ft-chip-qr").addEventListener("click", () => $("#ft-cupom-abrir").click());
     ligarCapsulas("#ft-tipo", v => {
       tipo = v;
       if (!trans) $("#ft-titulo").textContent = tituloTipo();
@@ -3987,7 +4099,9 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
       $("#ft-status").innerHTML = rotuloStatus().map(([valor, rotulo]) =>
         `<button data-valor="${valor}" class="${valor === status ? "on" : ""}">${rotulo}</button>`).join("");
       ligarCapsulas("#ft-status", s => { status = s; });
+      atualizarDock();
     });
+    atualizarDock();
     ligarCapsulas("#ft-status", s => { status = s; });
     if (!trans) ligarCapsulas("#ft-recorrencia", v => {
       recorrencia = v;
@@ -4008,8 +4122,8 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
       try{cupom=await cupomConsultar(texto);
         if(cupom.emitente)$("#ft-descricao").value=cupom.emitente;
         else if(cupom.itens[0])$("#ft-descricao").value=cupom.itens[0].nome;
-        if(isFinite(cupom.total))$("#ft-valor").value=brl(cupom.total);
-        if(cupom.data)$("#ft-data").value=finDataBR(cupom.data);
+        if(isFinite(cupom.total)){$("#ft-valor").value=brl(cupom.total);$("#ft-valor").dispatchEvent(new Event("valor-externo"));}
+        if(cupom.data){$("#ft-data").value=finDataBR(cupom.data);atualizarDock();}
         status="efetivada";
         folhaConteudo.querySelectorAll("#ft-status button").forEach(b=>b.classList.toggle("on",b.dataset.valor===status));
         $("#ft-cupom-itens").innerHTML=cupom.itens.map((i,n)=>
@@ -4022,7 +4136,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           cupom={emitente:"",itens:[],total:qr.total,data:qr.data,chave:qr.chave,
             link:qr.bruto,estado:"pendente",cpfNaNota:false,
             tentativas:1,proximaTentativa:Date.now()+10*60*1000};
-          if(isFinite(qr.total))$("#ft-valor").value=brl(qr.total);
+          if(isFinite(qr.total)){$("#ft-valor").value=brl(qr.total);$("#ft-valor").dispatchEvent(new Event("valor-externo"));}
           cupomStatus("Nota guardada como pendente. Tento ler de novo em 10 minutos.");
         }else cupomStatus("Não consegui ler agora: "+e.message);
       }

@@ -1798,6 +1798,20 @@ body:has(#app.fin-resumo-tela) #foot{display:none}
 .fin-item .fin-item-texto{flex:1}
 /* sugestão de banco ao digitar o nome da conta: ícone + nome embaixo
    do campo; tocar preenche o nome e marca o logo. */
+.fin-conta-nome-campo{position:relative}
+.fin-conta-nome-campo input{width:100%;transition:padding-left .28s var(--saida)}
+#folha .form .fin-conta-nome-campo.com-logo input{padding-left:66px}
+.fin-conta-logo-selecionado{position:absolute;left:12px;top:50%;width:42px;height:42px;
+  transform:translateY(-50%);pointer-events:none;z-index:1}
+.fin-conta-logo-selecionado[hidden]{display:none}
+.fin-conta-logo-selecionado .fin-logo{width:42px;height:42px;border-radius:14px}
+.fin-conta-logo-selecionado.entrou{animation:fin-logo-entra .34s var(--saida) both}
+@keyframes fin-logo-entra{from{opacity:0;transform:translate(-8px,-50%) scale(.88)}
+  to{opacity:1;transform:translate(0,-50%) scale(1)}}
+@media (prefers-reduced-motion:reduce){
+  .fin-conta-nome-campo input{transition:none}
+  .fin-conta-logo-selecionado.entrou{animation:none}
+}
 .fin-conta-sugestoes{margin-top:10px}
 .fin-conta-sugestoes[hidden]{display:none}
 .fin-conta-sugestoes button{display:grid;grid-template-columns:42px minmax(0,1fr) 20px;
@@ -2211,3 +2225,83 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
   #folha.fin-transacao-dock .fin-valor-teclado .horario-tecla{height:46px;font-size:24px}
   #folha.fin-transacao-dock .fin-valor-ok{height:48px}
 }
+
+/* ===== v95: dock Finanças igual ao mockup aprovado =====
+   Mockup dock-pontinho-maximiza, painel 1, SEM o pontinho (arrastar
+   pra cima maximiza): dock flutuante com respiro nas bordas, ponto
+   do tipo + nome, título em duas linhas à esquerda, valor à direita
+   com centavos menores, chips categoria/conta/data/QR e teclado de
+   números soltos com Salvar na última tecla. */
+#folha.fin-transacao-dock:not(.maximizada){
+  left:10px!important;right:10px!important;
+  bottom:calc(10px + var(--kb,0px) + env(safe-area-inset-bottom,0px))!important;
+  border:1px solid #2e2e2e;border-radius:36px;background:#000;
+  max-height:94dvh;overflow:hidden;
+  padding:24px 22px 20px}
+#folha.fin-transacao-dock:not(.maximizada):has(.fin-cupom-painel:not([hidden])){
+  overflow-y:auto}
+#folha.fin-transacao-dock.maximizada .ft-dock-topo{display:none}
+#folha.fin-transacao-dock:not(.maximizada) .folha-topo,
+#folha.fin-transacao-dock:not(.maximizada) #ft-tipo,
+#folha.fin-transacao-dock:not(.maximizada) .ft-descricao-campo,
+#folha.fin-transacao-dock:not(.maximizada) .fin-completo,
+#folha.fin-transacao-dock:not(.maximizada) .ft-valor-campo,
+#folha.fin-transacao-dock:not(.maximizada) #ft-salvar,
+#folha.fin-transacao-dock:not(.maximizada) .fin-valor-display,
+#folha.fin-transacao-dock:not(.maximizada) .fin-cupom-botao{display:none!important}
+.ft-dock-k{color:#8b8b8b;font-size:11.5px;letter-spacing:.14em;
+  text-transform:uppercase;display:flex;align-items:center}
+.ft-dock-ponto{width:8px;height:8px;border-radius:50%;margin-right:8px;flex:none}
+.ft-dock-linha{display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px}
+.ft-dock-linha h2{font-size:25px;font-weight:400;line-height:1.15;margin:0}
+.ft-dock-valor{font-size:50px;font-weight:200;line-height:1;
+  font-variant-numeric:tabular-nums lining-nums}
+.ft-dock-valor small{font-size:.45em;color:#aaa}
+.ft-dock-valor.troca.sobe{animation:valor-sobe .3s var(--saida) both}
+.ft-dock-valor.troca.desce{animation:valor-desce .3s var(--saida) both}
+.ft-dock-chips{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 10px}
+.ft-chip{border:1px solid #333;border-radius:14px;padding:10px 13px;
+  font-size:15px;color:#ddd;background:#050505;min-height:42px;
+  display:inline-flex;align-items:center;justify-content:center;
+  animation:bloco-entra .38s var(--saida) both}
+.ft-chip:nth-child(2){animation-delay:.05s}
+.ft-chip:nth-child(3){animation-delay:.1s}
+.ft-chip:nth-child(4){animation-delay:.15s}
+.ft-chip.on{background:#fff;color:#000;font-weight:600;border-color:#fff}
+.ft-chip-qr{width:42px;height:42px;padding:8px}
+#folha.fin-transacao-dock:not(.maximizada) .form{margin:0;gap:0}
+#folha.fin-transacao-dock:not(.maximizada) .fin-valor-teclado{margin:0}
+#folha.fin-transacao-dock:not(.maximizada) .horario-teclado{gap:0}
+#folha.fin-transacao-dock:not(.maximizada) .fin-valor-teclado .horario-tecla{
+  height:clamp(48px,6.4dvh,56px);font-size:26px;font-weight:300;padding:0}
+#folha.fin-transacao-dock:not(.maximizada) .fin-valor-teclado .fin-valor-ok{
+  background:#fff!important;color:#000!important;font-weight:700;font-size:16px;
+  border-radius:18px!important;height:50px;width:calc(100% - 4px);
+  justify-self:center;align-self:center;margin:4px 2px;opacity:1!important}
+#folha.fin-transacao-dock:not(.maximizada) .fin-cupom-painel{margin-top:14px}
+@media (max-height:740px){
+  #folha.fin-transacao-dock:not(.maximizada){padding-top:18px}
+  .ft-dock-linha h2{font-size:22px}
+  .ft-dock-valor{font-size:42px}
+  #folha.fin-transacao-dock:not(.maximizada) .fin-valor-teclado .horario-tecla{
+    height:46px;font-size:24px}
+}
+@media (prefers-reduced-motion:reduce){
+  .ft-chip,.ft-dock-valor.troca{animation:none}
+}
+
+
+/* ===== v97: arrastar pop-up com teclado sem trincar =====
+   Gesto travado = só transform no compositor: bottom/max-height não
+   animam nem recalculam no meio do arrasto, e a rolagem interna para
+   de brigar com o dedo. Vale folha (todas as áreas) e seletor. */
+#folha.arrastando,.seletor-painel.arrastando{
+  transition:none!important;overflow:hidden!important;
+  will-change:transform;touch-action:none}
+.seletor-painel.arrastando .seletor-opcoes{overflow:hidden!important}
+#folha,#folha.on{transition:transform .5s var(--saida)}
+.seletor-painel,#seletor-overlay.on .seletor-painel{
+  transition:transform .46s var(--saida)}
+@media (prefers-reduced-motion:reduce){
+  #folha,#folha.on,.seletor-painel,
+  #seletor-overlay.on .seletor-painel{transition:none}}
