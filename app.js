@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:115 */
+/* SYNAPSE_VERSAO:116 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -3633,11 +3633,9 @@ function telaFinResumo() {
             finTransacaoItemHTML(f, t, i, cfg.privadoAtivo)).join("")}</div>`
         : `<div class="fin-resumo-vazio">Nenhuma transação em ${nomeMes}.</div>`}
     </section>
-    <div class="fin-resumo-rodape">
-      <button class="fin-resumo-mais acesso-rapido" id="fin-nova-transacao"
-        aria-label="Adicionar receita, despesa ou transferência"
-        aria-haspopup="menu" aria-expanded="false">${iconeTresPontos()}</button>
-    </div>`;
+    <button class="fin-resumo-mais acesso-rapido" id="fin-nova-transacao"
+      aria-label="Adicionar receita, despesa ou transferência"
+      aria-haspopup="menu" aria-expanded="false">${iconeTresPontos()}</button>`;
   ligarFinMesNav(telaFinResumo);
   $("#fin-grafico-resumo").addEventListener("click", () => {
     vibrar("leve");
@@ -4129,7 +4127,7 @@ function telaFinTransacoes() {
       Balanço R$ ${brl(tot.balanco)} (efetivadas)</p>
     ${lista.length ? `<div class="fin-agenda">${agenda}</div>`
       : `<div class="vazio">Nenhuma transação em ${finMesNome(mes)}.</div>`}
-    <button class="salvar acesso-rapido-texto" id="fin-criar-transacao" aria-haspopup="menu" aria-expanded="false">${iconeTresPontos()}<span>Nova transação</span></button>
+    <button class="fin-resumo-mais acesso-rapido" id="fin-criar-transacao" aria-label="Nova transação" aria-haspopup="menu" aria-expanded="false">${iconeTresPontos()}</button>
     ${finVoltarHome}`;
   app.querySelectorAll("[data-fin-dia]").forEach(b =>
     b.addEventListener("click", () => {

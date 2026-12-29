@@ -2764,3 +2764,37 @@ html,body,#app{overscroll-behavior:none}
   .widget-captura-acoes{gap:30px}
 }
 @media (prefers-reduced-motion:reduce){.home-widget{animation:none}}
+
+/* ===== v116: acesso rápido flutuante, menu fixo com faixa =====
+   Correção dele (29/12 18:05): o botão de acesso rápido do Resumo
+   estava preso no fim da página, com espaço vazio embaixo — tem
+   que flutuar. Conferidas as outras áreas: Tarefas e Hábitos já
+   flutuavam (mas com 126px de respiro morto embaixo); Transações
+   era botão de texto ancorado no rodapé. Agora os quatro são o
+   mesmo botão flutuante de três pontos, fixo no canto, sempre
+   visível rolando ou não, e o respiro embaixo é só a folga pra
+   última linha não ficar atrás dele.
+   O menu é o contrário: fixo de verdade, com faixa preta sólida
+   atrás — o conteúdo rola por baixo da faixa, nunca por baixo
+   das linhas, e o topo do Resumo desceu pra nada nascer cortado
+   nem coberto pelo menu. */
+body::before{content:"";position:fixed;left:0;right:0;top:0;z-index:39;
+  height:calc(58px + env(safe-area-inset-top,0px));
+  background:#000;pointer-events:none}
+#handle{z-index:41}
+#app.fin-resumo-tela{padding-top:calc(66px + env(safe-area-inset-top,0px))}
+body:has(#app.fin-resumo-tela) #handle{
+  top:calc(12px + env(safe-area-inset-top,0px))}
+.tk-fab,.fin-resumo-mais{position:fixed;right:24px;z-index:40;
+  bottom:calc(24px + env(safe-area-inset-bottom,0px));
+  width:64px;height:64px}
+#app.fin-resumo-tela .fin-resumo-mais{right:30px}
+.fin-resumo-rodape{display:none}
+#app:has(.tk-fab),#app:has(.fin-resumo-mais),
+#app.fin-resumo-tela{
+  padding-bottom:calc(100px + var(--kb,0px) + env(safe-area-inset-bottom,0px))}
+body:has(.tk-fab) #foot,body:has(.fin-resumo-mais) #foot{
+  padding-right:104px}
+@media (max-width:380px){
+  #app.fin-resumo-tela .fin-resumo-mais{right:22px}
+}
