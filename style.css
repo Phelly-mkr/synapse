@@ -480,3 +480,8 @@ button:active{transform:scale(.96);transition-duration:.06s}
 #app.home .captura-tipos button:nth-child(2){animation-delay:.82s}
 #handle{animation:home-alca .85s var(--saida) .48s backwards}
 #foot{animation:home-rodape .85s var(--saida) .86s backwards}
+
+/* sem replay: re-render/reload de atualização não repete a entrada da Home */
+html.sem-entrada #handle,html.sem-entrada #foot{animation:none}
+#app.home.sem-entrada .atividade,#app.home.sem-entrada .linha,
+#app.home.sem-entrada .capturar,#app.home.sem-entrada .captura-tipos button{animation:none}

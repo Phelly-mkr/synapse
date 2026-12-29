@@ -1,10 +1,16 @@
 "use strict";
-/* SYNAPSE_VERSAO:21 */
+/* SYNAPSE_VERSAO:22 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $("#app");
+
+/* entrada da Home só na primeira abertura desta carga:
+   re-render (sync) e reload (atualização de conteúdo baixada pelo app)
+   não repetem a animação — era o glitch de apagar e entrar de novo */
+let entradaHomeFeita = document.documentElement.classList.contains("sem-entrada");
+let entradaHomeJaTocou = false;
 
 const store = {
   get(k, padrao) {
@@ -180,7 +186,15 @@ function atividadeAgora() {
 
 
 function telaHome() {
-  app.className = "home";
+  const semEntrada = entradaHomeFeita || entradaHomeJaTocou;
+  app.className = semEntrada ? "home sem-entrada" : "home";
+  if (!semEntrada) {
+    entradaHomeJaTocou = true;
+    setTimeout(() => {
+      entradaHomeFeita = true;
+      if (app.classList.contains("home")) app.classList.add("sem-entrada");
+    }, 1750);
+  }
   app.innerHTML = `
     <div class="big atividade">${atividadeAgora()}</div>
     <div class="linha"></div>
@@ -1195,7 +1209,8 @@ render();
         }
       }
       salvarMeta(m); ultimoOk=true;
-      if(mudou && !folhaAberta) render();
+      /* Home não mostra coleção nenhuma: sync não re-renderiza (sem replay) */
+      if(mudou && !folhaAberta && rotaAtual() !== "home") render();
     }catch{ ultimoOk=false; }
   }
   async function empurrar(){
