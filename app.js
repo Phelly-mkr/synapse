@@ -1118,61 +1118,67 @@ addEventListener("hashchange", render);
 render();
 
 
-/* ===== sincronização Supabase =====
-   Local primeiro: funciona offline, sincroniza quando há sessão e rede.
-   Cada coleção é uma linha em synapse_items (tipo + dados.chave), RLS por dono.
-   Suky acessa com service_role fora do repo: lê/altera dados.valor e sobe dados.ts. */
+/* ===== sincronização Supabase sem login =====
+   Sem e-mail, sem código, sem senha. Acesso direto pela chave pessoal:
+   ela chega uma única vez pelo fragmento do link privado (#chave=...),
+   fica guardada só neste aparelho e sai da URL na hora. Fragmento não
+   é enviado ao servidor. Depois disso nunca pede nada.
+   No banco só existe o HASH da chave (tabela synapse_colecoes, sem
+   leitura direta pela chave pública): quem abre o link público sem a
+   chave pessoal não lê nem escreve nada de ninguém. A Suky usa a mesma
+   chave pessoal, guardada fora do repo, pra ler/alterar as coleções. */
 (function(){
   const CFG = window.SYNAPSE_CONFIG || {};
   const URLB = (CFG.supabaseUrl||"").replace(/\/$/,""), ANON = CFG.supabaseAnonKey||"";
-  const MAPA = {"tarefas":"tarefa","listas-tarefas":"tarefa","habitos":"habito","journal":"journal","objetivos":"objetivo","capturas":"captura"};
-  const CHAVES = Object.keys(MAPA);
-  let empurrando=false, timer=null;
-  const sessao=()=>store.get("sessao",null);
+  const CHAVES = ["tarefas","listas-tarefas","habitos","journal","objetivos","capturas"];
+  let empurrando=false, timer=null, ultimoOk=false;
+
+  /* captura da chave pessoal do link privado, uma vez só */
+  (function capturarChave(){
+    const m = /[#&]chave=([A-Za-z0-9_-]{32,})/.exec(location.hash||"");
+    if(!m) return;
+    try{ localStorage.setItem("synapse:chave-pessoal", JSON.stringify(m[1])); }catch{}
+    try{ history.replaceState(null,"",location.pathname+location.search+"#/home"); }catch{}
+    setTimeout(()=>toast("Acesso direto ativado.","Este aparelho sincroniza sozinho, sem login."),700);
+  })();
+  const chavePessoal=()=>store.get("chave-pessoal",null);
   const meta=()=>store.get("sync-meta",{});
   function salvarMeta(m){ try{localStorage.setItem("synapse:sync-meta",JSON.stringify(m));}catch{} }
-  function cabecalhos(extra={}){ const s=sessao(); return Object.assign({"apikey":ANON,"Authorization":"Bearer "+(s?s.access_token:ANON),"Content-Type":"application/json"},extra); }
-  async function renovar(){
-    const s=sessao(); if(!s||!s.refresh_token) return false;
-    if(s.expires_at && s.expires_at>Date.now()+60000) return true;
-    try{
-      const r=await fetch(URLB+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:cabecalhos(),body:JSON.stringify({refresh_token:s.refresh_token})});
-      if(!r.ok) return false; const d=await r.json();
-      store.set("sessao",{access_token:d.access_token,refresh_token:d.refresh_token,expires_at:Date.now()+d.expires_in*1000,user:d.user});
-      return true;
-    }catch{ return false; }
+  function cabecalhos(){ return {"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"}; }
+  async function rpc(nome,corpo){
+    const r=await fetch(URLB+"/rest/v1/rpc/"+nome,{method:"POST",headers:cabecalhos(),body:JSON.stringify(corpo)});
+    if(!r.ok) throw new Error(nome+" "+r.status);
+    const t=await r.text(); return t?JSON.parse(t):null;
   }
   async function puxar(){
-    if(!ANON||!sessao()||!(await renovar())) return;
+    const chave=chavePessoal(); if(!ANON||!chave) return;
     try{
-      const r=await fetch(URLB+"/rest/v1/synapse_items?select=tipo,dados",{headers:cabecalhos()});
-      if(!r.ok) return; const linhas=await r.json(); const m=meta(); let mudou=false;
+      const linhas=await rpc("synapse_puxar",{p_chave:chave})||[];
+      const m=meta(); let mudou=false;
       for(const l of linhas){
-        const chave=l.dados&&l.dados.chave; if(!CHAVES.includes(chave)) continue;
-        if((l.dados.ts||0)>(m[chave]||0)){
-          try{localStorage.setItem("synapse:"+chave,JSON.stringify(l.dados.valor));}catch{}
-          m[chave]=l.dados.ts; mudou=true;
+        if(!CHAVES.includes(l.colecao)) continue;
+        if((l.ts||0)>(m[l.colecao]||0)){
+          try{localStorage.setItem("synapse:"+l.colecao,JSON.stringify(l.dados));}catch{}
+          m[l.colecao]=l.ts; mudou=true;
         }
       }
-      salvarMeta(m); if(mudou) render();
-    }catch{}
+      salvarMeta(m); ultimoOk=true; rotuloBotao();
+      if(mudou) render();
+    }catch{ ultimoOk=false; rotuloBotao(); }
   }
   async function empurrar(){
-    if(empurrando||!ANON||!sessao()||!(await renovar())) return;
+    const chave=chavePessoal();
+    if(empurrando||!ANON||!chave) return;
     empurrando=true;
     try{
-      const s=sessao(), m=meta();
-      for(const chave of CHAVES){
-        const valor=store.get(chave,null); if(valor===null) continue;
-        const ts=m[chave]||Date.now(); m[chave]=ts;
-        const corpo={user_id:s.user.id,tipo:MAPA[chave],dados:{chave,valor,ts},atualizado_em:new Date(ts).toISOString()};
-        const q=URLB+"/rest/v1/synapse_items?user_id=eq."+s.user.id+"&tipo=eq."+MAPA[chave]+"&dados->>chave=eq."+encodeURIComponent(chave);
-        const r=await fetch(q,{method:"PATCH",headers:cabecalhos({"Prefer":"return=representation"}),body:JSON.stringify(corpo)});
-        const linhas=r.ok?await r.json():[];
-        if(!linhas.length) await fetch(URLB+"/rest/v1/synapse_items",{method:"POST",headers:cabecalhos({"Prefer":"return=minimal"}),body:JSON.stringify(corpo)});
+      const m=meta();
+      for(const colecao of CHAVES){
+        const valor=store.get(colecao,null); if(valor===null) continue;
+        const ts=m[colecao]||Date.now(); m[colecao]=ts;
+        await rpc("synapse_empurrar",{p_chave:chave,p_colecao:colecao,p_dados:valor,p_ts:ts});
       }
-      salvarMeta(m);
-    }catch{} finally{ empurrando=false; }
+      salvarMeta(m); ultimoOk=true;
+    }catch{ ultimoOk=false; } finally{ empurrando=false; rotuloBotao(); }
   }
   window.__synapseSync=function(k){
     if(!CHAVES.includes(k)) return;
@@ -1181,42 +1187,31 @@ render();
   };
   function rotuloBotao(){
     const b=$("#sync-btn"); if(!b) return;
-    const s=sessao();
-    b.querySelector("span").textContent = !ANON ? "Sincronização" : (s ? "Sincronizado" : "Entrar");
+    b.querySelector("span").textContent = !chavePessoal() ? "Sincronização" : (ultimoOk ? "Sincronizado" : "Sincronização");
   }
-  function folhaEntrar(){
-    if(!ANON){ toast("Sincronização aguardando configuração."); return; }
-    const s=sessao();
-    if(s){
-      abrirFolha(`<div class="folha-topo"><div><div class="kick">Conta</div><div class="folha-titulo">Sincronizado.</div></div><button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button></div>
-      <p class="texto">${esc(s.user.email||"")}</p><button class="salvar" id="sync-sair">Sair</button>`,()=>{
-        $("#sync-sair").addEventListener("click",()=>{ try{localStorage.removeItem("synapse:sessao");}catch{} fecharFolha(); rotuloBotao(); toast("Sessão encerrada."); });
-      }); return;
+  function folhaSync(){
+    const chave=chavePessoal();
+    if(!chave){
+      abrirFolha(`<div class="folha-topo"><div><div class="kick">Sincronização</div><div class="folha-titulo">Só neste aparelho.</div></div><button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button></div>
+      <p class="texto">Sem login e sem e-mail. A sincronização entra pelo seu link privado, uma vez só. Sem ele, ninguém acessa suas informações e os dados ficam só aqui.</p>`);
+      return;
     }
-    abrirFolha(`<div class="folha-topo"><div><div class="kick">Conta</div><div class="folha-titulo">Entrar.</div></div><button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button></div>
-    <label class="campo"><span>E-mail</span><input id="sync-email" type="email" autocomplete="email"></label>
-    <button class="salvar" id="sync-enviar">Enviar código</button>`,()=>{
-      $("#sync-enviar").addEventListener("click",async()=>{
-        const email=$("#sync-email").value.trim(); if(!email){ toast("Informe o e-mail."); return; }
-        const r=await fetch(URLB+"/auth/v1/otp",{method:"POST",headers:cabecalhos(),body:JSON.stringify({email,create_user:true})}).catch(()=>null);
-        if(!r||!r.ok){ toast("Não foi possível enviar o código."); return; }
-        folhaConteudo.innerHTML=`<div class="folha-topo"><div><div class="kick">Conta</div><div class="folha-titulo">Código.</div></div><button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button></div>
-        <label class="campo"><span>Código do e-mail</span><input id="sync-codigo" inputmode="numeric" autocomplete="one-time-code"></label>
-        <button class="salvar" id="sync-confirmar">Confirmar</button>`;
-        folhaConteudo.querySelector("[data-fechar-folha]").addEventListener("click",fecharFolha);
-        $("#sync-confirmar").addEventListener("click",async()=>{
-          const token=$("#sync-codigo").value.trim();
-          const r2=await fetch(URLB+"/auth/v1/verify",{method:"POST",headers:cabecalhos(),body:JSON.stringify({type:"email",email,token})}).catch(()=>null);
-          if(!r2||!r2.ok){ toast("Código inválido."); return; }
-          const d=await r2.json();
-          store.set("sessao",{access_token:d.access_token,refresh_token:d.refresh_token,expires_at:Date.now()+d.expires_in*1000,user:d.user});
-          fecharFolha(); rotuloBotao(); toast("Sincronizado.");
-          await puxar(); empurrar();
-        });
+    abrirFolha(`<div class="folha-topo"><div><div class="kick">Sincronização</div><div class="folha-titulo">${ultimoOk?"Sincronizado.":"Acesso direto ativo."}</div></div><button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button></div>
+    <p class="texto">Este aparelho sincroniza sozinho, sem login. Seu link privado é a sua chave: não compartilhe com ninguém.</p>
+    <button class="salvar" id="sync-copiar">Copiar meu link privado</button>
+    <button class="salvar" id="sync-remover">Remover chave deste aparelho</button>`,()=>{
+      $("#sync-copiar").addEventListener("click",async()=>{
+        const link=location.origin+location.pathname+"#chave="+chave;
+        try{ await navigator.clipboard.writeText(link); toast("Link privado copiado.","Não compartilhe."); }
+        catch{ toast("Não foi possível copiar."); }
+      });
+      $("#sync-remover").addEventListener("click",()=>{
+        try{localStorage.removeItem("synapse:chave-pessoal");}catch{}
+        ultimoOk=false; fecharFolha(); rotuloBotao(); toast("Chave removida deste aparelho.");
       });
     });
   }
-  const btn=$("#sync-btn"); if(btn) btn.addEventListener("click",()=>{ fecharMenu(); setTimeout(folhaEntrar,180); });
+  const btn=$("#sync-btn"); if(btn) btn.addEventListener("click",()=>{ fecharMenu(); setTimeout(folhaSync,180); });
   rotuloBotao();
   puxar().then(empurrar);
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) puxar(); });

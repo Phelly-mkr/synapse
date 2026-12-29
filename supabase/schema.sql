@@ -1,21 +1,46 @@
--- Synapse: tabelas com RLS. Rodar no SQL Editor do projeto Supabase dele.
+-- Synapse sem login: chave pessoal secreta, só o hash fica no banco.
+-- Rodar no SQL Editor do projeto Supabase (ycmwvugwaretnkjtbwlz).
+-- Quem abre o link público sem a chave pessoal não lê nem escreve nada:
+-- a tabela não tem leitura direta pela chave pública (anon), só funções
+-- RPC que exigem a chave pessoal e casam pelo hash dela.
 create extension if not exists pgcrypto;
-create table if not exists public.synapse_items (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  tipo text not null check (tipo in ('tarefa','habito','journal','objetivo','captura')),
-  dados jsonb not null default '{}'::jsonb,
-  criado_em timestamptz not null default now(),
-  atualizado_em timestamptz not null default now()
+
+create table if not exists public.synapse_colecoes (
+  chave_hash text not null,
+  colecao text not null check (colecao in ('tarefas','listas-tarefas','habitos','journal','objetivos','capturas')),
+  dados jsonb not null default 'null'::jsonb,
+  ts bigint not null default 0,
+  atualizado_em timestamptz not null default now(),
+  primary key (chave_hash, colecao)
 );
-alter table public.synapse_items enable row level security;
-grant select, insert, update, delete on public.synapse_items to authenticated;
-drop policy if exists "dono le" on public.synapse_items;
-drop policy if exists "dono cria" on public.synapse_items;
-drop policy if exists "dono altera" on public.synapse_items;
-drop policy if exists "dono apaga" on public.synapse_items;
-create policy "dono le" on public.synapse_items for select to authenticated using ((select auth.uid()) = user_id);
-create policy "dono cria" on public.synapse_items for insert to authenticated with check ((select auth.uid()) = user_id);
-create policy "dono altera" on public.synapse_items for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
-create policy "dono apaga" on public.synapse_items for delete to authenticated using ((select auth.uid()) = user_id);
-create index if not exists synapse_items_user_tipo_idx on public.synapse_items(user_id, tipo, atualizado_em desc);
+alter table public.synapse_colecoes enable row level security;
+revoke all on public.synapse_colecoes from anon, authenticated;
+-- sem policy pra anon/authenticated: leitura direta negada.
+-- service_role (cofre, nunca no repo) continua com acesso total.
+
+create or replace function public.synapse_puxar(p_chave text)
+returns table (colecao text, dados jsonb, ts bigint)
+language sql security definer set search_path = public as $$
+  select c.colecao, c.dados, c.ts
+  from public.synapse_colecoes c
+  where length(p_chave) >= 32
+    and c.chave_hash = encode(digest(p_chave, 'sha256'), 'hex');
+$$;
+
+create or replace function public.synapse_empurrar(p_chave text, p_colecao text, p_dados jsonb, p_ts bigint)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if length(p_chave) < 32 then raise exception 'chave invalida'; end if;
+  insert into public.synapse_colecoes (chave_hash, colecao, dados, ts, atualizado_em)
+  values (encode(digest(p_chave, 'sha256'), 'hex'), p_colecao, p_dados, p_ts, now())
+  on conflict (chave_hash, colecao) do update
+    set dados = excluded.dados, ts = excluded.ts, atualizado_em = now()
+    where excluded.ts > public.synapse_colecoes.ts;
+end;
+$$;
+
+revoke all on function public.synapse_puxar(text) from public;
+revoke all on function public.synapse_empurrar(text, text, jsonb, bigint) from public;
+grant execute on function public.synapse_puxar(text) to anon;
+grant execute on function public.synapse_empurrar(text, text, jsonb, bigint) to anon;
