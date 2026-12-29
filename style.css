@@ -2172,3 +2172,42 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
   .capsulas button.on,.tipo button.on,.fin-cupom-painel:not([hidden]){animation:none}
   button:active,[role="button"]:active,input:focus,textarea:focus{transform:none}
 }
+
+/* ===== v93: dock Finanças compacto de verdade =====
+   A v92 só colou a folha embaixo: o formulário inteiro + teclado
+   inline viravam uma tela gigante, valor duplicado e título fora.
+   Agora Nova despesa/receita/transferência abre no dock aprovado:
+   título, tipo, descrição, QR, valor grande e números soltos.
+   Arrastar pra cima maximiza e só aí o formulário completo aparece. */
+#folha.fin-transacao-dock{max-height:92dvh;overflow:hidden;
+  padding:18px 22px calc(18px + env(safe-area-inset-bottom,0px))}
+#folha.fin-transacao-dock.maximizada{overflow-y:auto;
+  max-height:calc(100dvh - var(--kb,0px))}
+#folha.fin-transacao-dock .kick{display:none}
+#folha.fin-transacao-dock .folha-titulo{font-size:31px;font-weight:250}
+#folha.fin-transacao-dock #ft-tipo{margin-top:14px}
+#folha.fin-transacao-dock #ft-tipo button{min-height:40px;padding:8px 14px;font-size:13px}
+#folha.fin-transacao-dock #ft-cupom-bloco{position:relative}
+#folha.fin-transacao-dock .fin-cupom-botao{position:absolute;right:0;top:-94px;margin:0;z-index:2}
+#folha.fin-transacao-dock .fin-cupom-icone{width:44px;height:44px}
+#folha.fin-transacao-dock .form{margin-top:16px;gap:14px}
+#folha.fin-transacao-dock:not(.maximizada) .fin-completo,
+#folha.fin-transacao-dock:not(.maximizada) .ft-valor-campo,
+#folha.fin-transacao-dock:not(.maximizada) #ft-salvar{display:none!important}
+#folha.fin-transacao-dock .fin-valor-teclado{margin-top:2px}
+#folha.fin-transacao-dock .fin-valor-display{padding:2px 2px 8px}
+#folha.fin-transacao-dock .fin-valor-inteiro{font-size:46px}
+#folha.fin-transacao-dock .horario-teclado{gap:2px 10px}
+#folha.fin-transacao-dock .fin-valor-teclado .horario-tecla{
+  height:clamp(48px,7.2dvh,58px);font-size:27px;padding:0}
+#folha.fin-transacao-dock .fin-valor-ok{height:54px;margin-top:8px;
+  display:flex;align-items:center;justify-content:center;line-height:1;
+  background:#fff!important;color:#000!important;opacity:1!important}
+#folha.fin-transacao-dock.maximizada .fin-cupom-botao{position:static;margin:14px 0 0 auto}
+#folha.fin-transacao-dock.maximizada .form{margin-top:20px;gap:20px}
+@media (max-height:740px){
+  #folha.fin-transacao-dock .folha-titulo{font-size:27px}
+  #folha.fin-transacao-dock .fin-valor-inteiro{font-size:38px}
+  #folha.fin-transacao-dock .fin-valor-teclado .horario-tecla{height:46px;font-size:24px}
+  #folha.fin-transacao-dock .fin-valor-ok{height:48px}
+}
