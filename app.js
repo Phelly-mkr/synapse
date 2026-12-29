@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:105 */
+/* SYNAPSE_VERSAO:107 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -313,7 +313,11 @@ function fecharFolha() {
   if (!folhaAberta) return;
   congelarKb(460);
   folhaAberta = false;
-  folha.classList.remove("maximizada", "tem-maximizar", "fin-transacao-dock", "dock-area", "dock-tarefa", "dock-habito", "dock-journal", "dock-objetivo", "dock-objetivo-movimento", "dock-captura", "dock-listas", "dock-detalhe");
+  /* v107: NÃO tirar as classes do dock/maximizada antes de fechar.
+     Elas seguram a geometria (flutuante, respiro, raio) e escondem o
+     formulário completo no compacto; tirar aqui fazia a folha virar
+     formulário inteiro de tela cheia no meio da saída — a piscada que
+     sobe e volta. As classes só saem no timeout, já fora da tela. */
   folhaAoMaximizar = null;
   const geracao = folhaGeracao;
   const aoFechar = folhaAoFechar; folhaAoFechar = null;
@@ -327,6 +331,7 @@ function fecharFolha() {
        este fechamento velho não pode apagar o conteúdo novo */
     if (geracao !== folhaGeracao || folhaAberta) return;
     folha.hidden = true; folhaScrim.hidden = true; folhaConteudo.innerHTML = "";
+    folha.className = ""; folha.style.transform = ""; folhaScrim.style.opacity = "";
     if (aoFechar) aoFechar();
     if (syncRenderPendente && !folhaAberta) { syncRenderPendente = false; redesenharRota(); }
   }, 400);
@@ -3349,9 +3354,7 @@ function telaFinResumo() {
             <span class="fin-conta-nome">${esc(c.nome)}</span>
             <strong>${mascara(finSaldoConta(f, c))}</strong>
           </button>`).join("")
-        : `<div class="fin-resumo-vazio">Nenhuma conta cadastrada.</div>
-           <button class="fin-botao-claro" id="fin-contas-padrao">
-             Criar Minha Conta Corrente, Investimentos e Minha Carteira</button>`}
+        : `<div class="fin-resumo-vazio">Nenhuma conta cadastrada.</div>`}
     </section>
     <div class="fin-resumo-rodape">
       <button class="fin-resumo-mais acesso-rapido" id="fin-nova-transacao"
@@ -3383,18 +3386,6 @@ function telaFinResumo() {
   }
   app.querySelectorAll("[data-fin-conta-resumo]").forEach(b =>
     b.addEventListener("click", () => abrirFormConta(b.dataset.finContaResumo, telaFinResumo)));
-  const contasPadrao = $("#fin-contas-padrao");
-  if (contasPadrao) contasPadrao.addEventListener("click", () => {
-    const atual = financas();
-    for (const [nome, tipo] of [["Minha Conta Corrente", "Corrente"],
-        ["Investimentos", "Outro"], ["Minha Carteira", "Dinheiro"]]) {
-      if (!atual.contas.some(c => c.nome.toLowerCase() === nome.toLowerCase()))
-        atual.contas.push({ id: uid(), nome, tipo, saldoInicial: 0, incluirResumo: true });
-    }
-    salvarFinancas(atual);
-    toast("Contas criadas.", "Minha Conta Corrente, Investimentos e Minha Carteira, zeradas.");
-    telaFinResumo();
-  });
   $("#fin-nova-transacao").addEventListener("click", e =>
     abrirOpcoesNovaTransacao(telaFinResumo, e.currentTarget));
 }
@@ -3623,26 +3614,12 @@ function telaFinContas() {
         <span class="fin-conta-valores">${finValorHTML(finSaldoConta(f, c))}
           <span class="fin-conta-patrimonial">patrimonial R$ ${brl(finPatrimonialConta(f, c))}</span></span>
       </button>`).join("")}</div>`
-    : `<div class="vazio">Nenhuma conta cadastrada.</div>
-       <button class="fin-botao-claro" id="fin-contas-padrao-contas">
-         Criar Minha Conta Corrente, Investimentos e Minha Carteira</button>`}
+    : `<div class="vazio">Nenhuma conta cadastrada.</div>`}
     <button class="salvar" id="fin-criar-conta">+&nbsp; Criar conta</button>
     ${finVoltarHome}`;
   app.querySelectorAll("[data-fin-conta]").forEach(el =>
     el.addEventListener("click", () => abrirFormConta(el.dataset.finConta, telaFinContas)));
   $("#fin-criar-conta").addEventListener("click", () => abrirFormConta("", telaFinContas));
-  const padrao = $("#fin-contas-padrao-contas");
-  if (padrao) padrao.addEventListener("click", () => {
-    const atual = financas();
-    for (const [nome, tipo] of [["Minha Conta Corrente", "Corrente"],
-        ["Investimentos", "Outro"], ["Minha Carteira", "Dinheiro"]]) {
-      if (!atual.contas.some(c => c.nome.toLowerCase() === nome.toLowerCase()))
-        atual.contas.push({ id: uid(), nome, tipo, saldoInicial: 0, incluirResumo: true });
-    }
-    salvarFinancas(atual);
-    toast("Contas criadas.", "Minha Conta Corrente, Investimentos e Minha Carteira, zeradas.");
-    telaFinContas();
-  });
   ligarVoltarHome();
 }
 function abrirFormConta(id, aoMudar = telaFinContas) {

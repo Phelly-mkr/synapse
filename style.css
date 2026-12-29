@@ -1720,13 +1720,10 @@ body:has(#app.fin-resumo-tela) #handle{
   width:48px;height:28px;align-items:flex-start}
 body:has(#app.fin-resumo-tela) #handle svg{width:26px;height:21px}
 body:has(#app.fin-resumo-tela) #foot{display:none}
-#app.fin-resumo-tela>*{animation:sobe .48s var(--saida) both}
-#app.fin-resumo-tela>*:nth-child(1){animation-delay:.02s}
-#app.fin-resumo-tela>*:nth-child(2){animation-delay:.07s}
-#app.fin-resumo-tela>*:nth-child(3){animation-delay:.12s}
-#app.fin-resumo-tela>*:nth-child(4){animation-delay:.17s}
-#app.fin-resumo-tela>*:nth-child(5){animation-delay:.22s}
-#app.fin-resumo-tela>*:nth-child(6){animation-delay:.27s}
+/* sem cascata própria nos filhos: quem anima a entrada é o
+   #app.tela-entra>* (bloco-entra). Uma segunda animação aqui
+   reiniciava do opacity:0 quando a classe tela-entra saía
+   (900ms depois de abrir) — era a piscada do Resumo. */
 .fin-resumo-tela .fin-resumo-topo{
   display:flex;justify-content:space-between;align-items:center;min-height:28px}
 .fin-resumo-mes{display:flex;align-items:center;color:#777;font-size:15px;

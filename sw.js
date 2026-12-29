@@ -1,4 +1,4 @@
-const CACHE = "synapse-v105";
+const CACHE = "synapse-v107";
 const ARQUIVOS = [".","index.html","style.css","app.js","config.js","manifest.webmanifest","icon.svg","assets/fonts.css"];
 
 self.addEventListener("install", e => {
