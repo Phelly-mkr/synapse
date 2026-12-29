@@ -11,9 +11,22 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
+
+<style>
+#splash{position:fixed;inset:0;z-index:999;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;animation:splash-sai .45s ease 1.15s forwards;pointer-events:none}
+#splash img{width:118px;height:118px;object-fit:contain;opacity:0;transform:scale(.94);animation:splash-icone .8s cubic-bezier(.22,.61,.21,1) .08s forwards}
+#splash .splash-nome{font-family:Manrope,system-ui,sans-serif;font-weight:200;font-size:27px;letter-spacing:.42em;text-indent:.42em;color:#fff;opacity:0;transform:translateY(8px);animation:splash-nome .7s ease .38s forwards}
+#splash .splash-linha{width:44px;height:1px;background:#fff;transform:scaleX(0);animation:splash-linha .7s cubic-bezier(.22,.61,.21,1) .55s forwards}
+@keyframes splash-icone{to{opacity:1;transform:scale(1)}}
+@keyframes splash-nome{to{opacity:1;transform:none}}
+@keyframes splash-linha{to{transform:scaleX(1)}}
+@keyframes splash-sai{to{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#splash{animation-duration:.01s;animation-delay:.05s}#splash img,#splash .splash-nome,#splash .splash-linha{animation-duration:.01s;animation-delay:0s}}
+</style>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash" aria-hidden="true"><img src="icon.svg" alt=""><div class="splash-nome">Synapse</div><div class="splash-linha"></div></div>
 <button id="handle" aria-label="Abrir menu"><span class="bar"></span><span class="chev">›</span></button>
 
 <div id="scrim" hidden></div>
@@ -58,6 +71,7 @@
   <div class="toast-sub" hidden></div>
 </div>
 
+<script>setTimeout(function(){var s=document.getElementById("splash");if(s)s.remove()},1750)</script>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>
