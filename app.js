@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:102 */
+/* SYNAPSE_VERSAO:103 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -313,7 +313,7 @@ function fecharFolha() {
   if (!folhaAberta) return;
   congelarKb(460);
   folhaAberta = false;
-  folha.classList.remove("maximizada", "tem-maximizar", "fin-transacao-dock", "dock-area", "dock-tarefa", "dock-habito", "dock-journal", "dock-objetivo", "dock-captura", "dock-listas", "dock-detalhe");
+  folha.classList.remove("maximizada", "tem-maximizar", "fin-transacao-dock", "dock-area", "dock-tarefa", "dock-habito", "dock-journal", "dock-objetivo", "dock-objetivo-movimento", "dock-captura", "dock-listas", "dock-detalhe");
   folhaAoMaximizar = null;
   const geracao = folhaGeracao;
   const aoFechar = folhaAoFechar; folhaAoFechar = null;
@@ -469,18 +469,19 @@ gestoFolha(folha, folhaScrim, {
   document.addEventListener("focusout", () => clearTimeout(focoTimer));
 })();
 
-/* animação da escrita em todo campo de texto do Synapse — 29/12
-   O valor entra na hora, sem segurar tecla nenhuma: uma camada leve
-   desenha só a letra recém-digitada desvanecendo no lugar, sem subir
-   (pedido dele 29/12: a subida travava; aparecer é só opacity, com
-   máscara estática) e a letra apagada subindo desvanecendo.
-   Otimizada pra digitação rápida (v88): o evento de input não mede
-   layout nenhum — só enfileira; a medição acontece uma vez por quadro
-   no requestAnimationFrame, com estilo/fundo do campo em cache, um
-   único layout do espelho por lote (colar 28 letras = 1 medição, não
-   28), nós reaproveitados de uma reserva e duração dinâmica: quanto
-   mais rápido digita, mais curta a animação, pra nunca acumular letra
-   viva nem atrasar a tecla. Só transform/opacity. */
+/* escrita em todo campo de texto do Synapse — 29/12
+   Simplificado depois do pisca (v101): digitar NÃO anima e NÃO duplica
+   letra. A cópia desvanecendo com máscara por cima da letra real era a
+   causa do piscando/travando — a letra real pintava, a máscara cobria e
+   a cópia acendia de novo. Agora a letra digitada aparece na hora, do
+   jeito nativo, sem camada, sem medição e sem custo por tecla: digitar
+   rápido nunca trava nem pisca.
+   Só o apagar anima: a letra real já sumiu, então um fantasma único
+   sobe desvanecendo sem duplicar nada. O evento de input não mede
+   layout — só enfileira; a medição acontece uma vez por quadro no
+   requestAnimationFrame, com estilo em cache, um único layout do
+   espelho por lote, nós reaproveitados e duração dinâmica pela
+   cadência. Só transform/opacity. */
 (function animacaoEscrita() {
   const TIPOS = new Set(["text", "search", "email", "tel", "url", "number", ""]);
   const valido = el =>
@@ -514,16 +515,10 @@ gestoFolha(folha, folhaScrim, {
     let c = cacheEstilo.get(el);
     if (c) return c;
     const e = getComputedStyle(el);
-    let fundo = "transparent";
-    for (let no = el; no; no = no.parentElement) {
-      const cor = getComputedStyle(no).backgroundColor;
-      if (cor && cor !== "transparent" && cor !== "rgba(0, 0, 0, 0)") { fundo = cor; break; }
-    }
     c = {
       fonte: `${e.fontStyle} ${e.fontWeight} ${e.fontSize}/${e.lineHeight} ${e.fontFamily}`,
       espacamento: e.letterSpacing,
       cor: e.color === "transparent" ? "#fff" : e.color,
-      fundo,
       alturaLinha: numero(e.lineHeight) || numero(e.fontSize) * 1.2,
       padT: numero(e.paddingTop), padB: numero(e.paddingBottom),
       padL: numero(e.paddingLeft), padR: numero(e.paddingRight),
@@ -548,7 +543,7 @@ gestoFolha(folha, folhaScrim, {
   /* posições de todas as letras do lote com UM layout do espelho:
      escreve todos os marcadores, depois lê todos os deslocamentos */
   function posicoes(trabalho, c, r) {
-    const { el, valor, indice, caracteres, apagando } = trabalho;
+    const { el, valor, indice, caracteres } = trabalho;
     const area = el instanceof HTMLTextAreaElement;
     const chave = (area ? Math.round(r.width) : 0) + "|" + c.espelhoCss;
     if (c.chaveEspelho !== chave) {
@@ -559,19 +554,13 @@ gestoFolha(folha, folhaScrim, {
     }
     const nos = [document.createTextNode(valor.slice(0, indice))];
     const marcadores = [];
-    let cursor = indice;
     for (const caractere of caracteres) {
       const m = document.createElement("span");
       m.textContent = caractere;
       marcadores.push(m);
       nos.push(m);
-      if (!apagando) {
-        cursor += caractere.length;
-        nos.push(document.createTextNode(""));
-      }
     }
-    nos.push(document.createTextNode(
-      valor.slice(apagando ? indice : cursor)));
+    nos.push(document.createTextNode(valor.slice(indice)));
     espelho.replaceChildren(...nos);
     /* única leitura que força layout neste lote */
     const pontos = marcadores.map(m => ({
@@ -598,11 +587,9 @@ gestoFolha(folha, folhaScrim, {
     let no = reserva.pop();
     if (!no) {
       const wrap = document.createElement("div");
-      const mascara = document.createElement("i");
-      mascara.className = "mascara";
       const span = document.createElement("span");
-      wrap.append(mascara, span);
-      no = { wrap, mascara, span, item: null };
+      wrap.append(span);
+      no = { wrap, span, item: null };
       span.addEventListener("animationend", () => soltar(no));
     }
     return no;
@@ -616,16 +603,15 @@ gestoFolha(folha, folhaScrim, {
   }
 
   function executar(trabalho) {
-    const { el, caracteres, apagando } = trabalho;
+    const { el, caracteres } = trabalho;
     if (!el.isConnected || document.hidden) return;
     const c = estiloDe(el);
     const r = el.getBoundingClientRect();
     const pontos = posicoes(trabalho, c, r);
     /* duração dinâmica: digitação rápida encurta a animação pra letra
        pousar antes da próxima e nunca empilhar camada viva */
-    const base = apagando ? 260 : 220;
-    const dur = Math.max(apagando ? 140 : 110,
-      Math.min(base, Math.round(base * cadencia / 140)));
+    const dur = Math.max(140,
+      Math.min(260, Math.round(260 * cadencia / 140)));
     const passo = Math.min(14, Math.round(dur / 24));
     const lote = [];
     caracteres.forEach((caractere, ordem) => {
@@ -636,13 +622,11 @@ gestoFolha(folha, folhaScrim, {
       /* alterna o nome da animação (entra/entra-b) a cada reuso:
          reinicia sem forçar layout e sem piscar */
       no.alt = !no.alt;
-      no.wrap.className = "escrita-letra" + (apagando ? " apagando" : "") +
-        (no.alt ? " alt" : "");
+      no.wrap.className = "escrita-letra apagando" + (no.alt ? " alt" : "");
       no.wrap.style.cssText =
         `font:${c.fonte};letter-spacing:${c.espacamento};color:${c.cor};` +
-        `--escrita-fundo:${c.fundo};--escrita-dur:${dur}ms;` +
+        `--escrita-dur:${dur}ms;` +
         `transform:translate3d(${r.left + pontos[ordem].x}px,${r.top + pontos[ordem].y}px,0)`;
-      no.mascara.style.display = apagando ? "none" : "";
       no.span.textContent = caractere;
       no.span.style.animationDelay = atraso + "ms";
       camada.append(no.wrap);
@@ -665,7 +649,9 @@ gestoFolha(folha, folhaScrim, {
     for (const t of trabalhos) executar(t);
   }
   function enfileirar(el, inserido, removido, indice) {
-    if (mqReduzido.matches || document.hidden || (!inserido && !removido)) return;
+    /* digitar/colar/substituir: sem animação, sem duplicar letra.
+       Só apagar puro anima o fantasma subindo. */
+    if (mqReduzido.matches || document.hidden || inserido || !removido) return;
     if (el.value.length > 4000) return; /* texto gigante: velocidade manda */
     const agora = performance.now();
     if (ultimoInput) {
@@ -674,12 +660,10 @@ gestoFolha(folha, folhaScrim, {
         cadencia = cadencia * 0.65 + intervalo * 0.35;
     }
     ultimoInput = agora;
-    const apagando = !inserido;
     fila.push({
-      el, apagando, indice,
+      el, indice,
       valor: el.value,
-      caracteres: Array.from(apagando ? removido : inserido)
-        .slice(0, apagando ? 12 : 18)
+      caracteres: Array.from(removido).slice(0, 12)
     });
     if (!quadroMarcado) {
       quadroMarcado = true;
@@ -2815,24 +2799,59 @@ function abrirAdicionarValor(id, aoMudar = telaObjetivos, tipoInicial = "guardar
   const f = financas();
   let tipo = tipoInicial === "resgatar" ? "resgatar" : "guardar";
   let contaId = f.contas[0] ? f.contas[0].id : "";
+  let chipContaAtual = null;
+  /* Dock compacto igual ao mockup aprovado de Finanças: OBJETIVO sem
+     pontinho, título em duas linhas à esquerda, valor à direita com
+     centavos menores, chips Guardar/Resgatar/conta, prévia curta e
+     teclado de números soltos com Salvar na última tecla. Arrastar
+     pra cima (ou tocar na conta) maximiza: formulário completo com
+     a lista de contas, saldo de cada uma e prévia. */
   abrirFolha(`
-    ${dockCabecalho("#64d2ff", "Objetivo")}
-    <div class="dock-titulo-linha"><h2>${esc(o.nome)}</h2><div class="dock-valor-resumo">R$ ${brl(o.guardado)}<small> de R$ ${brl(o.meta)}</small></div></div>
-    <div class="capsulas" id="o-tipo">
-      <button data-tipo-valor="guardar" class="${tipo === "guardar" ? "on" : ""}">Guardar</button>
-      <button data-tipo-valor="resgatar" class="${tipo === "resgatar" ? "on" : ""}">Resgatar</button>
+    <div class="o-dock-topo">
+      <div class="ft-dock-k"><span>Objetivo</span></div>
+      <div class="ft-dock-linha">
+        <h2 id="o-dock-titulo"></h2>
+        <div class="ft-dock-valor" id="o-dock-valor" aria-live="polite">0<small>,00</small></div>
+      </div>
+      <div class="ft-dock-chips">
+        <button type="button" class="ft-chip" data-o-chip-tipo="guardar">Guardar</button>
+        <button type="button" class="ft-chip" data-o-chip-tipo="resgatar">Resgatar</button>
+        <button type="button" class="ft-chip o-chip-conta" id="o-chip-conta"></button>
+      </div>
+      <p class="objetivo-previa o-dock-previa" id="o-previa" aria-live="polite"></p>
+    </div>
+    <div class="o-completo">
+      ${dockCabecalho("", "Objetivo")}
+      <div class="dock-titulo-linha"><h2>${esc(o.nome)}</h2><div class="dock-valor-resumo">R$ ${brl(o.guardado)}<small> de R$ ${brl(o.meta)}</small></div></div>
+      <div class="capsulas" id="o-tipo">
+        <button data-tipo-valor="guardar" class="${tipo === "guardar" ? "on" : ""}">Guardar</button>
+        <button data-tipo-valor="resgatar" class="${tipo === "resgatar" ? "on" : ""}">Resgatar</button>
+      </div>
     </div>
     <div class="form">
-      <div><label for="o-valor">Valor</label><input id="o-valor" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
-      <div><label id="o-conta-rotulo">${tipo === "guardar" ? "Conta de origem" : "Conta de destino"}</label>
+      <div class="o-valor-campo o-completo"><label for="o-valor">Valor</label><input id="o-valor" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
+      <div class="o-completo"><label id="o-conta-rotulo">${tipo === "guardar" ? "Conta de origem" : "Conta de destino"}</label>
         <div id="o-contas">${objetivoContasHTML(f, contaId)}</div></div>
     </div>
-    <p class="objetivo-previa" id="o-previa" aria-live="polite"></p>
-    ${f.contas.length ? "" : `<button class="fin-botao-claro" id="o-criar-conta">Criar conta</button>`}
+    <p class="objetivo-previa o-completo" id="o-previa-completa" aria-live="polite"></p>
+    ${f.contas.length ? "" : `<button class="fin-botao-claro o-completo" id="o-criar-conta">Criar conta</button>`}
     <button class="salvar" id="o-adicionar-salvar">${tipo === "guardar" ? "Guardar" : "Resgatar"}</button>`, () => {
     const atualizar = () => {
       const valor = parseValor($("#o-valor").value) || 0;
       const conta = f.contas.find(c => c.id === contaId);
+      $("#o-dock-titulo").innerHTML =
+        (tipo === "guardar" ? "Guardar" : "Resgatar") + "<br>" + esc(o.nome);
+      folhaConteudo.querySelectorAll("[data-o-chip-tipo]").forEach(x =>
+        x.classList.toggle("on", x.dataset.oChipTipo === tipo));
+      const chipConta = $("#o-chip-conta");
+      const chaveChip = conta ? conta.id : "sem-conta";
+      if (chaveChip !== chipContaAtual) {
+        chipContaAtual = chaveChip;
+        chipConta.innerHTML = conta
+          ? finLogoHTML(conta) + "<span>" + esc(conta.nome) + "</span>"
+          : "<span>Criar conta</span>";
+        chipConta.classList.toggle("on", !!conta);
+      }
       $("#o-conta-rotulo").textContent =
         tipo === "guardar" ? "Conta de origem" : "Conta de destino";
       $("#o-adicionar-salvar").textContent = tipo === "guardar" ? "Guardar" : "Resgatar";
@@ -2843,28 +2862,41 @@ function abrirAdicionarValor(id, aoMudar = telaObjetivos, tipoInicial = "guardar
         x.classList.toggle("on", on);
         x.setAttribute("aria-checked", String(on));
       });
-      const previa = $("#o-previa");
+      let texto, erro = false;
       if (!conta) {
-        previa.textContent = "Sem conta, não dá para guardar nem resgatar.";
+        texto = "Cadastre uma conta: guardar sai de uma conta, resgatar volta para uma conta.";
       } else if (valor > 0) {
         const saldoDepois = finSaldoConta(f, conta) + (tipo === "guardar" ? -valor : valor);
         const guardadoDepois = o.guardado + (tipo === "guardar" ? valor : -valor);
-        previa.textContent = conta.nome + " fica R$ " + brl(saldoDepois) +
+        texto = conta.nome + " fica R$ " + brl(saldoDepois) +
           " · objetivo fica R$ " + brl(Math.max(0, guardadoDepois)) + ".";
-        previa.classList.toggle("erro",
-          (tipo === "guardar" && valor > finSaldoConta(f, conta)) ||
-          (tipo === "resgatar" && valor > o.guardado));
+        erro = (tipo === "guardar" && valor > finSaldoConta(f, conta)) ||
+          (tipo === "resgatar" && valor > o.guardado);
       } else {
-        previa.textContent = tipo === "guardar"
-          ? "Sai de " + conta.nome + " e entra no objetivo."
-          : "Sai do objetivo e volta para " + conta.nome + ".";
-        previa.classList.remove("erro");
+        texto = "R$ " + brl(o.guardado) + " de R$ " + brl(o.meta) + " · " +
+          (tipo === "guardar"
+            ? "sai de " + conta.nome + " e entra no objetivo."
+            : "sai do objetivo e volta para " + conta.nome + ".");
       }
-      previa.classList.remove("troca"); void previa.offsetWidth;
-      previa.classList.add("troca");
+      for (const previa of [$("#o-previa"), $("#o-previa-completa")]) {
+        if (!previa || previa.textContent === texto) continue;
+        previa.textContent = texto;
+        previa.classList.toggle("erro", erro);
+        previa.classList.remove("troca"); void previa.offsetWidth;
+        previa.classList.add("troca");
+      }
     };
+    folhaConteudo.querySelectorAll("[data-o-chip-tipo]").forEach(b =>
+      b.addEventListener("click", () => { tipo = b.dataset.oChipTipo; atualizar(); }));
     folhaConteudo.querySelectorAll("[data-tipo-valor]").forEach(b =>
       b.addEventListener("click", () => { tipo = b.dataset.tipoValor; atualizar(); }));
+    $("#o-chip-conta").addEventListener("click", () => {
+      if (!f.contas.length) {
+        abrirFormConta("", () => abrirAdicionarValor(id, aoMudar, tipo));
+        return;
+      }
+      maximizarFolha();
+    });
     folhaConteudo.querySelectorAll("[data-objetivo-conta]").forEach(b =>
       b.addEventListener("click", () => {
         contaId = b.dataset.objetivoConta; vibrar("leve"); atualizar();
@@ -2891,7 +2923,16 @@ function abrirAdicionarValor(id, aoMudar = telaObjetivos, tipoInicial = "guardar
         " · " + mov.conta.nome + " R$ " + brl(mov.saldoConta));
       setTimeout(aoMudar, 200);
     });
-  }, null, { classe: "dock-area dock-objetivo", aoMaximizar: dockMaximizar });
+    /* dock rápido: teclado de valor já aberto, sem foco nem teclado do sistema */
+    requestAnimationFrame(() => { const v = $("#o-valor"); if (v) v.click(); });
+  }, null, { classe: "dock-area dock-objetivo dock-objetivo-movimento",
+    aoMaximizar: () => {
+      folha.classList.add("maximizada");
+      const painel = folhaConteudo.querySelector(".fin-valor-teclado");
+      if (painel) painel.remove();
+      const v = $("#o-valor"); if (v) delete v.dataset.tecladoValor;
+      folha.scrollTop = 0;
+    } });
 }
 
 function abrirApagarObjetivo(id) {
@@ -3637,8 +3678,10 @@ function ligarTecladoValor() {
     painel.className = "fin-valor-teclado";
     /* dock de Finanças: números soltos, apagar visível na última
        fileira e Salvar na última tecla da grade */
-    const dockFin = input.id === "ft-valor" &&
-      folha.classList.contains("fin-transacao-dock") &&
+    const dockFin = ((input.id === "ft-valor" &&
+        folha.classList.contains("fin-transacao-dock")) ||
+      (input.id === "o-valor" &&
+        folha.classList.contains("dock-objetivo-movimento"))) &&
       !folha.classList.contains("maximizada");
     painel.innerHTML = `<div class="fin-valor-display" aria-live="polite"></div>
       <div class="horario-teclado" role="group" aria-label="Teclado de valor">
@@ -3665,8 +3708,9 @@ function ligarTecladoValor() {
       }
       /* valor do cabeçalho do dock, igual ao mockup: inteiro grande,
          centavos menores, sem R$ */
-      const cab = document.querySelector("#ft-dock-valor");
-      if (cab && input.id === "ft-valor") {
+      const cab = document.querySelector(
+        input.id === "ft-valor" ? "#ft-dock-valor" : "#o-dock-valor");
+      if (cab && (input.id === "ft-valor" || input.id === "o-valor")) {
         cab.innerHTML = `${inteiro}<small>,${cents}</small>`;
         if (animar) {
           cab.classList.remove("troca", "sobe", "desce"); void cab.offsetWidth;
@@ -3682,7 +3726,8 @@ function ligarTecladoValor() {
       centavos = Math.round((parseValor(input.value) || 0) * 100);
       comecou = true; desenhar("sobe");
     });
-    if (!folha.classList.contains("fin-transacao-dock"))
+    if (!folha.classList.contains("fin-transacao-dock") &&
+        !folha.classList.contains("dock-objetivo-movimento"))
       painel.scrollIntoView({ behavior: "auto", block: "nearest" });
     painel.addEventListener("click", ev => {
       const b = ev.target.closest("[data-valor-tecla]");
@@ -3690,8 +3735,10 @@ function ligarTecladoValor() {
       const t = b.dataset.valorTecla;
       vibrar("tecla");
       if (t === "ok") {
-        if (input.id === "ft-valor" && !folha.classList.contains("maximizada")) {
-          const salvar = document.querySelector("#ft-salvar");
+        if ((input.id === "ft-valor" || input.id === "o-valor") &&
+            !folha.classList.contains("maximizada")) {
+          const salvar = document.querySelector(
+            input.id === "ft-valor" ? "#ft-salvar" : "#o-adicionar-salvar");
           if (salvar) { salvar.click(); return; }
         }
         painel.classList.add("saindo");
