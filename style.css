@@ -1015,7 +1015,7 @@ button:active{transform:scale(.98);transition-duration:.07s}
 .relogio-digital button{font:inherit;color:#4a4a4a;padding:2px 4px;transition:color .25s}
 .relogio-digital button.on{color:#fff}
 .relogio-digital span{color:#3a3a3a}
-.relogio-face{width:min(278px,74vw);aspect-ratio:1;margin:20px auto 6px;touch-action:none;cursor:grab;
+.relogio-face{width:min(252px,68vw);aspect-ratio:1;margin:20px auto 6px;touch-action:none;cursor:grab;
   -webkit-tap-highlight-color:transparent;outline:none;border-radius:50%}
 .relogio-face:active{cursor:grabbing}
 .relogio-face:focus-visible{outline:1px solid #4a4a4a;outline-offset:6px}
@@ -1080,3 +1080,45 @@ body.toast-on #app{translate:none!important}
   transition:background-color .22s,color .22s,border-color .22s,opacity .22s,transform .18s var(--saida)}
 .det-nova-sub button:disabled{opacity:.32}
 .det-nova-sub button:not(:disabled):active{background:#fff;color:#000;border-color:#fff;transform:scale(.92)}
+
+/* ===== desempenho — 29/12 =====
+   Análise profunda: animações só transform/opacity (GPU), nada de
+   layout animado, camadas só durante a animação, cards fora da tela
+   não renderizam. Sem mudar o visual aprovado. */
+/* will-change permanente criava camada pra cada marca/menu/folha:
+   memória e raster à toa. Camada só enquanto anima. */
+#drawer,#folha,#scrim,#folha-scrim,#handle,.marca,.seletor-painel{will-change:auto}
+#drawer.on,#folha.on{will-change:transform}
+#scrim.on,#folha-scrim.on{will-change:opacity}
+.marca.pop{will-change:transform}
+/* cards fora da viewport não pintam; tamanho intrínseco evita salto */
+.tarefas-lista .tarefa-item,.tk-lista .tarefa-item{content-visibility:auto;contain-intrinsic-size:auto 76px}
+.cal-dia{content-visibility:auto;contain-intrinsic-size:auto 120px}
+.det-sub{content-visibility:auto;contain-intrinsic-size:auto 68px}
+/* isola layout/estilo do card: expandir um ramo não recalcula a tela */
+.tk-lista .tarefa-item,.det-sub,.home-bloco{contain:layout style}
+.sub-arvore,#drawer .subitens{contain:layout style}
+/* folha/toast: bottom e max-height animados = layout a cada quadro.
+   O teclado já anima; a folha só desliza em transform. */
+#folha{transition:transform .5s var(--saida)}
+#folha:not(.on){transition-duration:.38s}
+#folha.arrastando{transition:none}
+.seletor-painel{transition:transform .46s var(--saida)}
+#toast{transition:opacity .32s var(--suave),transform .45s var(--saida)}
+/* progresso em scaleX (GPU), nunca width */
+.tk-progresso>span,.sub-progresso>span,.tk-lista .sub-progresso>span,.det-progresso>span{
+  width:100%;transform-origin:left;transition:transform .55s var(--saida)}
+/* troca de tela: sem scale no container de rolagem (re-rasteriza a
+   tela inteira e borra); só deslize + opacidade, cascata mais curta */
+@keyframes tela-entra-fwd{from{opacity:.55;transform:translate3d(22px,0,0)}to{opacity:1;transform:none}}
+@keyframes tela-entra-back{from{opacity:.55;transform:translate3d(-22px,0,0)}to{opacity:1;transform:none}}
+#app.tela-entra{animation-duration:.42s}
+#app.tela-entra>*:not(.lista):not(.tk-fab){animation-duration:.45s}
+#app.tela-entra .lista .item,.lista-entra .item{
+  animation-duration:.42s;animation-delay:calc(min(var(--i,0),5)*30ms)}
+@keyframes item-entra{from{opacity:0;transform:translate3d(0,12px,0)}to{opacity:1;transform:none}}
+/* toque: só transform/opacity no botão genérico (cor/borda repinta) */
+button{transition:transform .2s var(--saida),opacity .2s}
+@media (prefers-reduced-motion:reduce){
+  #app.tela-entra,#app.tela-entra>*,#app.tela-entra .lista .item,.lista-entra .item{animation:none}
+}

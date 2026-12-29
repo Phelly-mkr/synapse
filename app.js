@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:39 */
+/* SYNAPSE_VERSAO:40 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -12,10 +12,18 @@ const app = $("#app");
 let entradaHomeFeita = document.documentElement.classList.contains("sem-entrada");
 let entradaHomeJaTocou = false;
 
+const _storeCache = new Map();
 const store = {
   get(k, padrao) {
-    try { const v = localStorage.getItem("synapse:" + k); return v ? JSON.parse(v) : padrao; }
-    catch { return padrao; }
+    try {
+      const v = localStorage.getItem("synapse:" + k);
+      if (!v) return padrao;
+      const c = _storeCache.get(k);
+      if (c && c.raw === v) return c.valor;
+      const valor = JSON.parse(v);
+      _storeCache.set(k, { raw: v, valor });
+      return valor;
+    } catch { return padrao; }
   },
   set(k, v) { try { localStorage.setItem("synapse:" + k, JSON.stringify(v)); } catch {} if (window.__synapseSync) window.__synapseSync(k); }
 };
@@ -126,6 +134,8 @@ function ligarRelogio(raiz, aoMudar) {
     el.querySelectorAll("[data-relogio-periodo]").forEach(b =>
       b.classList.toggle("on", Number(b.dataset.relogioPeriodo) === (h >= 12 ? 12 : 0)));
     face.setAttribute("aria-valuetext", vazio ? "sem horário" : el.dataset.valor);
+    const limpar = el.querySelector("[data-hora-limpar]");
+    if (limpar) limpar.classList.toggle("on", vazio);
   }
   function aplicar(novo) {
     if (novo === el.dataset.valor && !el.classList.contains("vazio")) return;
@@ -563,11 +573,9 @@ const BLOCO_HTML = {
 let assinaturaHomeAtual = "";
 function assinaturaHome() {
   const prox = proximaTarefaHome();
-  return JSON.stringify([
-    blocosHome(), prox ? [prox.t.id, prox.estado, prox.quando, prox.t.titulo] : null,
-    store.get("tarefas", []), store.get("objetivos", []), store.get("habitos", []),
-    store.get("journal", []), store.get("capturas", [])
-  ]);
+  const cru = k => { try { return localStorage.getItem("synapse:" + k) || ""; } catch { return ""; } };
+  return [blocosHome().join(","), prox ? prox.t.id + prox.estado + prox.quando : "",
+    cru("tarefas"), cru("objetivos"), cru("habitos"), cru("journal"), cru("capturas")].join("|");
 }
 function telaHome() {
   const semEntrada = entradaHomeFeita || entradaHomeJaTocou;
@@ -762,12 +770,26 @@ function salvarTarefas(l) { store.set("tarefas", l); agendarAlarmesNativos(); }
    Qualquer tarefa pode ser pai de várias; subtarefa é tarefa de verdade
    (data, prioridade, lembretes próprios), não item de checklist. */
 function mapaTarefas(todas) { return new Map(todas.map(t => [t.id, t])); }
-function filhasDe(todas, id) { return todas.filter(t => t.pai === id).sort((a, b) => (a.ordem - b.ordem) || a.titulo.localeCompare(b.titulo)); }
+let _indiceFilhas = null, _indiceFilhasDe = null;
+function indiceFilhas(todas) {
+  if (_indiceFilhasDe === todas) return _indiceFilhas;
+  const idx = new Map();
+  for (const t of todas) {
+    if (!t.pai) continue;
+    if (!idx.has(t.pai)) idx.set(t.pai, []);
+    idx.get(t.pai).push(t);
+  }
+  for (const lista of idx.values()) lista.sort((a, b) => (a.ordem - b.ordem) || a.titulo.localeCompare(b.titulo));
+  _indiceFilhas = idx; _indiceFilhasDe = todas;
+  return idx;
+}
+function filhasDe(todas, id) { return indiceFilhas(todas).get(id) || []; }
 function descendentesDe(todas, id) {
+  const idx = indiceFilhas(todas);
   const saida = [], vistos = new Set([id]), fila = [id];
   while (fila.length) {
     const atual = fila.shift();
-    for (const f of todas.filter(t => t.pai === atual)) {
+    for (const f of idx.get(atual) || []) {
       if (vistos.has(f.id)) continue;
       vistos.add(f.id); saida.push(f); fila.push(f.id);
     }
@@ -926,23 +948,35 @@ function itemTarefaHTML(t, idx, todas, nivel = 0, opcoes = {}) {
     </span>` : ""}
   </div>`;
 }
+let _aoMudarTarefas = null, _delegacaoTarefas = false;
 function ligarItensTarefa(aoMudar) {
+  _aoMudarTarefas = aoMudar;
   if (ultimoConcluido) setTimeout(() => { ultimoConcluido = ""; }, 600);
-  app.querySelectorAll("[data-marcar]").forEach(b => b.addEventListener("click", () => concluirTarefa(b.dataset.marcar, aoMudar)));
-  app.querySelectorAll("[data-abrir]").forEach(b => b.addEventListener("click", () => abrirDetalheTarefa(b.dataset.abrir, aoMudar)));
-  app.querySelectorAll("[data-recolher]").forEach(b => b.addEventListener("click", () => {
-    vibrar("leve");
-    const id = b.dataset.recolher;
-    const abrindo = tarefasRecolhidas().has(id);
-    subAnimacao = { id, abrindo };
-    alternarRecolhida(id);
-    if (aoMudar) aoMudar();
-    animarSubArvore(app, id, abrindo);
-  }));
-  app.querySelectorAll("[data-nova-sub]").forEach(b => b.addEventListener("click", () => {
-    const pai = tarefas().find(t => t.id === b.dataset.novaSub);
-    if (pai) abrirTarefa("", { pai: pai.id, lista: pai.lista, data: pai.data }, aoMudar);
-  }));
+  if (_delegacaoTarefas) return;
+  _delegacaoTarefas = true;
+  app.addEventListener("click", e => {
+    const marcar = e.target.closest("[data-marcar]");
+    if (marcar) { concluirTarefa(marcar.dataset.marcar, _aoMudarTarefas); return; }
+    const recolher = e.target.closest("[data-recolher]");
+    if (recolher) {
+      vibrar("leve");
+      const id = recolher.dataset.recolher;
+      const abrindo = tarefasRecolhidas().has(id);
+      subAnimacao = { id, abrindo };
+      alternarRecolhida(id);
+      if (_aoMudarTarefas) _aoMudarTarefas();
+      animarSubArvore(app, id, abrindo);
+      return;
+    }
+    const novaSub = e.target.closest("[data-nova-sub]");
+    if (novaSub) {
+      const pai = tarefas().find(t => t.id === novaSub.dataset.novaSub);
+      if (pai) abrirTarefa("", { pai: pai.id, lista: pai.lista, data: pai.data }, _aoMudarTarefas);
+      return;
+    }
+    const abrir = e.target.closest("[data-abrir]");
+    if (abrir) abrirDetalheTarefa(abrir.dataset.abrir, _aoMudarTarefas);
+  });
 }
 function proximaDataRecorrente(t) {
   const base = t.data || diaChave();
@@ -1021,11 +1055,16 @@ function telaTarefas() {
     </div>
     <button class="tk-fab" id="t-nova" aria-label="Nova tarefa">+</button>`;
   const busca = $("#t-busca");
+  let buscaTimer = 0;
   busca.addEventListener("input", () => {
-    tarefaBusca = busca.value;
-    const pos = busca.selectionStart;
-    telaTarefas();
-    const nova = $("#t-busca"); nova.focus(); nova.setSelectionRange(pos, pos);
+    clearTimeout(buscaTimer);
+    buscaTimer = setTimeout(() => {
+      if (busca.value === tarefaBusca) return;
+      tarefaBusca = busca.value;
+      const pos = busca.selectionStart;
+      telaTarefas();
+      const nova = $("#t-busca"); nova.focus(); nova.setSelectionRange(pos, pos);
+    }, 110);
   });
   animarListaTarefas = false;
   app.querySelectorAll("[data-vista]").forEach(b => b.addEventListener("click", () => { tarefaVista = b.dataset.vista; animarListaTarefas = true; telaTarefas(); }));
@@ -1418,7 +1457,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
       </div>` : ""}
       <div class="det-subs">
         <div class="tf-check-topo"><span>Subtarefas</span><span>${prog.total ? prog.feitas + " de " + prog.total : ""}</span></div>
-        ${prog.total ? `<div class="sub-progresso det-progresso"><span style="width:${pct}%"></span></div>` : ""}
+        ${prog.total ? `<div class="sub-progresso det-progresso"><span style="transform:scaleX(${pct / 100})"></span></div>` : ""}
         ${filhas.length ? filhas.map(f => ramo(f, 0)).join("") : `<div class="det-sem-sub">Nenhuma subtarefa.</div>`}
         <div class="det-nova-sub">
           <input id="det-nova-sub-texto" autocomplete="off" placeholder="Nova subtarefa" aria-label="Nova subtarefa de ${esc(t.titulo)}">
@@ -1834,9 +1873,10 @@ function agendarAlarmesNativos() {
         itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(t.data) + " · " + t.hora });
     });
   });
+  const listaHabitos = habitos();
   for (let d = 0; d < 14; d++) {
     const dia = somarDias(diaChave(), d);
-    habitos().forEach(h => {
+    listaHabitos.forEach(h => {
       if (h.arquivado || !habitoAgendado(h, dia)) return;
       if (d === 0 && habitoFeitoNoDia(h, dia)) return;
       lembretesHabito(h).forEach(hora => {
