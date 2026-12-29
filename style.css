@@ -2558,3 +2558,26 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
 .ft-dock-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .ft-dock-chips::-webkit-scrollbar{display:none}
 .ft-chip{flex:none}
+
+/* ===== troca de página corrigida — v112 (29/12) =====
+   Auditoria quadro a quadro: container a 55% + blocos em opacidade 0
+   + itens subindo = tela preta vazia nos primeiros 50–100ms e texto
+   andando na diagonal (três animações, dois eixos). A cascata dos
+   blocos ainda estava morta: o shorthand com :not() tinha
+   especificidade maior que as regras de atraso e zerava o delay.
+   Correção: UMA camada só anima — o container desliza pouco e
+   clareia de 82% (nunca apaga). Blocos, itens e botão flutuante
+   nascem visíveis, sem animação própria na troca de tela. A cascata
+   de itens continua só na troca de vista dentro da mesma tela
+   (.lista-entra), onde ela funciona. */
+@keyframes tela-entra-fwd{from{opacity:.82;transform:translate3d(14px,0,0)}to{opacity:1;transform:none}}
+@keyframes tela-entra-back{from{opacity:.82;transform:translate3d(-14px,0,0)}to{opacity:1;transform:none}}
+#app.tela-entra{animation:tela-entra-fwd .38s var(--saida) both;will-change:transform,opacity}
+#app.tela-entra[data-dir="back"]{animation-name:tela-entra-back}
+#app.tela-entra>*,
+#app.tela-entra .lista .item,
+#app.tela-entra .cal-dia,
+#app.tela-entra .tk-fab{animation:none!important}
+@media (prefers-reduced-motion:reduce){
+  #app.tela-entra{animation:none}
+}

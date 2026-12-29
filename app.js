@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:111 */
+/* SYNAPSE_VERSAO:112 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -5024,7 +5024,17 @@ function render() {
     app.classList.remove("tela-entra");
     void app.offsetWidth;
     app.classList.add("tela-entra");
-    setTimeout(() => app.classList.remove("tela-entra"), 900);
+    /* a classe sai no fim REAL da animação; o token cancela o
+       timer anterior — navegar rápido não mata a animação nova
+       no meio (era o pulo do botão flutuante) */
+    const token = ++renderToken;
+    const limpar = () => { if (token === renderToken) app.classList.remove("tela-entra"); };
+    app.addEventListener("animationend", function fim(e) {
+      if (e.target !== app) return;
+      app.removeEventListener("animationend", fim);
+      limpar();
+    });
+    setTimeout(limpar, 600);
   }
 }
 addEventListener("hashchange", render);
