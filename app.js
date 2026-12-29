@@ -1,4 +1,5 @@
 "use strict";
+/* SYNAPSE_VERSAO:21 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -12,7 +13,7 @@ const store = {
   },
   set(k, v) { try { localStorage.setItem("synapse:" + k, JSON.stringify(v)); } catch {} if (window.__synapseSync) window.__synapseSync(k); }
 };
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* vibração tátil seletiva: só toque importante (concluir, salvar, menu, erro) */
 const PADROES_VIBRACAO = { leve: 8, menu: 10, medio: 16, sucesso: [12, 45, 20], erro: [28, 45, 28] };
@@ -217,7 +218,7 @@ const RECORRENCIAS = { nenhuma: "Não repete", diaria: "Todo dia", "dias-uteis":
 
 function listasTarefas() {
   let listas = store.get("listas-tarefas", null);
-  if (!listas) { listas = [{ id: "entrada", nome: "Entrada" }]; store.set("listas-tarefas", listas); }
+  if (!Array.isArray(listas) || !listas.length) { listas = [{ id: "entrada", nome: "Entrada" }]; store.set("listas-tarefas", listas); }
   return listas;
 }
 function salvarListas(l) { store.set("listas-tarefas", l); }
@@ -233,7 +234,7 @@ function novaTarefaBase(p = {}) {
 }
 function tarefas() {
   let lista = store.get("tarefas", null);
-  if (lista) return lista.map(t => novaTarefaBase(t));
+  if (Array.isArray(lista)) return lista.filter(t => t && typeof t === "object").map(t => novaTarefaBase(t));
   /* migração da rotina antiga (hoje/amanhã/semana), sem perder nada */
   const antiga = store.get("rotina", null);
   const hoje = diaChave(), amanha = somarDias(hoje, 1);
@@ -243,11 +244,7 @@ function tarefas() {
     (antiga.amanha || []).forEach(i => lista.push(novaTarefaBase({ titulo: i.nome, notas: i.quando || "", data: amanha, feito: !!i.feito })));
     (antiga.semana || []).forEach(i => lista.push(novaTarefaBase({ titulo: i.nome, notas: i.quando || "", feito: !!i.feito })));
   } else {
-    lista = [
-      novaTarefaBase({ titulo: "Preparar para dormir", data: hoje }),
-      novaTarefaBase({ titulo: "Trabalho, dia todo", notas: "Pituba", data: amanha, hora: "08:00", fim: "21:30" }),
-      novaTarefaBase({ titulo: "Autoescola Atitude Filial", notas: "Confirmar pacote de R$ 600", data: amanha, hora: "09:18" })
-    ];
+    lista = [];
   }
   store.set("tarefas", lista);
   return lista;
@@ -319,8 +316,11 @@ function proximaDataRecorrente(t) {
   }
   if (t.recorrencia === "semanal") return somarDias(base, 7 * n);
   const d = dataDe(base);
-  if (t.recorrencia === "mensal") d.setMonth(d.getMonth() + n);
-  if (t.recorrencia === "anual") d.setFullYear(d.getFullYear() + n);
+  const diaOriginal = d.getDate();
+  if (t.recorrencia === "mensal") d.setMonth(d.getMonth() + n, 1);
+  if (t.recorrencia === "anual") d.setFullYear(d.getFullYear() + n, d.getMonth(), 1);
+  const ultimoDia = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(diaOriginal, ultimoDia));
   return diaChave(d);
 }
 function concluirTarefa(id, aoMudar) {
@@ -331,6 +331,7 @@ function concluirTarefa(id, aoMudar) {
   if (!t.feito && t.recorrencia !== "nenhuma") {
     t.data = proximaDataRecorrente(t);
     t.checklist = (t.checklist || []).map(c => ({ ...c, feito: false }));
+    t.feitoEm = new Date().toISOString();
     t.lembreteDisparado = "";
     salvarTarefas(lista);
     toast("Tarefa concluída.", "Próxima: " + fmtData(t.data) + (t.hora ? " · " + t.hora : ""));
@@ -518,7 +519,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas) {
 }
 
 /* calendário: agenda, semana e mês */
-let calModo = "agenda", calSemanaOffset = 0, calMesOffset = 0, calDiaSelecionado = "";
+let calModo = "agenda", calSemanaOffset = 0, calMesOffset = 0, calDiaSelecionado = "", calMesRenderizado = null;
 function inicioSemana(chave) {
   const d = dataDe(chave);
   const diff = (d.getDay() + 6) % 7;
@@ -558,8 +559,11 @@ function telaCalendario() {
     const ano = primeiro.getFullYear(), mes = primeiro.getMonth();
     const mesesLongos = ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
       "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-    if (!calDiaSelecionado || dataDe(calDiaSelecionado).getMonth() !== mes || dataDe(calDiaSelecionado).getFullYear() !== ano)
+    if (calMesRenderizado !== calMesOffset) {
+      calMesRenderizado = calMesOffset;
       calDiaSelecionado = calMesOffset === 0 ? hoje : diaChave(primeiro);
+    }
+    if (!calDiaSelecionado) calDiaSelecionado = hoje;
     const gradeInicio = inicioSemana(diaChave(primeiro));
     const celulas = Array.from({ length: 42 }, (_, i) => somarDias(gradeInicio, i));
     corpo = `
@@ -617,8 +621,8 @@ function telaCalendario() {
 /* hábitos completos: frequência, meta, sequência honesta, histórico */
 function habitos() {
   const lista = store.get("habitos", []);
-  return lista.map(h => {
-    const registros = h.registros || {};
+  return (Array.isArray(lista) ? lista : []).filter(h => h && typeof h === "object").map(h => {
+    const registros = (h.registros && typeof h.registros === "object" && !Array.isArray(h.registros)) ? h.registros : {};
     (h.feitos || []).forEach(d => { if (!(d in registros)) registros[d] = 1; });
     return Object.assign({
       id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5, 6, 0],
@@ -636,11 +640,12 @@ function habitoFeitoNoDia(h, chave) { return (h.registros[chave] || 0) >= Math.m
 function sequencia(h) {
   const hoje = diaChave();
   if (h.freqTipo === "vezes") {
+    const metaSemana = Math.min(7, Math.max(1, Number(h.vezesSemana) || 1));
     let n = 0, inicio = inicioSemana(hoje);
     const contaSemana = ini => Array.from({ length: 7 }, (_, i) => somarDias(ini, i))
       .filter(d => habitoFeitoNoDia(h, d)).length;
-    if (contaSemana(inicio) < h.vezesSemana) inicio = somarDias(inicio, -7);
-    while (contaSemana(inicio) >= h.vezesSemana) { n++; inicio = somarDias(inicio, -7); }
+    if (contaSemana(inicio) < metaSemana) inicio = somarDias(inicio, -7);
+    while (contaSemana(inicio) >= metaSemana && n < 520) { n++; inicio = somarDias(inicio, -7); }
     return n;
   }
   let n = 0, d = hoje;
@@ -655,11 +660,11 @@ function sequencia(h) {
   return n;
 }
 function melhorSequencia(h) {
-  const dias = Object.keys(h.registros).filter(d => habitoFeitoNoDia(h, d)).sort();
+  const dias = Object.keys(h.registros).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && habitoFeitoNoDia(h, d)).sort();
   if (!dias.length) return 0;
   let melhor = 0, atual = 0, d = dias[0];
   const hoje = diaChave();
-  while (d <= hoje) {
+  for (let i = 0; i < 3650 && d <= hoje; i++) {
     if (habitoAgendado(h, d)) {
       atual = habitoFeitoNoDia(h, d) ? atual + 1 : 0;
       melhor = Math.max(melhor, atual);
@@ -804,12 +809,36 @@ function abrirHabito(id = "") {
   });
 }
 
-/* lembretes enquanto o app está aberto; notificação do sistema se ele permitir */
+/* lembretes: no APK, alarme nativo do Android (toca com app fechado);
+   no navegador, notificação do sistema se ele permitir */
 function avisar(titulo, sub) {
   toast(titulo, sub);
+  /* no APK quem toca é o alarme nativo agendado; notificar aqui duplicaria */
+  if (window.SynapseAndroid) return;
   if ("Notification" in window && Notification.permission === "granted") {
     try { new Notification("Synapse", { body: titulo + (sub ? " · " + sub : "") }); } catch {}
   }
+}
+function agendarAlarmesNativos() {
+  if (!window.SynapseAndroid || !SynapseAndroid.agendar) return;
+  const agora = Date.now(), limite = agora + 14 * 24 * 3600000, itens = [];
+  tarefas().forEach(t => {
+    if (t.feito || !t.data || !t.hora || t.lembrete === "" || t.lembrete === null || t.lembrete === undefined) return;
+    const disparar = new Date(`${t.data}T${t.hora}:00`).getTime() - Number(t.lembrete) * 60000;
+    if (disparar > agora && disparar < limite)
+      itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(t.data) + " · " + t.hora });
+  });
+  for (let d = 0; d < 14; d++) {
+    const dia = somarDias(diaChave(), d);
+    habitos().forEach(h => {
+      if (h.arquivado || !h.lembrete || !habitoAgendado(h, dia)) return;
+      if (d === 0 && habitoFeitoNoDia(h, dia)) return;
+      const disparar = new Date(`${dia}T${h.lembrete}:00`).getTime();
+      if (disparar > agora && disparar < limite)
+        itens.push({ quando: disparar, titulo: h.nome, sub: "hábito de hoje" });
+    });
+  }
+  try { SynapseAndroid.agendar(JSON.stringify(itens)); } catch {}
 }
 function conferirLembretes() {
   const agora = new Date();
@@ -837,12 +866,13 @@ function conferirLembretes() {
     }
   });
   if (mudouH) salvarHabitos(hs);
+  agendarAlarmesNativos();
 }
 setInterval(conferirLembretes, 30000);
 setTimeout(conferirLembretes, 2500);
 
 /* journal: escrever o dia, dados locais */
-function journal() { return store.get("journal", []); }
+function journal() { const l = store.get("journal", []); return Array.isArray(l) ? l.filter(e => e && typeof e === "object") : []; }
 function telaJournal() {
   app.className = "";
   const entradas = journal();
@@ -896,9 +926,13 @@ function abrirEscreverJournal() {
 }
 
 /* finanças zerada por enquanto: única subárea, Objetivos. Sem saldo, sem transações. */
-const brl = v => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const parseValor = txt => parseFloat(String(txt).replace(/\./g, "").replace(",", "."));
-function objetivos() { return store.get("objetivos", []); }
+const brl = v => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const parseValor = txt => { const t = String(txt).trim(); return parseFloat(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); };
+function objetivos() {
+  const l = store.get("objetivos", []);
+  return (Array.isArray(l) ? l : []).filter(o => o && typeof o === "object")
+    .map(o => ({ id: o.id || uid(), nome: String(o.nome ?? ""), meta: Number(o.meta) || 0, guardado: Number(o.guardado) || 0 }));
+}
 function salvarObjetivos(lista) { store.set("objetivos", lista); }
 
 function telaObjetivos() {
@@ -920,8 +954,8 @@ function telaObjetivos() {
         </div>
         <div class="objetivo-trilho" aria-hidden="true"><div class="objetivo-barra" style="transform:scaleX(${pct / 100})"></div></div>
         <div class="objetivo-acoes">
-          <button class="objetivo-adicionar" data-idx="${idx}">+/−&nbsp; Valor</button>
-          <button class="objetivo-apagar" data-idx="${idx}" aria-label="Apagar objetivo ${esc(o.nome)}">✕</button>
+          <button class="objetivo-adicionar" data-id="${o.id}">+/−&nbsp; Valor</button>
+          <button class="objetivo-apagar" data-id="${o.id}" aria-label="Apagar objetivo ${esc(o.nome)}">✕</button>
         </div>
       </div>`;
     }).join("")}</div>`
@@ -929,9 +963,9 @@ function telaObjetivos() {
     <button class="salvar" id="o-criar">+&nbsp; Criar objetivo</button>
     <div class="acoes"><button id="voltar-home">‹&nbsp;&nbsp;Home</button></div>`;
   app.querySelectorAll(".objetivo-adicionar").forEach(el =>
-    el.addEventListener("click", () => abrirAdicionarValor(Number(el.dataset.idx))));
+    el.addEventListener("click", () => abrirAdicionarValor(el.dataset.id)));
   app.querySelectorAll(".objetivo-apagar").forEach(el =>
-    el.addEventListener("click", () => abrirApagarObjetivo(Number(el.dataset.idx))));
+    el.addEventListener("click", () => abrirApagarObjetivo(el.dataset.id)));
   $("#o-criar").addEventListener("click", abrirCriarObjetivo);
   $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
@@ -957,7 +991,7 @@ function abrirCriarObjetivo() {
       if (!isFinite(meta) || meta <= 0) { toast("Informe a meta."); return; }
       if (!isFinite(guardado) || guardado < 0) { toast("Valor guardado inválido."); return; }
       const lista = objetivos();
-      lista.push({ nome, meta, guardado });
+      lista.push({ id: uid(), nome, meta, guardado });
       salvarObjetivos(lista);
       fecharFolha();
       toast("Objetivo criado.", nome + " · R$ " + brl(guardado) + " de R$ " + brl(meta));
@@ -966,8 +1000,8 @@ function abrirCriarObjetivo() {
   });
 }
 
-function abrirAdicionarValor(idx) {
-  const o = objetivos()[idx];
+function abrirAdicionarValor(id) {
+  const o = objetivos().find(x => x.id === id);
   if (!o) return;
   let tipo = "adicionar";
   abrirFolha(`
@@ -994,25 +1028,26 @@ function abrirAdicionarValor(idx) {
       const valor = parseValor($("#o-valor").value);
       if (!isFinite(valor) || valor <= 0) { toast("Informe o valor."); return; }
       const lista = objetivos();
-      if (!lista[idx]) return;
-      if (tipo === "remover" && valor > lista[idx].guardado) {
-        toast("Valor maior que o guardado.", "Guardado: R$ " + brl(lista[idx].guardado));
+      const atual = lista.find(x => x.id === id);
+      if (!atual) return;
+      if (tipo === "remover" && valor > atual.guardado) {
+        toast("Valor maior que o guardado.", "Guardado: R$ " + brl(atual.guardado));
         return;
       }
-      lista[idx].guardado = tipo === "remover"
-        ? Math.max(0, lista[idx].guardado - valor)
-        : lista[idx].guardado + valor;
+      atual.guardado = tipo === "remover"
+        ? Math.max(0, atual.guardado - valor)
+        : atual.guardado + valor;
       salvarObjetivos(lista);
       fecharFolha();
       toast((tipo === "remover" ? "Valor removido: R$ " : "Valor adicionado: R$ ") + brl(valor),
-        lista[idx].nome + " · R$ " + brl(lista[idx].guardado) + " de R$ " + brl(lista[idx].meta));
+        atual.nome + " · R$ " + brl(atual.guardado) + " de R$ " + brl(atual.meta));
       setTimeout(telaObjetivos, 200);
     });
   });
 }
 
-function abrirApagarObjetivo(idx) {
-  const o = objetivos()[idx];
+function abrirApagarObjetivo(id) {
+  const o = objetivos().find(x => x.id === id);
   if (!o) return;
   abrirFolha(`
     <div class="folha-topo">
@@ -1022,9 +1057,7 @@ function abrirApagarObjetivo(idx) {
     <p class="texto">${esc(o.nome)} · R$ ${brl(o.guardado)} de R$ ${brl(o.meta)}. Esta ação não pode ser desfeita.</p>
     <button class="salvar" id="o-apagar-confirmar">Apagar</button>`, () => {
     $("#o-apagar-confirmar").addEventListener("click", () => {
-      const lista = objetivos();
-      lista.splice(idx, 1);
-      salvarObjetivos(lista);
+      salvarObjetivos(objetivos().filter(x => x.id !== id));
       fecharFolha();
       toast("Objetivo apagado.");
       setTimeout(telaObjetivos, 200);
@@ -1049,7 +1082,6 @@ function abrirCaptura(tipoInicial = "pensamento") {
         `<button data-tipo="${id}" class="${id === tipo ? "on" : ""}">${rotulo}</button>`).join("")}
     </div>
     <textarea id="c-texto" placeholder="${placeholders[tipo]}"></textarea>
-    </div>
     <button class="salvar" id="c-salvar">Salvar</button>`, () => {
     const texto = $("#c-texto");
     folhaConteudo.querySelectorAll("#c-tipos button").forEach(b =>
@@ -1070,7 +1102,8 @@ function abrirCaptura(tipoInicial = "pensamento") {
         toast("Tarefa salva.", "Hoje · Entrada");
         return;
       }
-      const lista = store.get("capturas", []);
+      const salvas = store.get("capturas", []);
+      const lista = Array.isArray(salvas) ? salvas : [];
       const agora = new Date();
       lista.unshift({ texto: v, quando: agora.toLocaleDateString("pt-BR") + " · " +
         String(agora.getHours()).padStart(2, "0") + ":" + String(agora.getMinutes()).padStart(2, "0") });
@@ -1162,7 +1195,7 @@ render();
         }
       }
       salvarMeta(m); ultimoOk=true;
-      if(mudou) render();
+      if(mudou && !folhaAberta) render();
     }catch{ ultimoOk=false; }
   }
   async function empurrar(){
@@ -1177,7 +1210,8 @@ render();
         await rpc("synapse_empurrar",{p_chave:chave,p_colecao:colecao,p_dados:valor,p_ts:ts});
       }
       salvarMeta(m); ultimoOk=true;
-    }catch{ ultimoOk=false; } finally{ empurrando=false; }
+    }catch{ ultimoOk=false; clearTimeout(timer); timer=setTimeout(empurrar,15000); }
+    finally{ empurrando=false; }
   }
   window.__synapseSync=function(k){
     if(!CHAVES.includes(k)) return;
@@ -1185,7 +1219,7 @@ render();
     clearTimeout(timer); timer=setTimeout(empurrar,800);
   };
   puxar().then(empurrar);
-  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) puxar(); });
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) puxar().then(empurrar); });
   addEventListener("online",()=>{ puxar().then(empurrar); });
   setInterval(puxar,60000);
 })();
@@ -1194,7 +1228,9 @@ render();
    detecta versão nova, baixa em segundo plano, avisa e recarrega suave.
    Dados locais (localStorage) não são tocados. Se houver folha aberta ou
    texto sendo digitado, espera fechar pra não perder o que ele escreveu. */
-if ("serviceWorker" in navigator) {
+/* no APK a atualização é nativa (baixa o conteúdo novo por trás);
+   service worker só no navegador/PWA */
+if ("serviceWorker" in navigator && !window.SynapseAndroid) {
   let atualizacaoPendente = null, recarregando = false;
 
   function aplicarAtualizacao(worker) {
