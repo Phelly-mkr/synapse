@@ -2647,3 +2647,16 @@ h1.titulo{margin-top:10px;line-height:1.08}
 .fin-agenda-total b.despesa{color:#f87171}
 .fin-agenda-total b.pendente{color:#f5c518}
 @media (prefers-reduced-motion:reduce){.fin-cal-dia{transition:none}}
+
+/* ===== v114: relógio pendente, topo do Resumo e overscroll ===== */
+.fin-pendente-relogio{display:inline-flex;align-items:center;justify-content:center;
+  width:15px;height:15px;vertical-align:middle;transform:translateY(-1px);color:#f5c518}
+.fin-pendente-relogio svg{width:15px;height:15px;display:block}
+.fin-item>.fin-valor.pendente{align-self:flex-start;line-height:1.2;
+  font-variant-numeric:tabular-nums lining-nums;transform:none}
+#app.fin-resumo-tela{padding-top:calc(44px + env(safe-area-inset-top,0px))}
+.fin-resumo-tela .fin-saldo-grande{line-height:1.16;padding-top:4px;overflow:visible}
+.fin-resumo-tela .fin-saldo-moeda,.fin-resumo-tela .fin-saldo-inteiro,
+.fin-resumo-tela .fin-saldo-centavos{line-height:1.16;overflow:visible}
+html,body,#app{overscroll-behavior:none}
+#app{overscroll-behavior-y:none;scroll-padding-top:calc(44px + env(safe-area-inset-top,0px))}

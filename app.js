@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:113 */
+/* SYNAPSE_VERSAO:114 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -805,7 +805,7 @@ function blocoHabitoHTML() {
       return `<div class="item habito-item home-habito ${feito ? "feito-hoje" : ""}">
         <button class="marca" data-home-habito-marcar="${h.id}" aria-label="${feito ? "Desmarcar" : "Marcar"} ${esc(h.nome)} hoje">${feito ? "✓" : ""}</button>
         <button class="tarefa-abrir" data-home-habito-abrir="${h.id}">
-          <span class="nome">${esc(h.nome)}</span><span class="quando">${esc(detalhe)}</span>
+          <span class="nome">${esc(h.nome)}</span><span class="quando">${detalhe}</span>
         </button>
       </div>`;
     }).join("") +
@@ -2078,7 +2078,7 @@ function telaHabitos() {
         <button class="marca" data-habito-marcar="${h.id}" aria-label="${feito ? "Desmarcar" : "Marcar"} ${esc(h.nome)} hoje">${feito ? "✓" : ""}</button>
         <button class="tarefa-abrir" data-habito-abrir="${h.id}">
           <span class="nome">${esc(h.nome)}</span>
-          <span class="quando">${esc(detalhe)}</span>
+          <span class="quando">${detalhe}</span>
         </button>
         ${h.metaQtd > 1 ? `<button class="habito-mais" data-habito-mais="${h.id}" aria-label="Somar um em ${esc(h.nome)}">+</button>` : ""}
       </div>`;
@@ -3110,17 +3110,19 @@ function finTransacaoItemHTML(f, t, idx, mascarar = false) {
   const contas = t.tipo === "transferencia"
     ? [finContaNome(f, t.contaId), finContaNome(f, t.contaDestinoId)].filter(Boolean).join(" → ")
     : finContaNome(f, t.contaId);
+  const relogioPendente = '<span class="fin-pendente-relogio" role="img" aria-label="pendente" title="Pendente">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12h3.2"/></svg></span>';
   const detalhe = [finDataBR(t.data), t.hora || "",
     t.objetivoId ? "Objetivo" : t.tipo === "transferencia" ? "Transferência"
       : finCategoriaNome(f, t.categoriaId),
-    contas, t.status === "pendente" ? "pendente" : "",
+    contas, t.status === "pendente" ? relogioPendente : "",
     t.recorrente ? "recorrente" : "", ...(t.tags || []).map(x => "#" + x)]
-    .filter(Boolean).join(" · ");
+    .filter(Boolean).map(x => x === relogioPendente ? x : esc(x)).join(" · ");
   const rotulo = t.tipo === "transferencia" ? "Transferência"
     : t.tipo === "receita" ? "Receita" : "Despesa";
   return `<button class="item fin-item" style="--i:${idx}" data-fin-transacao="${t.id}">
     <span class="fin-item-texto"><span class="nome">${esc(t.descricao || rotulo)}</span>
-    <span class="quando">${esc(detalhe)}</span>${finCupomSelosHTML(t)}</span>
+    <span class="quando">${detalhe}</span>${finCupomSelosHTML(t)}</span>
     ${mascarar ? `<span class="fin-valor">R$ •••</span>`
       : t.tipo === "transferencia"
       ? `<span class="fin-valor${t.status === "pendente" ? " pendente" : ""}">R$ ${brl(t.valor)}</span>`
