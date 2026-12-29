@@ -737,3 +737,16 @@ body:not(.teclado-aberto) #folha .salvar{position:static;box-shadow:none}
 body.toast-on #app{padding-top:calc(18px + env(safe-area-inset-top))}
 body.toast-on #app.home{padding-top:calc(52px + env(safe-area-inset-top))}
 body.toast-on #app.home.home-centro{padding-top:0}
+
+/* ===== sem pisca + menu limpo — 29/12 =====
+   Trocar de janela e expandir subtarefa redesenha na hora, sem fade
+   nem animação de entrada repetida nos itens. A abertura harmoniosa
+   da Home continua (classes próprias dela). */
+#app{transition:none}
+#app.saindo{opacity:1;transform:none}
+#app>*,.lista .item,.cal-dia,.det-sub,.tf-item,.folha-campo{animation:none}
+/* sombra do menu só com ele aberto: fechado, nada vaza pra esquerda */
+#drawer{box-shadow:none;visibility:hidden;transition:transform .42s var(--suave),visibility 0s .45s}
+#drawer.on{box-shadow:24px 0 60px rgba(0,0,0,.55);visibility:visible;transition:transform .42s var(--suave)}
+#scrim{visibility:hidden;transition:opacity .32s var(--suave),visibility 0s .35s}
+#scrim.on{visibility:visible;transition:opacity .32s var(--suave)}

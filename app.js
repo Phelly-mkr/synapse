@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:29 */
+/* SYNAPSE_VERSAO:30 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -334,7 +334,7 @@ function cabecalhoBloco(tipo, resumo, rota) {
 function blocoTarefaHTML() {
   const hoje = diaChave();
   const todas = tarefas().filter(t => !t.feito);
-  const pendentesHoje = todas.filter(t => t.data === hoje).length;
+  const pendentesHoje = todas.filter(t => !t.feito && ocorreEm(t, hoje)).length;
   const atrasadas = todas.filter(t => t.data && t.data < hoje).length;
   const resumo = [
     pendentesHoje ? `${pendentesHoje} pendente${pendentesHoje > 1 ? "s" : ""} hoje` : "",
@@ -694,6 +694,23 @@ function arvoreTarefasHTML(todas) {
   return { html: raizes.map(t => ramo(t, 0)).join(""), total: incluidas.size };
 }
 
+/* recorrente ocorre nos dias seguintes mesmo antes de concluir a de hoje:
+   rotina diária de hoje também aparece amanhã (vista Amanhã e calendário) */
+function ocorreEm(t, chave) {
+  if (!t.data || !chave || chave < t.data) return t.data === chave;
+  if (!t.recorrencia || t.recorrencia === "nenhuma") return t.data === chave;
+  const n = Math.max(1, Number(t.intervalo) || 1);
+  const diff = Math.round((dataDe(chave) - dataDe(t.data)) / 86400000);
+  if (t.recorrencia === "diaria") return diff % n === 0;
+  if (t.recorrencia === "dias-uteis") return ![0, 6].includes(dataDe(chave).getDay());
+  if (t.recorrencia === "semanal") return diff % (7 * n) === 0;
+  const a = dataDe(t.data), b = dataDe(chave);
+  const ultimo = new Date(b.getFullYear(), b.getMonth() + 1, 0).getDate();
+  if (b.getDate() !== Math.min(a.getDate(), ultimo)) return false;
+  if (t.recorrencia === "mensal") return ((b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth()) % n === 0;
+  if (t.recorrencia === "anual") return b.getMonth() === a.getMonth() && (b.getFullYear() - a.getFullYear()) % n === 0;
+  return t.data === chave;
+}
 let tarefaVista = "hoje", tarefaBusca = "", tarefaListaFiltro = "todas", mostrarConcluidas = false;
 function tarefaCombinaVista(t) {
   const hoje = diaChave();
@@ -706,8 +723,8 @@ function tarefaCombinaVista(t) {
   if (tarefaBusca) return true; /* busca atravessa as vistas */
   if (tarefaVista === "concluidas") return t.feito;
   if (t.feito && !mostrarConcluidas) return false;
-  if (tarefaVista === "hoje") return t.data === hoje;
-  if (tarefaVista === "amanha") return t.data === somarDias(hoje, 1);
+  if (tarefaVista === "hoje") return ocorreEm(t, hoje);
+  if (tarefaVista === "amanha") return ocorreEm(t, somarDias(hoje, 1));
   if (tarefaVista === "atrasadas") return t.data && t.data < hoje && !t.feito;
   if (tarefaVista === "sem-data") return !t.data;
   return true;
@@ -786,8 +803,10 @@ function concluirTarefa(id, aoMudar) {
   ultimoConcluido = !t.feito ? id : "";
   if (!t.feito && t.recorrencia !== "nenhuma") {
     t.data = proximaDataRecorrente(t);
+    while (t.data <= diaChave()) t.data = proximaDataRecorrente(t);
     t.checklist = (t.checklist || []).map(c => ({ ...c, feito: false }));
-    descendentesDe(lista, t.id).forEach(d => { d.feito = false; d.feitoEm = ""; });
+    descendentesDe(lista, t.id).forEach(d => { d.feito = false; d.feitoEm = ""; d.data = t.data;
+      d.checklist = (d.checklist || []).map(c => ({ ...c, feito: false })); });
     t.feitoEm = new Date().toISOString();
     t.lembreteDisparado = ""; t.lembretesDisparados = [];
     salvarTarefas(lista);
@@ -802,6 +821,7 @@ function concluirTarefa(id, aoMudar) {
 }
 
 function telaTarefas() {
+  const scrollAntes = app.scrollTop;
   app.className = "";
   const todas = tarefas();
   const arvore = arvoreTarefasHTML(todas);
@@ -809,7 +829,7 @@ function telaTarefas() {
   const atrasadas = todas.filter(t => !t.feito && t.data && t.data < hoje).length;
   const vistas = [["hoje", "Hoje"], ["amanha", "Amanhã"], ["atrasadas", "Atrasadas" + (atrasadas ? ` (${atrasadas})` : "")],
     ["todas", "Todas"], ["sem-data", "Sem data"], ["concluidas", "Concluídas"]];
-  const pendentesHoje = todas.filter(t => !t.feito && t.data === hoje).length;
+  const pendentesHoje = todas.filter(t => !t.feito && ocorreEm(t, hoje)).length;
   const feitasHoje = todas.filter(t => t.feito && t.feitoEm && diaChave(new Date(t.feitoEm)) === hoje).length;
   const resumo = [
     pendentesHoje ? `${pendentesHoje} pendente${pendentesHoje > 1 ? "s" : ""} hoje` : "Nada pendente hoje",
@@ -865,6 +885,7 @@ function telaTarefas() {
   const avisos = $("#t-avisos");
   if (avisos) avisos.addEventListener("click", () => Notification.requestPermission().then(() => telaTarefas()));
   ligarItensTarefa(telaTarefas);
+  app.scrollTop = scrollAntes;
   $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
 
@@ -1197,6 +1218,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
    (data, prioridade, lembretes...) fica no botão Editar, separado. */
 function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
   function desenhar() {
+    const scrollAntes = folha.scrollTop;
     const todas = tarefas();
     const t = todas.find(x => x.id === id);
     if (!t) { fecharFolha(); if (aoMudar) aoMudar(); return; }
@@ -1269,6 +1291,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
       };
       abrirTarefa(id, {}, voltar, voltar);
     });
+    folha.scrollTop = scrollAntes;
     $("#det-concluir").addEventListener("click", () => { concluirTarefa(id, null); desenhar(); if (aoMudar) aoMudar(); });
     folhaConteudo.querySelectorAll("[data-det-marcar]").forEach(b => b.addEventListener("click", () => {
       concluirTarefa(b.dataset.detMarcar, null); desenhar(); if (aoMudar) aoMudar();
@@ -1326,7 +1349,7 @@ function telaCalendario() {
   const hoje = diaChave();
   const hs = habitos().filter(h => !h.arquivado);
   const blocoDia = chave => {
-    const doDia = ordenarTarefas(todas.filter(t => t.data === chave && !t.feito));
+    const doDia = ordenarTarefas(todas.filter(t => ocorreEm(t, chave) && !t.feito));
     const habitosDia = hs.filter(h => habitoAgendado(h, chave));
     return `
     <div class="cal-dia ${chave === hoje ? "hoje" : ""}">
@@ -1373,7 +1396,7 @@ function telaCalendario() {
       <div class="cal-mes-grade">
         ${celulas.map(chave => {
           const d = dataDe(chave);
-          const pendentes = todas.filter(t => t.data === chave && !t.feito).length;
+          const pendentes = todas.filter(t => ocorreEm(t, chave) && !t.feito).length;
           const habito = hs.some(h => habitoFeitoNoDia(h, chave));
           const pontos = Math.min(pendentes, 3);
           return `<button class="cal-mes-dia ${d.getMonth() !== mes ? "fora" : ""} ${chave === hoje ? "hoje" : ""} ${chave === calDiaSelecionado ? "selecionado" : ""}"
@@ -2008,10 +2031,9 @@ function render() {
     app.scrollTop = 0;
     app.classList.remove("saindo");
   };
-  if (primeiraRender) { primeiraRender = false; desenhar(); return; }
-  const token = ++renderToken;
-  app.classList.add("saindo");
-  setTimeout(() => { if (token === renderToken) desenhar(); }, 150);
+  /* troca de janela direta, sem fade: era o pisca ao navegar */
+  primeiraRender = false;
+  desenhar();
 }
 addEventListener("hashchange", render);
 render();
