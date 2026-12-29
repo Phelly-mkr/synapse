@@ -905,3 +905,5 @@ html,body,*,*::before,*::after{scrollbar-width:none!important;-ms-overflow-style
 .home-prio.pri-alta{background:#ff4d4d}
 .home-prio.pri-media{background:#ffb020}
 .home-prio.pri-baixa{background:#4da3ff}
+/* sem overscroll/bounce: arrastar além do fim não abre espaço vazio */
+html,body,#app,#folha,#drawer,.seletor-opcoes,.tabs{overscroll-behavior:none!important}
