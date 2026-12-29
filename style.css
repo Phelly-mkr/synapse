@@ -2581,3 +2581,69 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
 @media (prefers-reduced-motion:reduce){
   #app.tela-entra{animation:none}
 }
+
+/* ===== v113: sem espaços vazios — 29/12 =====
+   Auditoria das 13 telas (412×915): faixa do topo de 72px, rodapé
+   de 126px criando rolagem pro vazio (era o título cortado com
+   metade da tela preta na foto dele) e telas curtas terminando no
+   meio. Correção: topo enxuto, rodapé só onde há botão flutuante,
+   ações ancoradas embaixo nas telas curtas, Home centrada de
+   verdade e gráfico sem altura morta. */
+#app{display:flex;flex-direction:column;
+  padding-top:calc(62px + env(safe-area-inset-top,0px));
+  padding-bottom:calc(72px + var(--kb,0px) + env(safe-area-inset-bottom,0px))}
+#app>*{flex:none}
+#app:has(.tk-fab){padding-bottom:calc(126px + var(--kb,0px) + env(safe-area-inset-bottom,0px))}
+#app.fin-resumo-tela{padding-top:calc(26px + env(safe-area-inset-top,0px));
+  padding-bottom:calc(20px + env(safe-area-inset-bottom,0px) + var(--kb,0px))}
+h1.titulo{margin-top:10px;line-height:1.08}
+/* tela curta: botão de criar + voltar descem pro rodapé, sem vazio morto */
+#app>.salvar:has(+.acoes){margin-top:auto}
+#app>.salvar:has(+.acoes)+.acoes{margin-top:14px}
+#app>.acoes:last-child{margin-top:auto;padding-top:26px}
+#app>.salvar:last-child{margin-top:auto}
+/* Home: blocos centrados quando cabem, sem prender o topo ao rolar */
+#app.home .home-blocos{margin-top:auto;margin-bottom:auto}
+/* gráfico: altura útil, sem faixa morta */
+.fin-grafico{height:148px;margin-top:26px}
+.fin-colunas{height:112px}
+/* pendente em amarelo destacado, nunca verde/vermelho */
+.fin-valor.pendente{color:#f5c518;font-weight:600}
+
+/* calendário de Transações (mockup aprovado 29/12) + mês centralizado */
+.fin-mes-nav span{flex:1;text-align:center;min-width:0}
+#app.home,body.toast-on #app.home{padding-top:calc(62px + env(safe-area-inset-top,0px))}
+.fin-cal-semana,.fin-cal-grade{display:grid;grid-template-columns:repeat(7,1fr)}
+.fin-cal-semana{margin-top:20px}
+.fin-cal-semana span{text-align:center;font-size:10.5px;letter-spacing:.2em;
+  font-weight:600;color:#5c5c5c;text-transform:uppercase}
+.fin-cal-grade{margin-top:8px;row-gap:2px}
+.fin-cal-dia{height:46px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:4px;border-radius:14px;font-size:15.5px;color:#d8d8d8;
+  transition:background-color .2s,color .2s,transform .16s var(--saida)}
+.fin-cal-dia:active{transform:scale(.94)}
+.fin-cal-dia.sel{background:#fff;color:#000;font-weight:600}
+.fin-cal-dia.hoje:not(.sel){box-shadow:inset 0 0 0 1px #3a3a3a}
+.fin-cal-pontos{display:flex;gap:4px;height:7px;align-items:center}
+.fin-cal-ponto{width:6px;height:6px;border-radius:50%}
+.fin-cal-ponto.receita{background:#34d399}
+.fin-cal-ponto.despesa{background:#f87171}
+.fin-cal-ponto.transferencia{background:#f5c518}
+.fin-cal-ponto.pendente{background:transparent;border:1.5px solid #f5c518;width:7px;height:7px}
+.fin-agenda{margin-top:24px;border-top:1px solid #1c1c1c}
+.fin-agenda-grupo{display:grid;grid-template-columns:58px 1fr;gap:16px;
+  padding:20px 0 4px;border-bottom:1px solid #1c1c1c;position:relative;
+  scroll-margin-top:calc(70px + env(safe-area-inset-top,0px))}
+.fin-agenda-grupo.sel::before{content:"";position:absolute;left:-16px;top:20px;
+  width:3px;height:44px;border-radius:3px;background:#fff}
+.fin-agenda-data .num{display:block;font-size:26px;font-weight:200;line-height:1}
+.fin-agenda-data .sem{display:block;color:#7d7d7d;font-size:12px;margin-top:6px;text-transform:capitalize}
+.fin-agenda-grupo.sel .num{font-weight:500}
+.fin-agenda-itens .fin-item{width:100%;padding:0 0 14px;border-bottom:0}
+.fin-agenda-total{display:flex;justify-content:space-between;color:#7d7d7d;
+  font-size:13px;padding:2px 0 16px}
+.fin-agenda-total b{font-weight:500}
+.fin-agenda-total b.receita{color:#34d399}
+.fin-agenda-total b.despesa{color:#f87171}
+.fin-agenda-total b.pendente{color:#f5c518}
+@media (prefers-reduced-motion:reduce){.fin-cal-dia{transition:none}}

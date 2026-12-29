@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:112 */
+/* SYNAPSE_VERSAO:113 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -2059,6 +2059,7 @@ function telaHabitos() {
   const hoje = diaChave();
   const inicio = inicioSemana(hoje);
   app.innerHTML = `
+    <div class="kick">Rotina</div>
     <h1 class="big titulo">Hábitos.</h1>
     ${ativos.length ? `<div class="lista">${ativos.map((h, idx) => {
       const feito = habitoFeitoNoDia(h, hoje);
@@ -2328,6 +2329,7 @@ function telaJournal() {
   app.className = "";
   const entradas = journal();
   app.innerHTML = `
+    <div class="kick">Rotina</div>
     <h1 class="big titulo">Journal.</h1>
     ${entradas.length ? `<div class="lista">${entradas.map((e, idx) => `
       <div class="item journal-item" style="--i:${idx}">
@@ -2389,6 +2391,7 @@ function telaObjetivos() {
   app.className = "";
   const lista = objetivos();
   app.innerHTML = `
+    <div class="kick">Finanças</div>
     <h1 class="big titulo">Objetivos.</h1>
     ${lista.length ? `<div class="lista">${lista.map((o, idx) => {
       const pct = o.meta > 0 ? Math.min(100, Math.round(o.guardado / o.meta * 100)) : 0;
@@ -2718,6 +2721,7 @@ function abrirApagarObjetivo(id) {
 let finMes = null;        /* "AAAA-MM" em foco nas telas mensais */
 let finFiltro = "todas";  /* transações: todas | receita | despesa | transferencia | pendentes */
 let finBusca = "";
+let finDiaSel = "";   /* dia selecionado no calendário de Transações */
 let finCatTipo = "despesa"; /* categorias: despesa | receita */
 let finBuscaResumo = "";
 const FIN_BLOCOS = [
@@ -3069,8 +3073,8 @@ function finGastoCategoria(f, categoriaId, mes) {
     .filter(t => t.tipo === "despesa" && t.status !== "pendente" && ids.has(t.categoriaId))
     .reduce((s, t) => s + t.valor, 0);
 }
-const finValorHTML = (v, tipo) =>
-  `<span class="fin-valor ${tipo || (v < 0 ? "despesa" : "")}">${v < 0 ? "−" : tipo === "receita" ? "+" : ""}R$ ${brl(Math.abs(v))}</span>`;
+const finValorHTML = (v, tipo, pendente = false) =>
+  `<span class="fin-valor ${pendente ? "pendente" : tipo || (v < 0 ? "despesa" : "")}">${v < 0 ? "−" : tipo === "receita" ? "+" : ""}R$ ${brl(Math.abs(v))}</span>`;
 
 function finTopo(titulo, sub = "") {
   return `<div class="kick">Finanças</div>
@@ -3106,7 +3110,7 @@ function finTransacaoItemHTML(f, t, idx, mascarar = false) {
   const contas = t.tipo === "transferencia"
     ? [finContaNome(f, t.contaId), finContaNome(f, t.contaDestinoId)].filter(Boolean).join(" → ")
     : finContaNome(f, t.contaId);
-  const detalhe = [finDataBR(t.data),
+  const detalhe = [finDataBR(t.data), t.hora || "",
     t.objetivoId ? "Objetivo" : t.tipo === "transferencia" ? "Transferência"
       : finCategoriaNome(f, t.categoriaId),
     contas, t.status === "pendente" ? "pendente" : "",
@@ -3119,8 +3123,8 @@ function finTransacaoItemHTML(f, t, idx, mascarar = false) {
     <span class="quando">${esc(detalhe)}</span>${finCupomSelosHTML(t)}</span>
     ${mascarar ? `<span class="fin-valor">R$ •••</span>`
       : t.tipo === "transferencia"
-      ? `<span class="fin-valor">R$ ${brl(t.valor)}</span>`
-      : finValorHTML(t.tipo === "receita" ? t.valor : -t.valor, t.tipo)}
+      ? `<span class="fin-valor${t.status === "pendente" ? " pendente" : ""}">R$ ${brl(t.valor)}</span>`
+      : finValorHTML(t.tipo === "receita" ? t.valor : -t.valor, t.tipo, t.status === "pendente")}
   </button>`;
 }
 function ligarFinTransacoes(f, aoMudar) {
@@ -3812,16 +3816,63 @@ function telaFinTransacoes() {
   const f = financas();
   const mes = finMesFoco();
   const termo = finBusca.trim().toLowerCase();
-  const lista = finTransMes(f, mes)
+  const doMes = finTransMes(f, mes);
+  const lista = doMes
     .filter(t => finFiltro === "todas" ? true
       : finFiltro === "pendentes" ? t.status === "pendente" : t.tipo === finFiltro)
     .filter(t => !termo || (t.descricao + " " + finCategoriaNome(f, t.categoriaId) +
       " " + (t.tags || []).join(" ")).toLowerCase().includes(termo))
-    .sort((a, b) => b.data.localeCompare(a.data));
-  const tot = finTotais(finTransMes(f, mes));
+    .sort((a, b) => a.data.localeCompare(b.data) ||
+      String(a.hora || "99").localeCompare(String(b.hora || "99")));
+  const tot = finTotais(doMes);
+  /* calendário do mês: pontinho por tipo, anel amarelo = pendente */
+  const [ano, mesNum] = mes.split("-").map(Number);
+  const primeiroDiaSemana = new Date(ano, mesNum - 1, 1).getDay();
+  const diasNoMes = new Date(ano, mesNum, 0).getDate();
+  const hojeISO = diaChave();
+  if (!finDiaSel.startsWith(mes))
+    finDiaSel = hojeISO.startsWith(mes) ? hojeISO : (lista[0]?.data || mes + "-01");
+  const marcas = {};
+  doMes.forEach(t => {
+    const m = marcas[t.data] || (marcas[t.data] = new Set());
+    m.add(t.status === "pendente" ? "pendente" : t.tipo);
+  });
+  const celulas = [];
+  for (let i = 0; i < primeiroDiaSemana; i++) celulas.push(`<span class="fin-cal-dia fora"></span>`);
+  for (let d = 1; d <= diasNoMes; d++) {
+    const iso = mes + "-" + String(d).padStart(2, "0");
+    const pontos = [...(marcas[iso] || [])].slice(0, 3)
+      .map(m => `<i class="fin-cal-ponto ${m}"></i>`).join("");
+    celulas.push(`<button class="fin-cal-dia${iso === finDiaSel ? " sel" : ""}${iso === hojeISO ? " hoje" : ""}"
+      data-fin-dia="${iso}" aria-label="Dia ${d}"><span>${d}</span>
+      <span class="fin-cal-pontos">${pontos}</span></button>`);
+  }
+  /* agenda agrupada por dia, com total do dia */
+  const grupos = [];
+  lista.forEach(t => {
+    let g = grupos[grupos.length - 1];
+    if (!g || g.data !== t.data) grupos.push(g = { data: t.data, itens: [] });
+    g.itens.push(t);
+  });
+  const agenda = grupos.map(g => {
+    const dt = new Date(g.data + "T12:00:00");
+    const total = g.itens.reduce((soma, t) => soma +
+      (t.tipo === "receita" ? t.valor : t.tipo === "despesa" ? -t.valor : 0), 0);
+    const temPendente = g.itens.some(t => t.status === "pendente");
+    return `<section class="fin-agenda-grupo${g.data === finDiaSel ? " sel" : ""}" data-fin-grupo="${g.data}">
+      <div class="fin-agenda-data"><span class="num">${dt.getDate()}</span>
+        <span class="sem">${dt.toLocaleDateString("pt-BR", { weekday: "long" }).replace("-feira", "")}</span></div>
+      <div class="fin-agenda-itens">
+        ${g.itens.map((t, i) => finTransacaoItemHTML(f, t, i)).join("")}
+        <div class="fin-agenda-total"><span>Total do dia</span>
+          <b class="${temPendente ? "pendente" : total < 0 ? "despesa" : "receita"}">${total < 0 ? "−" : "+"}R$ ${brl(Math.abs(total))}</b></div>
+      </div></section>`;
+  }).join("");
   app.innerHTML = `
     ${finTopo("Transações.")}
     ${finMesNavHTML()}
+    <div class="fin-cal-semana">${["D","S","T","Q","Q","S","S"].map(d => `<span>${d}</span>`).join("")}</div>
+    <div class="fin-cal-grade">${celulas.join("")}</div>
     <div class="capsulas fin-capsulas" id="fin-filtro">
       ${[["todas", "Todas"], ["receita", "Receitas"], ["despesa", "Despesas"],
          ["transferencia", "Transferências"], ["pendentes", "Pendentes"]]
@@ -3833,10 +3884,22 @@ function telaFinTransacoes() {
     </div></div>
     <p class="fin-sub">Receitas R$ ${brl(tot.receita)} · Despesas R$ ${brl(tot.despesa)} ·
       Balanço R$ ${brl(tot.balanco)} (efetivadas)</p>
-    ${lista.length ? `<div class="lista">${lista.map((t, i) => finTransacaoItemHTML(f, t, i)).join("")}</div>`
+    ${lista.length ? `<div class="fin-agenda">${agenda}</div>`
       : `<div class="vazio">Nenhuma transação em ${finMesNome(mes)}.</div>`}
     <button class="salvar acesso-rapido-texto" id="fin-criar-transacao" aria-haspopup="menu" aria-expanded="false">${iconeTresPontos()}<span>Nova transação</span></button>
     ${finVoltarHome}`;
+  app.querySelectorAll("[data-fin-dia]").forEach(b =>
+    b.addEventListener("click", () => {
+      finDiaSel = b.dataset.finDia; vibrar("leve");
+      app.querySelectorAll(".fin-cal-dia.sel").forEach(e => e.classList.remove("sel"));
+      b.classList.add("sel");
+      app.querySelectorAll(".fin-agenda-grupo.sel").forEach(e => e.classList.remove("sel"));
+      const grupo = app.querySelector(`[data-fin-grupo="${finDiaSel}"]`);
+      if (grupo) {
+        grupo.classList.add("sel");
+        grupo.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }));
   ligarFinMesNav(telaFinTransacoes);
   ligarFinTransacoes(f, telaFinTransacoes);
   app.querySelectorAll("#fin-filtro button").forEach(b =>
