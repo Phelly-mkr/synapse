@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:28 */
+/* SYNAPSE_VERSAO:29 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -57,8 +57,9 @@ function toast(msg, sub = "") {
 
 /* folha (pop-up) que sobe suave, tela limpa atrás */
 const folha = $("#folha"), folhaScrim = $("#folha-scrim"), folhaConteudo = $("#folha-conteudo");
-let folhaAberta = false, folhaAoFechar = null;
+let folhaAberta = false, folhaAoFechar = null, folhaGeracao = 0, syncRenderPendente = false;
 function abrirFolha(html, aoMontar, aoFechar = null) {
+  folhaGeracao++; /* invalida o fechamento anterior ainda em animação */
   folhaAoFechar = aoFechar;
   vibrar("leve");
   folhaConteudo.innerHTML = html;
@@ -76,10 +77,21 @@ function abrirFolha(html, aoMontar, aoFechar = null) {
 function fecharFolha() {
   if (!folhaAberta) return;
   folhaAberta = false;
+  const geracao = folhaGeracao;
   const aoFechar = folhaAoFechar; folhaAoFechar = null;
+  /* teclado fecha suave junto com a folha, sem corte */
+  const ativo = document.activeElement;
+  if (ativo && folha.contains(ativo) && ativo.blur) ativo.blur();
   folha.classList.remove("on"); folhaScrim.classList.remove("on");
   folha.setAttribute("aria-hidden", "true");
-  setTimeout(() => { folha.hidden = true; folhaScrim.hidden = true; folhaConteudo.innerHTML = ""; if (aoFechar) aoFechar(); }, 470);
+  setTimeout(() => {
+    /* se outra folha abriu nesse meio-tempo (ex.: detalhe ao salvar),
+       este fechamento velho não pode apagar o conteúdo novo */
+    if (geracao !== folhaGeracao || folhaAberta) return;
+    folha.hidden = true; folhaScrim.hidden = true; folhaConteudo.innerHTML = "";
+    if (aoFechar) aoFechar();
+    if (syncRenderPendente && !folhaAberta) { syncRenderPendente = false; redesenharRota(); }
+  }, 470);
 }
 folhaScrim.addEventListener("click", fecharFolha);
 addEventListener("keydown", e => { if (e.key !== "Escape") return; if (seletorAbertoId) { fecharSeletor(); return; } fecharFolha(); fecharMenu(); });
@@ -1141,8 +1153,13 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       if (existente) Object.assign(lista.find(x => x.id === id), dados);
       else lista.push(novaTarefaBase(dados));
       salvarTarefas(lista);
-      folhaAoFechar = null; fecharFolha(); toast("Tarefa salva.", titulo);
-      setTimeout(aoMudar, 200);
+      const ativo = document.activeElement;
+      if (ativo && ativo.blur) ativo.blur(); /* teclado desce suave */
+      toast("Tarefa salva.", titulo);
+      /* vindo do detalhe: volta pro detalhe na mesma folha, sem fechar
+         e reabrir (era o bug: fechamento velho apagava e caía na Home) */
+      if (aoFechar) aoMudar();
+      else { folhaAoFechar = null; fecharFolha(); aoMudar(); }
     });
     if (existente) {
       $("#tf-duplicar").addEventListener("click", () => {
@@ -1158,12 +1175,16 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           filhasDe(tarefas(), orig.id).forEach(f => copiar(f, novoId));
         };
         copiar(original, original.pai || "");
-        salvarTarefas(lista); folhaAoFechar = null; fecharFolha(); toast("Tarefa duplicada."); setTimeout(aoMudar, 200);
+        salvarTarefas(lista); toast("Tarefa duplicada.");
+        if (aoFechar) aoMudar();
+        else { folhaAoFechar = null; fecharFolha(); aoMudar(); }
       });
       $("#tf-apagar").addEventListener("click", () => {
         const apagarIds = new Set([id, ...descendentesDe(tarefas(), id).map(d => d.id)]);
         salvarTarefas(tarefas().filter(x => !apagarIds.has(x.id)));
-        folhaAoFechar = null; fecharFolha(); toast("Tarefa apagada."); setTimeout(aoMudar, 200);
+        toast("Tarefa apagada.");
+        /* apagada não tem detalhe pra voltar: fecha e atualiza atrás */
+        folhaAoFechar = null; fecharFolha(); if (aoMudar) aoMudar();
       });
     }
   }, aoFechar);
@@ -1957,6 +1978,19 @@ function rotaAtual() {
   if (rota === "financas" || rota.startsWith("financas/")) return "financas/objetivos";
   return rota;
 }
+/* redesenha a tela atual direto, sem fade e sem fechar folha:
+   usado quando o sync traz dado novo */
+function redesenharRota() {
+  const rota = rotaAtual();
+  ({
+    home: telaHome,
+    "rotina/tarefas": telaTarefas,
+    "rotina/calendario": telaCalendario,
+    "rotina/habitos": telaHabitos,
+    "rotina/journal": telaJournal,
+    "financas/objetivos": telaObjetivos
+  }[rota] || telaHome)();
+}
 let primeiraRender = true, renderToken = 0;
 function render() {
   fecharMenu(); fecharFolha();
@@ -2029,11 +2063,14 @@ render();
       salvarMeta(m); ultimoOk=true;
       /* Home agrega as coleções: redesenha direto, sem replay da entrada.
          Se a animação de abertura ainda toca, espera ela terminar. */
-      if(mudou && !folhaAberta){
-        if(rotaAtual() === "home"){
+      if(mudou){
+        /* folha aberta ou fechando: não apaga o contexto dele.
+           O dado já está salvo; redesenha quando a folha fechar. */
+        if(folhaAberta || !folha.hidden){ syncRenderPendente = true; }
+        else if(rotaAtual() === "home"){
           const espera = entradaHomeFeita ? 0 : 1800;
-          setTimeout(()=>{ if(!folhaAberta && rotaAtual() === "home") telaHome(); }, espera);
-        } else render();
+          setTimeout(()=>{ if(!folhaAberta && folha.hidden && rotaAtual() === "home") telaHome(); }, espera);
+        } else redesenharRota();
       }
     }catch{ ultimoOk=false; }
   }
