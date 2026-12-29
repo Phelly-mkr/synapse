@@ -1118,8 +1118,8 @@ addEventListener("hashchange", render);
 render();
 
 
-/* ===== sincronização Supabase sem login =====
-   Sem e-mail, sem código, sem senha. Acesso direto pela chave pessoal:
+/* ===== sincronização Supabase silenciosa =====
+   Sem botão, sem tela de acesso. Pela chave pessoal:
    ela chega uma única vez pelo fragmento do link privado (#chave=...),
    fica guardada só neste aparelho e sai da URL na hora. Fragmento não
    é enviado ao servidor. Depois disso nunca pede nada.
@@ -1139,7 +1139,6 @@ render();
     if(!m) return;
     try{ localStorage.setItem("synapse:chave-pessoal", JSON.stringify(m[1])); }catch{}
     try{ history.replaceState(null,"",location.pathname+location.search+"#/home"); }catch{}
-    setTimeout(()=>toast("Acesso direto ativado.","Este aparelho sincroniza sozinho, sem login."),700);
   })();
   const chavePessoal=()=>store.get("chave-pessoal",null);
   const meta=()=>store.get("sync-meta",{});
@@ -1162,9 +1161,9 @@ render();
           m[l.colecao]=l.ts; mudou=true;
         }
       }
-      salvarMeta(m); ultimoOk=true; rotuloBotao();
+      salvarMeta(m); ultimoOk=true;
       if(mudou) render();
-    }catch{ ultimoOk=false; rotuloBotao(); }
+    }catch{ ultimoOk=false; }
   }
   async function empurrar(){
     const chave=chavePessoal();
@@ -1178,41 +1177,13 @@ render();
         await rpc("synapse_empurrar",{p_chave:chave,p_colecao:colecao,p_dados:valor,p_ts:ts});
       }
       salvarMeta(m); ultimoOk=true;
-    }catch{ ultimoOk=false; } finally{ empurrando=false; rotuloBotao(); }
+    }catch{ ultimoOk=false; } finally{ empurrando=false; }
   }
   window.__synapseSync=function(k){
     if(!CHAVES.includes(k)) return;
     const m=meta(); m[k]=Date.now(); salvarMeta(m);
     clearTimeout(timer); timer=setTimeout(empurrar,800);
   };
-  function rotuloBotao(){
-    const b=$("#sync-btn"); if(!b) return;
-    b.querySelector("span").textContent = !chavePessoal() ? "Sincronização" : (ultimoOk ? "Sincronizado" : "Sincronização");
-  }
-  function folhaSync(){
-    const chave=chavePessoal();
-    if(!chave){
-      abrirFolha(`<div class="folha-topo"><div><div class="kick">Sincronização</div><div class="folha-titulo">Só neste aparelho.</div></div><button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button></div>
-      <p class="texto">Sem login e sem e-mail. A sincronização entra pelo seu link privado, uma vez só. Sem ele, ninguém acessa suas informações e os dados ficam só aqui.</p>`);
-      return;
-    }
-    abrirFolha(`<div class="folha-topo"><div><div class="kick">Sincronização</div><div class="folha-titulo">${ultimoOk?"Sincronizado.":"Acesso direto ativo."}</div></div><button class="folha-fechar" data-fechar-folha aria-label="Fechar">✕</button></div>
-    <p class="texto">Este aparelho sincroniza sozinho, sem login. Seu link privado é a sua chave: não compartilhe com ninguém.</p>
-    <button class="salvar" id="sync-copiar">Copiar meu link privado</button>
-    <button class="salvar" id="sync-remover">Remover chave deste aparelho</button>`,()=>{
-      $("#sync-copiar").addEventListener("click",async()=>{
-        const link=location.origin+location.pathname+"#chave="+chave;
-        try{ await navigator.clipboard.writeText(link); toast("Link privado copiado.","Não compartilhe."); }
-        catch{ toast("Não foi possível copiar."); }
-      });
-      $("#sync-remover").addEventListener("click",()=>{
-        try{localStorage.removeItem("synapse:chave-pessoal");}catch{}
-        ultimoOk=false; fecharFolha(); rotuloBotao(); toast("Chave removida deste aparelho.");
-      });
-    });
-  }
-  const btn=$("#sync-btn"); if(btn) btn.addEventListener("click",()=>{ fecharMenu(); setTimeout(folhaSync,180); });
-  rotuloBotao();
   puxar().then(empurrar);
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) puxar(); });
   addEventListener("online",()=>{ puxar().then(empurrar); });
