@@ -77,7 +77,7 @@ h1.titulo{font-size:54px;margin-top:18px}
 .tipo button{border:1px solid #2a2a2a;border-radius:999px;padding:10px 20px;font-size:11px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:#8a8a8a}
 .tipo button.on{background:#fff;color:#000;border-color:#fff}
 
-#foot{position:fixed;left:0;right:0;bottom:0;padding:26px 36px calc(26px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;font-size:11px;color:#3f3f3f;letter-spacing:.14em;pointer-events:none;z-index:30;background:linear-gradient(to bottom,transparent,#000 55%)}
+#foot{position:fixed;left:0;right:0;bottom:0;padding:26px 36px calc(26px + env(safe-area-inset-bottom,0px));display:flex;justify-content:space-between;font-size:11px;color:#3f3f3f;letter-spacing:.14em;pointer-events:none;z-index:30;background:linear-gradient(to bottom,transparent,#000 55%)}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#fff;color:#000;border-radius:999px;padding:11px 22px;font-size:12px;font-weight:600;z-index:80;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
@@ -143,7 +143,7 @@ button:active{transform:scale(.965)}
 /* folha que sobe */
 #folha-scrim{position:fixed;inset:0;background:rgba(0,0,0,.66);z-index:70;opacity:0;transition:opacity .34s var(--suave)}
 #folha-scrim.on{opacity:1}
-#folha{position:fixed;left:0;right:0;bottom:0;z-index:75;background:#0a0a0a;border-top:1px solid #222;border-radius:26px 26px 0 0;padding:14px 36px calc(34px + env(safe-area-inset-bottom));transform:translateY(104%);transition:transform .46s var(--suave);max-height:88dvh;overflow-y:auto;scrollbar-width:none;touch-action:pan-y}
+#folha{position:fixed;left:0;right:0;bottom:0;z-index:75;background:#0a0a0a;border-top:1px solid #222;border-radius:26px 26px 0 0;padding:14px 36px calc(34px + env(safe-area-inset-bottom,0px));transform:translateY(104%);transition:transform .46s var(--suave);max-height:88dvh;overflow-y:auto;scrollbar-width:none;touch-action:pan-y}
 #folha::-webkit-scrollbar{display:none}
 #folha.on{transform:translateY(0)}
 #folha.arrastando{transition:none}
@@ -216,7 +216,7 @@ h1.titulo{font-size:clamp(42px,12.5vw,54px)}
    linha branca no topo como barra de tempo, texto discreto embaixo, sem caixa */
 #toast{
   position:fixed;left:36px;right:36px;bottom:auto;
-  top:calc(46px + env(safe-area-inset-top));
+  top:calc(46px + env(safe-area-inset-top,0px));
   transform:translateY(-8px);
   background:none;border:0;border-radius:0;padding:0;
   font-family:Manrope,system-ui,sans-serif;font-weight:300;
@@ -276,7 +276,7 @@ h1.titulo{font-size:clamp(42px,12.5vw,54px)}
 #seletor-overlay[hidden]{display:none}
 .seletor-scrim{position:absolute;inset:0;background:rgba(0,0,0,.72);opacity:0;transition:opacity .34s var(--suave)}
 #seletor-overlay.on .seletor-scrim{opacity:1}
-.seletor-painel{position:absolute;left:0;right:0;bottom:0;background:#050505;border-top:1px solid #262626;border-radius:26px 26px 0 0;padding:14px 36px calc(26px + env(safe-area-inset-bottom));max-height:78dvh;display:flex;flex-direction:column;transform:translateY(104%);transition:transform .46s var(--saida);will-change:transform}
+.seletor-painel{position:absolute;left:0;right:0;bottom:0;background:#050505;border-top:1px solid #262626;border-radius:26px 26px 0 0;padding:14px 36px calc(26px + env(safe-area-inset-bottom,0px));max-height:78dvh;display:flex;flex-direction:column;transform:translateY(104%);transition:transform .46s var(--saida);will-change:transform}
 #seletor-overlay.on .seletor-painel{transform:translateY(0)}
 .seletor-titulo{font-size:10.5px;letter-spacing:.34em;color:#8a8a8a;font-weight:600;text-transform:uppercase;margin:4px 0 10px}
 .seletor-opcoes{overflow-y:auto;scrollbar-width:none}
@@ -327,7 +327,7 @@ body.toast-on #app{padding-top:158px}
 body.toast-on #app.home{padding-top:96px}
 #toast{
   left:0;right:0;top:0;
-  padding:calc(20px + env(safe-area-inset-top)) 36px 26px;
+  padding:calc(20px + env(safe-area-inset-top,0px)) 36px 26px;
   background:linear-gradient(to bottom,#000 62%,rgba(0,0,0,.88) 82%,transparent);
 }
 .toast-titulo{margin-top:15px}
@@ -620,7 +620,7 @@ body:not(.teclado-aberto) #folha .salvar{position:static;box-shadow:none}
 #app.home{justify-content:flex-start;padding-top:72px}
 #app.home.home-centro{justify-content:center;padding-top:0}
 #app.home>*{animation:none}
-.home-personalizar{position:fixed;top:calc(20px + env(safe-area-inset-top));right:36px;z-index:35;
+.home-personalizar{position:fixed;top:calc(20px + env(safe-area-inset-top,0px));right:36px;z-index:35;
   font-size:10.5px;font-weight:600;letter-spacing:.3em;text-transform:uppercase;color:#4a4a4a;padding:10px 0}
 .home-personalizar:active{color:#fff}
 .home-blocos{width:100%}
@@ -710,20 +710,20 @@ body:not(.teclado-aberto) #folha .salvar{position:static;box-shadow:none}
    Nenhuma página reserva faixa pro menu: conteúdo usa a tela toda com
    16px dos dois lados; a alça é só um botão fino sobreposto na borda. */
 :root{--margem:16px}
-#app{padding:calc(18px + env(safe-area-inset-top)) var(--margem) calc(68px + var(--kb,0px) + env(safe-area-inset-bottom))}
-#app.home{padding-top:calc(52px + env(safe-area-inset-top))}
+#app{padding:calc(18px + env(safe-area-inset-top,0px)) var(--margem) calc(68px + var(--kb,0px) + env(safe-area-inset-bottom,0px))}
+#app.home{padding-top:calc(52px + env(safe-area-inset-top,0px))}
 #app.home.home-centro{padding-top:0}
-.home-personalizar{top:calc(10px + env(safe-area-inset-top));right:var(--margem)}
+.home-personalizar{top:calc(10px + env(safe-area-inset-top,0px));right:var(--margem)}
 #handle{width:24px;height:64px;padding-left:7px;gap:0;background:transparent}
 #handle .bar{height:38px}
 #handle .chev{display:none}
 #drawer{width:min(82vw,320px);padding:0 24px}
-#foot{padding:14px var(--margem) calc(14px + env(safe-area-inset-bottom))}
-#folha{padding:10px var(--margem) calc(20px + env(safe-area-inset-bottom))}
-.seletor-painel{padding:10px var(--margem) calc(20px + env(safe-area-inset-bottom))}
-#toast{left:var(--margem);right:var(--margem);top:calc(14px + env(safe-area-inset-top));padding:0}
-body.toast-on #app{padding-top:calc(18px + env(safe-area-inset-top))}
-body.toast-on #app.home{padding-top:calc(52px + env(safe-area-inset-top))}
+#foot{padding:14px var(--margem) calc(14px + env(safe-area-inset-bottom,0px))}
+#folha{padding:10px var(--margem) calc(20px + env(safe-area-inset-bottom,0px))}
+.seletor-painel{padding:10px var(--margem) calc(20px + env(safe-area-inset-bottom,0px))}
+#toast{left:var(--margem);right:var(--margem);top:calc(14px + env(safe-area-inset-top,0px));padding:0}
+body.toast-on #app{padding-top:calc(18px + env(safe-area-inset-top,0px))}
+body.toast-on #app.home{padding-top:calc(52px + env(safe-area-inset-top,0px))}
 body.toast-on #app.home.home-centro{padding-top:0}
 
 /* ===== sem pisca + menu limpo — 29/12 =====
@@ -813,7 +813,7 @@ body.toast-on #app.home.home-centro{padding-top:0}
 .tk-vazio span{display:block;font-size:13px;color:#666;margin-top:8px}
 .tk-secundarias{display:flex;gap:22px;padding:0 2px 120px}
 .tk-secundarias button{color:#666;font-size:13px;padding:6px 0}
-.tk-fab{position:fixed;right:20px;bottom:calc(28px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;background:#fff;color:#000;font-size:30px;font-weight:300;line-height:1;box-shadow:0 12px 32px rgba(0,0,0,.65);z-index:40;transition:transform .2s var(--pop)}
+.tk-fab{position:fixed;right:20px;bottom:calc(28px + env(safe-area-inset-bottom,0px));width:60px;height:60px;border-radius:50%;background:#fff;color:#000;font-size:30px;font-weight:300;line-height:1;box-shadow:0 12px 32px rgba(0,0,0,.65);z-index:40;transition:transform .2s var(--pop)}
 .tk-fab:active{transform:scale(.9)}
 /* detalhe limpo */
 .det .folha-titulo{font-size:32px;font-weight:250;line-height:1.2}
@@ -890,10 +890,10 @@ html,body,#app,#folha,#drawer,.seletor-opcoes,.tabs{overscroll-behavior:none!imp
 
 /* sem sombra em nenhum lugar; rodapé sem faixa/gradiente */
 *,*::before,*::after{box-shadow:none!important;text-shadow:none!important}
-#foot{background:none!important;padding-top:8px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+#foot{background:none!important;padding-top:8px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 #toast{background:#000!important}
-.tk-fab{box-shadow:none!important;bottom:calc(54px + env(safe-area-inset-bottom))}
-#app{padding-bottom:calc(126px + var(--kb,0px) + env(safe-area-inset-bottom))}
+.tk-fab{box-shadow:none!important;bottom:calc(54px + env(safe-area-inset-bottom,0px))}
+#app{padding-bottom:calc(126px + var(--kb,0px) + env(safe-area-inset-bottom,0px))}
 #drawer,#drawer.on{box-shadow:none!important}
 #folha .salvar{box-shadow:none!important}
 .historico button.hoje{outline:1px solid #555;outline-offset:-1px}
@@ -1054,7 +1054,7 @@ button:active{transform:scale(.98);transition-duration:.07s}
    tela cheia. Agora é só a linha + texto no topo, altura do conteúdo,
    fundo transparente, sem empurrar nem esconder nada atrás. */
 #toast{
-  top:calc(14px + env(safe-area-inset-top))!important;
+  top:calc(14px + env(safe-area-inset-top,0px))!important;
   bottom:auto!important;height:auto!important;max-height:none!important;
   left:var(--margem);right:var(--margem);padding:0 0 18px;
   background:linear-gradient(to bottom,rgba(0,0,0,.92),rgba(0,0,0,.72) 68%,transparent)!important;
@@ -1245,10 +1245,10 @@ button{transition:transform .2s var(--saida),opacity .2s}
    desenho dos cards: fundo escuro, borda fina, sem sombra/glow. */
 #app,#app.home,#app.home.home-centro,
 body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
-  padding-top:calc(72px + env(safe-area-inset-top))}
-.home-personalizar{top:calc(17px + env(safe-area-inset-top));right:var(--margem)}
+  padding-top:calc(72px + env(safe-area-inset-top,0px))}
+.home-personalizar{top:calc(17px + env(safe-area-inset-top,0px));right:var(--margem)}
 #handle{
-  left:var(--margem);top:calc(12px + env(safe-area-inset-top));
+  left:var(--margem);top:calc(12px + env(safe-area-inset-top,0px));
   width:44px;height:44px;padding:0;transform:none;
   display:flex;align-items:center;justify-content:center;
   border:1px solid #202020;border-radius:15px;background:#080808;color:#d8d8d8;
@@ -1259,7 +1259,7 @@ body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
 #handle:focus-visible{outline:1px solid #4a4a4a;outline-offset:3px}
 @keyframes menu-botao-entra{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 /* notificação desce pra baixo da faixa do botão, sem cobrir o menu */
-#toast{top:calc(68px + env(safe-area-inset-top))!important}
+#toast{top:calc(68px + env(safe-area-inset-top,0px))!important}
 @media (prefers-reduced-motion:reduce){#handle{animation:none}}
 
 /* ===== menu em linhas soltas — 29/12 (pacote v51) =====
@@ -1271,7 +1271,7 @@ body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
    topo (72px + safe-area), então nenhum título/texto passa
    por baixo dele. Sem sombra, sem glow. */
 #handle{
-  left:var(--margem);top:calc(8px + env(safe-area-inset-top));
+  left:var(--margem);top:calc(8px + env(safe-area-inset-top,0px));
   width:48px;height:48px;padding:0;transform:none;
   display:flex;align-items:center;justify-content:flex-start;
   border:0;border-radius:0;background:transparent;color:#f2f2f2;
@@ -1321,8 +1321,8 @@ body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
   background:var(--popup-fundo);
   border-right:1px solid var(--popup-borda);
   border-radius:0 var(--popup-raio) var(--popup-raio) 0;
-  padding:calc(24px + env(safe-area-inset-top)) 28px
-          calc(24px + env(safe-area-inset-bottom));
+  padding:calc(24px + env(safe-area-inset-top,0px)) 28px
+          calc(24px + env(safe-area-inset-bottom,0px));
   transition:transform .38s var(--suave),visibility 0s .42s}
 #drawer.on{transition:transform .5s var(--saida)}
 #drawer .home-link{padding-bottom:26px;color:#6a6a6a}
@@ -1347,7 +1347,7 @@ body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
   background:var(--popup-fundo);
   border-top:1px solid var(--popup-borda);
   border-radius:var(--popup-raio) var(--popup-raio) 0 0;
-  padding:12px 20px calc(24px + env(safe-area-inset-bottom))}
+  padding:12px 20px calc(24px + env(safe-area-inset-bottom,0px))}
 #folha{max-height:min(90dvh,calc(100dvh - var(--kb,0px) - 14px));
   transition:transform .38s var(--suave)}
 #folha.on{transition:transform .52s var(--saida)}
@@ -1473,3 +1473,702 @@ body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
 #drawer .mod.home-link svg{width:17px;height:17px;flex:none}
 
 .lemb-tipo-nota{font-size:12.5px;color:#666;margin:12px 2px 0;line-height:1.45}
+
+/* ===== Finanças completo — 29/12 (pacote v63) =====
+   Preto/branco sólido, cor só em destaque (receita verde, despesa
+   vermelha, cor da categoria). Motion em tudo: cascata nas listas
+   e cartões, barras crescendo por transform, toque assentando.
+   Sem sombra, sem glow, sem vidro, sem elástico. */
+.fin-sub{color:#7d7d7d;font-size:13.5px;line-height:1.6;margin-top:14px}
+.fin-rotulo{font-size:10.5px;letter-spacing:.3em;font-weight:600;text-transform:uppercase;color:#5c5c5c}
+.fin-mes-nav{display:flex;align-items:center;gap:18px;margin-top:26px}
+.fin-mes-nav span{font-size:15px;font-weight:500;color:#d8d8d8;text-transform:capitalize;min-width:150px}
+.fin-mes-nav button{width:40px;height:40px;border:1px solid #262626;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;color:#a8a8a8;
+  transition:transform .18s var(--saida),color .2s,border-color .2s}
+.fin-mes-nav button:active{transform:scale(.94);color:#fff;border-color:#fff}
+.fin-mes-nav button:disabled{opacity:.25}
+.fin-mes-nav .icone-seta{width:16px;height:16px}
+.fin-saldo-bloco{margin-top:34px;animation:sobe .45s var(--saida) both}
+.fin-saldo{font-size:52px;line-height:1.05;margin-top:8px}
+.fin-saldo.negativo{color:#f87171}
+.fin-grade{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:28px}
+.fin-cartao{border:1px solid #222;border-radius:20px;padding:18px;
+  animation:sobe .45s var(--saida) both;animation-delay:calc(var(--i,0)*55ms)}
+.fin-cartao:last-child{grid-column:1/-1}
+.fin-numero{font-family:Manrope,sans-serif;font-weight:300;font-size:24px;margin-top:8px}
+.fin-numero.receita,.fin-valor.receita{color:#34d399}
+.fin-numero.despesa,.fin-valor.despesa{color:#f87171}
+.fin-valor{font-size:14.5px;font-weight:500;white-space:nowrap}
+.fin-secao{margin-top:36px}
+.fin-secao-topo{display:flex;justify-content:space-between;align-items:baseline}
+.fin-secao-topo>span{font-size:11px;letter-spacing:.3em;font-weight:600;text-transform:uppercase;color:#8a8a8a}
+.fin-secao-topo>button{font-size:11px;letter-spacing:.18em;font-weight:600;text-transform:uppercase;color:#5c5c5c;padding:8px 0}
+.fin-secao-topo>button:active{color:#fff}
+.fin-item{width:100%;text-align:left;align-items:center}
+.fin-item:active{opacity:.6}
+.fin-item-texto{display:flex;flex-direction:column;min-width:0}
+.fin-capsulas{margin-top:24px}
+.fin-capsulas button{transition:transform .16s var(--saida),background-color .2s,color .2s,border-color .2s}
+.fin-capsulas button:active{transform:scale(.96)}
+.fin-data-rapida{margin-top:12px}
+.fin-data-rapida button{padding:8px 16px}
+.fin-botao-claro{display:block;margin-top:18px;border:1px solid #2a2a2a;border-radius:999px;
+  padding:14px 28px;font-size:11px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:#a8a8a8;
+  transition:transform .16s var(--saida),color .2s,border-color .2s}
+.fin-botao-claro:active{transform:scale(.97);color:#fff;border-color:#fff}
+.fin-apagar{display:block;margin-top:22px;padding:10px 0;font-size:11px;font-weight:600;
+  letter-spacing:.22em;text-transform:uppercase;color:#f87171}
+.fin-apagar:active{opacity:.6}
+.fin-lista-blocos{display:flex;flex-direction:column;gap:12px;margin-top:22px}
+.fin-orcamento,.fin-barra-item{display:block;width:100%;text-align:left;border:1px solid #222;
+  border-radius:20px;padding:18px;animation:sobe .45s var(--saida) both;
+  animation-delay:calc(min(var(--i,0),8)*50ms)}
+.fin-orcamento:active{opacity:.65}
+.fin-orcamento-topo{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
+.fin-orcamento-topo .nome{font-size:15px;color:#e8e8e8;font-weight:500}
+.fin-orcamento-pct{font-family:Manrope,sans-serif;font-weight:200;font-size:24px;color:#fff}
+.fin-orcamento-pct.despesa{color:#f87171}
+.fin-orcamento .quando{display:block;font-size:11.5px;color:#666;margin-top:5px;letter-spacing:.04em}
+.fin-trilho{display:block;height:4px;border-radius:999px;background:#1e1e1e;margin-top:14px;overflow:hidden}
+.fin-barra{display:block;height:100%;width:100%;background:#fff;border-radius:999px;
+  transform:scaleX(var(--p,0));transform-origin:left;
+  animation:fin-cresce .7s var(--saida) both;animation-delay:calc(min(var(--i,0),8)*50ms + 80ms)}
+.fin-barra.estourou{background:#f87171}
+@keyframes fin-cresce{from{transform:scaleX(0)}}
+.fin-cor{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:10px;flex:none}
+.fin-categorias-lista{margin-top:24px}
+.fin-categoria{display:flex;align-items:center;gap:8px;border-bottom:1px solid #161616;
+  animation:sobe .42s var(--saida) both;animation-delay:calc(min(var(--i,0),8)*45ms)}
+.fin-categoria.sub{padding-left:34px}
+.fin-categoria.arquivada{opacity:.45}
+.fin-categoria-main{flex:1;display:flex;align-items:center;text-align:left;padding:13px 0;min-width:0}
+.fin-categoria-main:active{opacity:.6}
+.fin-categoria-add{width:38px;height:38px;border:1px solid #262626;border-radius:50%;
+  color:#a8a8a8;font-size:18px;flex:none;
+  transition:transform .16s var(--saida),color .2s,border-color .2s}
+.fin-categoria-add:active{transform:scale(.92);color:#fff;border-color:#fff}
+.fin-cores{display:flex;gap:14px;margin-top:16px;flex-wrap:wrap}
+.fin-cores button{width:34px;height:34px;border-radius:50%;border:2px solid transparent;
+  transition:transform .18s var(--saida),border-color .2s}
+.fin-cores button.on{border-color:#fff;transform:scale(1.12)}
+.fin-cores button:active{transform:scale(.94)}
+.fin-grafico{display:flex;align-items:flex-end;gap:10px;height:190px;margin-top:36px;
+  border-bottom:1px solid #222;padding:0 4px}
+.fin-coluna{flex:1;display:flex;flex-direction:column;align-items:center;gap:10px;height:100%;
+  justify-content:flex-end;animation:sobe .45s var(--saida) both;
+  animation-delay:calc(var(--i,0)*55ms)}
+.fin-colunas{display:flex;align-items:flex-end;gap:4px;height:150px}
+.fin-coluna-barra{width:13px;height:var(--h,2%);border-radius:4px 4px 0 0;
+  transform-origin:bottom;animation:fin-sobe-barra .65s var(--saida) both;
+  animation-delay:calc(var(--i,0)*55ms + 60ms)}
+.fin-coluna-barra.receita{background:#34d399}
+.fin-coluna-barra.despesa{background:#f87171}
+@keyframes fin-sobe-barra{from{transform:scaleY(0)}}
+.fin-coluna-rotulo{font-size:11px;color:#666;text-transform:capitalize;padding-bottom:8px}
+.fin-legenda{display:flex;gap:26px;margin-top:16px;font-size:12px;color:#8a8a8a}
+/* menu: separações Planejar/Analisar dentro de Finanças */
+#drawer .sub-separador{font-size:10.5px;letter-spacing:.34em;font-weight:600;
+  text-transform:uppercase;color:#4a4a4a;padding:16px 0 4px;
+  opacity:0;transform:translateX(-12px);
+  transition:opacity .32s var(--suave),transform .38s var(--suave)}
+#drawer .grupo.aberto .sub-separador{opacity:1;transform:none}
+#drawer .grupo.aberto .sub:nth-child(5){transition-delay:.3s}
+#drawer .grupo.aberto .sub:nth-child(6){transition-delay:.36s}
+#drawer .grupo.aberto .sub:nth-child(7){transition-delay:.42s}
+#drawer .grupo.aberto .sub:nth-child(8){transition-delay:.48s}
+#drawer .grupo.aberto .sub:nth-child(9){transition-delay:.54s}
+#drawer .grupo.aberto .sub:nth-child(10){transition-delay:.6s}
+#drawer .drawer-inner{max-height:100dvh;overflow-y:auto;scrollbar-width:none}
+#drawer .drawer-inner::-webkit-scrollbar{display:none}
+@media (prefers-reduced-motion:reduce){
+  .fin-saldo-bloco,.fin-cartao,.fin-orcamento,.fin-barra-item,.fin-categoria,
+  .fin-coluna,.fin-coluna-barra,.fin-barra{animation:none}
+}
+.fin-orcamento-pct.alerta{color:#fbbf24}
+.fin-barra.alerta{background:#fbbf24}
+.fin-planejamento{margin-top:8px;animation:sobe .45s var(--saida) both}
+.fin-busca-form{margin-top:22px}
+.fin-pendente{align-items:center}
+.fin-efetivar{border:1px solid #2a2a2a;border-radius:999px;padding:9px 18px;
+  font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#a8a8a8;
+  transition:transform .16s var(--saida),background-color .2s,color .2s,border-color .2s}
+.fin-efetivar:active{transform:scale(.95);background:#fff;color:#000;border-color:#fff}
+.fin-grafico-semana{height:150px;margin-top:18px}
+.fin-grafico-semana .fin-colunas{height:110px}
+.fin-grafico-semana .fin-coluna-barra{width:20px}
+@media (prefers-reduced-motion:reduce){.fin-planejamento{animation:none}}
+.fin-saldo-trio{display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
+.fin-saldo-centro{text-align:center;flex:1;min-width:0}
+.fin-saldo-centro .fin-saldo{font-size:46px}
+.fin-saldo-lado{text-align:center;flex:none;min-width:78px}
+.fin-saldo-lado-valor{font-family:Manrope,sans-serif;font-weight:300;font-size:19px;color:#c8c8c8;margin-top:8px}
+.fin-saldo-lado-valor.negativo{color:#f87171}
+.fin-saldo-nota{text-align:center}
+.fin-diario{display:flex;align-items:flex-end;gap:2px;height:120px;margin-top:26px;
+  border-bottom:1px solid #222}
+.fin-diario-coluna{flex:1;display:flex;flex-direction:column;align-items:center;
+  justify-content:flex-end;height:100%;gap:6px}
+.fin-diario-barra{width:100%;max-width:9px;height:var(--h,3%);border-radius:3px 3px 0 0;
+  background:#3a3a3a;transform-origin:bottom;
+  animation:fin-sobe-barra .55s var(--saida) both;
+  animation-delay:calc(min(var(--i,0),20)*18ms)}
+.fin-diario-barra.hoje{background:#fff}
+.fin-diario-barra.negativo{background:#f87171}
+.fin-diario-rotulo{font-size:9.5px;color:#555;height:12px;padding-bottom:6px}
+@media (prefers-reduced-motion:reduce){.fin-diario-barra{animation:none}}
+.fin-resumo-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.fin-configurar{margin-top:26px;border:1px solid #2a2a2a;border-radius:999px;padding:10px 20px;
+  font-size:11px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:#a8a8a8;
+  transition:transform .16s var(--saida),color .2s,border-color .2s}
+.fin-configurar:active{transform:scale(.95);color:#fff;border-color:#fff}
+.fin-config-lista{margin-top:26px}
+.fin-config-item{display:flex;justify-content:space-between;align-items:center;gap:18px;
+  padding:15px 0;border-bottom:1px solid #1a1a1a;font-size:14.5px;color:#d8d8d8;
+  animation:sobe .4s var(--saida) both}
+.fin-config-alternar{flex:none;border:1px solid #2a2a2a;border-radius:999px;padding:9px 22px;
+  font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#8a8a8a;
+  transition:transform .16s var(--saida),background-color .2s,color .2s,border-color .2s}
+.fin-config-alternar.on{background:#fff;color:#000;border-color:#fff}
+.fin-config-alternar:active{transform:scale(.94)}
+.fin-config-periodo{margin-top:0;flex:none}
+.fin-config-periodo button{padding:9px 14px;letter-spacing:.08em;text-transform:none}
+@media (prefers-reduced-motion:reduce){.fin-config-item{animation:none}}
+.fin-menu-lista{margin-top:22px}
+.fin-menu-item{display:block;width:100%;text-align:left;padding:16px 2px;
+  border-bottom:1px solid #1a1a1a;font-size:19px;font-weight:300;color:#e8e8e8;
+  animation:sobe .42s var(--saida) both;animation-delay:calc(min(var(--i,0),8)*40ms);
+  transition:transform .16s var(--saida),opacity .2s}
+.fin-menu-item:active{transform:translateX(4px) scale(.99);opacity:.6}
+.fin-config-acoes{display:flex;align-items:center;gap:8px;flex:none}
+.fin-config-acoes>button:not(.fin-config-alternar){width:36px;height:36px;border:1px solid #2a2a2a;
+  border-radius:50%;color:#a8a8a8;transition:transform .16s var(--saida),color .2s,border-color .2s}
+.fin-config-acoes>button:not(.fin-config-alternar):active{transform:scale(.92);color:#fff;border-color:#fff}
+.fin-calc-display{font-family:Manrope,sans-serif;font-weight:200;font-size:52px;text-align:right;
+  padding:26px 4px 18px;min-height:96px;word-break:break-all}
+.fin-calc-teclado{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.fin-calc-teclado button{height:64px;border:1px solid #262626;border-radius:18px;
+  font-size:22px;font-weight:300;color:#e8e8e8;background:#000;
+  animation:sobe .4s var(--saida) both;animation-delay:calc(min(var(--i,0),12)*25ms);
+  transition:transform .14s var(--saida),background-color .15s,color .15s}
+.fin-calc-teclado button:active{transform:scale(.94);background:#fff;color:#000}
+.fin-calc-teclado button.igual{background:#fff;color:#000;border-color:#fff}
+@media (prefers-reduced-motion:reduce){.fin-menu-item,.fin-calc-teclado button{animation:none}}
+
+/* ===== Finanças v64: Resumo clean + gráfico linha + teclado valor ===== */
+.fin-saldo-grande{display:flex;align-items:baseline;gap:10px;margin-top:8px;white-space:nowrap;
+  font-variant-numeric:tabular-nums lining-nums}
+.fin-saldo-moeda{font-size:34px;line-height:1;font-weight:200;color:#ddd}
+.fin-saldo-inteiro{font-size:66px;line-height:1;font-weight:200;letter-spacing:-.035em}
+.fin-saldo-centavos{font-size:32px;line-height:1;font-weight:200;color:#777;margin-left:-6px}
+.fin-saldo-grande.negativo .fin-saldo-inteiro{color:#f87171}
+.fin-previsto-linha{display:flex;align-items:baseline;gap:12px;margin-top:14px;white-space:nowrap;
+  font-variant-numeric:tabular-nums lining-nums}
+.fin-previsto-linha span{color:#888;font-size:14px}
+.fin-previsto-linha strong{font-size:24px;line-height:1.25;font-weight:300}
+.fin-previsto-linha strong.negativo{color:#f87171}
+.fin-grafico-resumo{display:block;width:100%;text-align:left;margin-top:44px;padding:6px 2px;
+  transition:transform .18s var(--saida),opacity .2s}
+.fin-grafico-resumo:active{transform:scale(.985);opacity:.75}
+.fin-linha-svg{display:block;width:100%;height:auto;overflow:visible}
+.fin-linha-area{animation:fin-area-entra .8s var(--saida) both}
+.fin-linha-passado{animation:fin-linha-entra .55s var(--saida) both}
+.fin-linha-futuro{animation:fin-fade .55s var(--saida) .18s both}
+.fin-linha-hoje,.fin-linha-hoje-anel{animation:fin-fade .45s var(--saida) .28s both}
+@keyframes fin-linha-entra{from{opacity:0;transform:translateY(3px)}
+  to{opacity:1;transform:translateY(0)}}
+@keyframes fin-area-entra{from{opacity:0}to{opacity:1}}
+@keyframes fin-fade{from{opacity:0}to{opacity:1}}
+.fin-linha-datas{display:flex;justify-content:space-between;margin-top:14px;
+  color:#666;font-size:11px;font-variant-numeric:tabular-nums}
+.fin-contas-resumo{margin-top:40px}
+.fin-grafico-mes{margin-top:30px;animation:sobe .45s var(--saida) both}
+.fin-grafico-mes .fin-linha-svg{margin-top:26px}
+.fin-grafico-mes-topo{margin-top:0}
+.fin-valor-teclado{margin-top:18px;animation:sobe .42s var(--saida) both;
+  transition:opacity .22s var(--saida),transform .22s var(--saida)}
+.fin-valor-teclado.saindo{opacity:0;transform:translateY(14px)}
+.fin-valor-display{display:flex;align-items:baseline;gap:8px;justify-content:flex-end;
+  padding:6px 2px 16px;font-variant-numeric:tabular-nums lining-nums}
+.fin-valor-display .fin-saldo-moeda{font-size:22px}
+.fin-valor-inteiro{font-size:44px;line-height:1;font-weight:200;letter-spacing:-.03em}
+.fin-valor-display .fin-saldo-centavos{font-size:22px}
+.fin-valor-display.troca .fin-valor-inteiro{animation:fin-numero-troca .22s var(--saida) both}
+@keyframes fin-numero-troca{from{opacity:.35;transform:translateY(5px)}to{opacity:1;transform:none}}
+.fin-valor-teclado .horario-teclado{margin-top:0}
+.fin-valor-ok{width:100%;height:54px;margin-top:10px;border-radius:18px;background:#fff;
+  color:#000;font-size:16px;font-weight:600;letter-spacing:.14em;
+  transition:transform .16s var(--saida)}
+.fin-valor-ok:active{transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){
+  .fin-linha-area,.fin-linha-passado,.fin-linha-futuro,.fin-linha-hoje,
+  .fin-linha-hoje-anel,.fin-grafico-mes,.fin-valor-teclado,
+  .fin-valor-display.troca .fin-valor-inteiro{animation:none}
+  .fin-linha-passado{stroke-dasharray:none;stroke-dashoffset:0}
+}
+.fin-mes-nav span{text-transform:none}
+
+/* ===== Finanças v65: Resumo fiel ao mockup aprovado =====
+   Mesma geometria do mockup 450×880: margem 30px, mês no topo
+   direito, título/saldo/gráfico/contas sem textos extras. */
+#app.fin-resumo-tela{
+  padding:calc(26px + env(safe-area-inset-top,0px)) 30px
+    calc(20px + env(safe-area-inset-bottom,0px) + var(--kb,0px));
+  font-weight:300;font-variant-numeric:tabular-nums lining-nums}
+body:has(#app.fin-resumo-tela) #handle{
+  left:30px;top:calc(26px + env(safe-area-inset-top,0px));
+  width:48px;height:28px;align-items:flex-start}
+body:has(#app.fin-resumo-tela) #handle svg{width:26px;height:21px}
+body:has(#app.fin-resumo-tela) #foot{display:none}
+#app.fin-resumo-tela>*{animation:sobe .48s var(--saida) both}
+#app.fin-resumo-tela>*:nth-child(1){animation-delay:.02s}
+#app.fin-resumo-tela>*:nth-child(2){animation-delay:.07s}
+#app.fin-resumo-tela>*:nth-child(3){animation-delay:.12s}
+#app.fin-resumo-tela>*:nth-child(4){animation-delay:.17s}
+#app.fin-resumo-tela>*:nth-child(5){animation-delay:.22s}
+#app.fin-resumo-tela>*:nth-child(6){animation-delay:.27s}
+.fin-resumo-tela .fin-resumo-topo{
+  display:flex;justify-content:space-between;align-items:center;min-height:28px}
+.fin-resumo-mes{display:flex;align-items:center;color:#777;font-size:15px;
+  letter-spacing:.01em;white-space:nowrap}
+.fin-resumo-mes strong{color:#fff;font-weight:300;margin:0 10px}
+.fin-resumo-mes button{width:28px;height:28px;display:flex;align-items:center;
+  justify-content:center;color:#777;font-size:20px;line-height:1;font-weight:200;
+  transition:transform .16s var(--saida),opacity .2s,color .2s}
+.fin-resumo-mes button:active{transform:scale(.9);color:#fff;opacity:.7}
+.fin-resumo-titulo{font-size:48px;line-height:1.08;font-weight:200;
+  letter-spacing:-.025em;margin-top:18px}
+.fin-resumo-tela .fin-saldo-bloco{margin-top:0}
+.fin-resumo-rotulo{color:#8d8d8d;font-size:14px;line-height:1.4;margin-top:22px}
+.fin-resumo-tela .fin-saldo-grande{align-items:flex-start;gap:10px;margin-top:8px;
+  font-family:Manrope,sans-serif;font-weight:200;font-synthesis:none}
+.fin-resumo-tela .fin-saldo-moeda{font-family:Manrope,sans-serif;font-size:38px;
+  line-height:1;font-weight:200;margin-top:8px}
+.fin-resumo-tela .fin-saldo-inteiro{font-family:Manrope,sans-serif;font-size:70px;
+  line-height:1;font-weight:200}
+.fin-resumo-tela .fin-saldo-centavos{font-family:Manrope,sans-serif;font-size:34px;
+  line-height:1;font-weight:200;align-self:flex-end;margin-bottom:5px}
+.fin-resumo-tela .fin-grafico-resumo{margin-top:52px;padding:0 2px}
+.fin-resumo-tela .fin-linha-datas{display:grid;grid-template-columns:repeat(5,1fr);
+  margin-top:14px;color:#666;font-size:11px;line-height:1.4}
+.fin-resumo-tela .fin-linha-datas span:nth-child(2),
+.fin-resumo-tela .fin-linha-datas span:nth-child(3),
+.fin-resumo-tela .fin-linha-datas span:nth-child(4){text-align:center}
+.fin-resumo-tela .fin-linha-datas span:last-child{text-align:right}
+.fin-resumo-tela .fin-contas-resumo{margin-top:0;padding-top:48px}
+.fin-contas-resumo h2{font-size:22px;line-height:1.3;font-weight:300;margin-bottom:10px}
+.fin-conta-resumo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  column-gap:16px;align-items:center;width:100%;padding:11px 0;text-align:left;
+  border-bottom:1px solid #1b1b1b;
+  animation:sobe .42s var(--saida) both;
+  animation-delay:calc(min(var(--i,0),8)*45ms);
+  transition:transform .16s var(--saida),opacity .2s}
+.fin-conta-resumo:active{transform:scale(.99);opacity:.65}
+.fin-conta-resumo .fin-conta-nome{color:#ddd;font-size:16px;line-height:1.4;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fin-conta-resumo strong{font-size:17px;line-height:1.4;font-weight:300;
+  text-align:right;white-space:nowrap}
+.fin-resumo-vazio{color:#666;font-size:14px;line-height:1.5;padding:11px 0}
+.fin-resumo-rodape{display:flex;justify-content:flex-end;align-items:center;margin-top:28px}
+.fin-resumo-mais{width:60px;height:60px;border-radius:50%;background:#fff;color:#000;
+  display:flex;align-items:center;justify-content:center;font-size:36px;line-height:1;
+  font-weight:200;padding-bottom:4px;
+  transition:transform .16s var(--saida),opacity .2s}
+.fin-resumo-mais:active{transform:scale(.94);opacity:.75}
+@media (max-width:380px){
+  #app.fin-resumo-tela{padding-left:22px;padding-right:22px}
+  body:has(#app.fin-resumo-tela) #handle{left:22px}
+  .fin-resumo-tela .fin-saldo-inteiro{font-size:62px}
+  .fin-resumo-tela .fin-saldo-moeda{font-size:34px}
+  .fin-resumo-tela .fin-saldo-centavos{font-size:30px}
+}
+@media (prefers-reduced-motion:reduce){
+  #app.fin-resumo-tela>*,.fin-conta-resumo{animation:none}
+  .fin-resumo-mes button,.fin-conta-resumo,.fin-resumo-mais{transition:none}
+}
+
+/* logos das contas */
+.fin-logo{display:inline-flex;width:42px;height:42px;border-radius:13px;flex:none;
+  overflow:hidden;align-items:center;justify-content:center;background:transparent;
+  border:0;isolation:isolate;transform:translateZ(0)}
+.fin-logo svg,.fin-logo img{width:100%;height:100%;display:block;object-fit:cover;
+  border-radius:inherit}
+.fin-logo-letra{color:#fff;font-size:18px;font-weight:600;background:#1c1c1c;
+  border:1px solid #262626}
+.fin-item .fin-item-texto{flex:1}
+/* sugestão de banco ao digitar o nome da conta: ícone + nome embaixo
+   do campo; tocar preenche o nome e marca o logo. */
+.fin-conta-sugestoes{margin-top:10px}
+.fin-conta-sugestoes[hidden]{display:none}
+.fin-conta-sugestoes button{display:grid;grid-template-columns:42px minmax(0,1fr) 20px;
+  align-items:center;column-gap:14px;width:100%;padding:11px 2px;text-align:left;
+  color:#fff;
+  animation:sobe .38s var(--saida) both;
+  animation-delay:calc(var(--i,0)*45ms);
+  transition:transform .16s var(--saida),opacity .18s var(--saida)}
+.fin-conta-sugestoes .fin-logo{width:42px;height:42px;padding:0;border-radius:14px}
+.fin-conta-sugestoes button>span:not(.fin-logo){font-size:18px;font-weight:400;line-height:1.5;
+  padding:2px 0;overflow:visible;text-overflow:clip;white-space:nowrap}
+.fin-conta-sugestoes .icone-seta{width:18px;height:18px;color:#666;
+  transition:transform .18s var(--saida),color .18s}
+.fin-conta-sugestoes button:active{transform:scale(.985);opacity:.78}
+.fin-conta-sugestoes button:active .icone-seta{transform:translateX(3px);color:#fff}
+@media (prefers-reduced-motion:reduce){
+  .fin-conta-sugestoes button{animation:none;transition:none}
+  .fin-conta-sugestoes .icone-seta{transition:none}
+}
+
+/* ===== Finanças v70: botão + escolhe receita, despesa ou transferência =====
+   Receita branca com +, despesa preta com traço branco e transferência
+   preta com setas amarelas. Pop-up preto sólido, desfoque atrás, cascata
+   curta e ícones assentando sem elástico, sombra, vidro ou reflexo. */
+.fin-mais-opcoes{margin-top:18px;border-top:1px solid #1c1c1c}
+.fin-mais-opcao{display:grid;grid-template-columns:60px minmax(0,1fr) 24px;
+  align-items:center;column-gap:18px;width:100%;padding:18px 2px;
+  text-align:left;border-bottom:1px solid #1c1c1c;
+  animation:sobe .46s var(--saida) both;
+  animation-delay:calc(var(--i,0)*55ms + 70ms);
+  transition:transform .18s var(--saida),opacity .22s var(--saida)}
+.fin-mais-opcao:active{transform:scale(.985)}
+.fin-mais-opcao.escolhida{transform:translateX(4px)}
+.fin-mais-opcao.apagada{opacity:.32}
+.fin-mais-icone{width:60px;height:60px;border-radius:50%;display:flex;
+  align-items:center;justify-content:center;flex:none;
+  transition:transform .24s var(--saida),border-color .2s,opacity .2s}
+.fin-mais-icone svg{width:29px;height:29px;display:block;overflow:visible}
+.fin-mais-opcao.receita .fin-mais-icone{background:#fff;color:#000;
+  border:1px solid #fff}
+.fin-mais-opcao.despesa .fin-mais-icone{background:#000;color:#fff;
+  border:1px solid #3a3a3a}
+.fin-mais-opcao.transferencia .fin-mais-icone{background:#000;color:#f5c518;
+  border:1px solid rgba(245,197,24,.42)}
+.fin-mais-opcao.receita .fin-mais-icone svg{
+  animation:fin-mais-mais .5s var(--saida) .14s both}
+.fin-mais-opcao.despesa .fin-mais-icone svg{
+  animation:fin-mais-traco .5s var(--saida) .2s both}
+.fin-mais-opcao.transferencia .fin-mais-icone svg{
+  animation:fin-mais-setas .55s var(--saida) .26s both}
+@keyframes fin-mais-mais{
+  from{opacity:0;transform:rotate(-45deg) scale(.72)}
+  to{opacity:1;transform:none}}
+@keyframes fin-mais-traco{
+  from{opacity:0;transform:scaleX(.25)}
+  to{opacity:1;transform:none}}
+@keyframes fin-mais-setas{
+  from{opacity:0;transform:translateX(-5px)}
+  to{opacity:1;transform:none}}
+.fin-mais-opcao:active .fin-mais-icone,
+.fin-mais-opcao.escolhida .fin-mais-icone{transform:scale(1.06)}
+.fin-mais-texto{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fin-mais-texto strong{font-size:23px;line-height:1.2;font-weight:300;color:#fff}
+.fin-mais-texto span{font-size:13px;line-height:1.35;color:#777}
+.fin-mais-seta{display:flex;align-items:center;justify-content:center;color:#555;
+  transition:transform .2s var(--saida),color .2s,opacity .2s}
+.fin-mais-seta .icone-seta{width:19px;height:19px}
+.fin-mais-opcao:active .fin-mais-seta,
+.fin-mais-opcao.escolhida .fin-mais-seta{transform:translateX(3px);color:#fff}
+@media (max-width:380px){
+  .fin-mais-opcao{grid-template-columns:54px minmax(0,1fr) 22px;
+    column-gap:15px;padding:16px 2px}
+  .fin-mais-icone{width:54px;height:54px}
+  .fin-mais-icone svg{width:26px;height:26px}
+  .fin-mais-texto strong{font-size:21px}
+}
+@media (prefers-reduced-motion:reduce){
+  .fin-mais-opcao,.fin-mais-opcao .fin-mais-icone svg{animation:none}
+  .fin-mais-opcao,.fin-mais-icone,.fin-mais-seta{transition:none}
+}
+#folha .capsulas button.on{background:#fff;color:#000;border-color:#fff}
+
+/* cupom NFC-e */
+.fin-cupom-botao{width:100%;margin-top:22px;display:flex;align-items:center;gap:14px;text-align:left;padding:15px 2px;border-top:1px solid #222;border-bottom:1px solid #222;color:#fff;transition:transform .18s var(--saida),opacity .18s}
+.fin-cupom-botao:active{transform:scale(.985)}
+.fin-cupom-botao strong{display:block;font-size:19px;font-weight:300}
+.fin-cupom-botao small{display:block;margin-top:2px;color:#777;font-size:12.5px}
+.fin-cupom-icone{width:46px;height:46px;flex:none;border:1px solid rgba(245,197,24,.45);border-radius:50%;display:flex;align-items:center;justify-content:center;color:#f5c518}
+.fin-cupom-icone svg{width:24px;height:24px}
+.fin-cupom-painel{opacity:0;transform:translateY(-8px);transition:opacity .34s var(--saida),transform .42s var(--saida)}
+.fin-cupom-painel.on{opacity:1;transform:none}
+.fin-cupom-painel video{display:none;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:18px;margin-top:16px;background:#111}
+.fin-cupom-painel video.on{display:block;animation:folha-conteudo-entra .4s var(--saida) both}
+.fin-cupom-status{color:#999;font-size:13.5px;line-height:1.45;margin:14px 0}
+.fin-cupom-painel label{color:#777;font-size:12px}
+.fin-cupom-painel>input{width:100%;background:none;border:0;border-bottom:1px solid #2a2a2a;color:#fff;font:300 16px Manrope,sans-serif;padding:10px 0;outline:none}
+.fin-cupom-acoes{display:flex;gap:10px;margin-top:16px}
+.fin-cupom-acoes button,.fin-cupom-acoes .fin-cupom-foto{flex:1;text-align:center;padding:12px 6px;border:1px solid #2c2c2c;border-radius:999px;color:#fff;font-size:14px;transition:transform .18s var(--saida),background .18s,color .18s}
+.fin-cupom-acoes button:active,.fin-cupom-acoes .fin-cupom-foto:active{transform:scale(.97);background:#fff;color:#000}
+.fin-cupom-itens{margin-top:8px}
+.fin-cupom-itens div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid #1d1d1d;animation:folha-conteudo-entra .38s var(--saida) both;animation-delay:calc(var(--i)*45ms)}
+.fin-cupom-itens span{font-size:14.5px;line-height:1.35}
+.fin-cupom-itens small{display:block;color:#666;margin-top:2px}
+.fin-cupom-itens strong{font-weight:300;white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.fin-cupom-painel,.fin-cupom-itens div,.fin-cupom-painel video.on{animation:none;transition:none}}
+.fin-selos{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.fin-selo{font-size:10.5px;letter-spacing:.04em;padding:3px 9px;border-radius:999px;border:1px solid #2c2c2c;color:#999;animation:folha-conteudo-entra .38s var(--saida) both}
+.fin-selo.cpf{color:#f5c518;border-color:rgba(245,197,24,.45)}
+.fin-selo.lida{color:#7ee2a0;border-color:rgba(126,226,160,.4)}
+.fin-selo.pendente{color:#ffb86b;border-color:rgba(255,184,107,.45)}
+
+/* ===== Acesso rápido três pontos: Tarefas, Hábitos e Finanças ===== */
+.acesso-rapido{display:flex;align-items:center;justify-content:center}
+.icone-tres-pontos{width:8px;height:26px;display:block;fill:currentColor;
+  transition:transform .34s var(--saida),opacity .2s var(--saida)}
+.acesso-rapido:active .icone-tres-pontos{transform:scale(.88)}
+.acesso-rapido-texto{display:flex;align-items:center;justify-content:center;gap:14px}
+.acesso-rapido-texto .icone-tres-pontos{width:7px;height:22px}
+.fin-resumo-mais{padding-bottom:0}
+body.fin-rapido-aberto #app{overflow:hidden}
+.fin-rapido{position:fixed;inset:0;z-index:90;pointer-events:none}
+.fin-rapido-veu{position:absolute;inset:0;width:100%;height:100%;padding:0;
+  background:rgba(0,0,0,.42);opacity:0;pointer-events:auto;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  transition:opacity .34s var(--saida)}
+.fin-rapido.on .fin-rapido-veu{opacity:1}
+.fin-rapido.fechando .fin-rapido-veu{opacity:0}
+.fin-rapido-opcoes{position:absolute;display:flex;flex-direction:column;
+  align-items:flex-end;gap:16px;pointer-events:none;width:max-content}
+.fin-rapido-opcao{display:grid;grid-template-columns:auto 58px;align-items:center;gap:14px;padding:0;width:max-content;flex:none;
+  pointer-events:auto;opacity:0;
+  transform:translate3d(18px,34px,0) scale(.72);
+  transform-origin:right center;
+  transition:opacity .3s var(--saida),transform .42s var(--saida);
+  transition-delay:calc(var(--ordem)*58ms)}
+.fin-rapido.on .fin-rapido-opcao{opacity:1;transform:none}
+.fin-rapido.fechando .fin-rapido-opcao{opacity:0;
+  transform:translate3d(14px,26px,0) scale(.76);
+  transition-delay:calc(var(--volta)*45ms)}
+.fin-rapido-opcao:active{transform:scale(.94);transition-delay:0ms}
+.fin-rapido-opcao.escolhida{transform:scale(1.05)}
+.fin-rapido-opcao.apagada{opacity:.24}
+.fin-rapido-nome{flex:none;background:#111;border:1px solid #262626;color:#fff;
+  font-size:16px;line-height:1.2;font-weight:300;padding:9px 16px;
+  border-radius:999px;white-space:nowrap}
+.fin-rapido-disco{width:58px;height:58px;border-radius:50%;flex:none;
+  display:flex;align-items:center;justify-content:center;
+  transition:transform .24s var(--saida),opacity .2s var(--saida)}
+.fin-rapido-disco svg{width:29px;height:29px;display:block;overflow:visible}
+.fin-rapido-opcao.receita .fin-rapido-disco{background:#fff;color:#000;border:1px solid #fff}
+.fin-rapido-opcao.despesa .fin-rapido-disco{background:#000;color:#fff;border:1px solid #444}
+.fin-rapido-opcao.transferencia .fin-rapido-disco{background:#000;color:#f5c518;border:1.5px solid #f5c518}
+.fin-rapido-opcao.transferencia .fin-rapido-disco svg{width:34px;height:28px}
+.fin-rapido.on .fin-rapido-opcao.receita .fin-rapido-disco svg{animation:fin-mais-mais .5s var(--saida) .08s both}
+.fin-rapido.on .fin-rapido-opcao.despesa .fin-rapido-disco svg{animation:fin-mais-traco .5s var(--saida) .16s both}
+.fin-rapido.on .fin-rapido-opcao.transferencia .fin-rapido-disco svg{animation:fin-mais-setas .55s var(--saida) .24s both}
+.fin-rapido-fechar{position:absolute;border-radius:50%;background:#fff;color:#000;
+  pointer-events:auto;opacity:0;transform:scale(.82) rotate(-18deg);
+  transition:opacity .24s var(--saida),transform .38s var(--saida)}
+.fin-rapido.on .fin-rapido-fechar{opacity:1;transform:none}
+.fin-rapido.fechando .fin-rapido-fechar{opacity:0;transform:scale(.86) rotate(14deg)}
+.fin-rapido-fechar .icone-tres-pontos{position:absolute;opacity:1;transform:none}
+.fin-rapido.on .fin-rapido-fechar .icone-tres-pontos{opacity:0;transform:rotate(90deg) scale(.55)}
+.fin-rapido-x{position:absolute;width:24px;height:24px;opacity:0;
+  transform:rotate(-55deg) scale(.65);
+  transition:opacity .22s var(--saida),transform .36s var(--saida)}
+.fin-rapido.on .fin-rapido-x{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){
+  .icone-tres-pontos,.fin-rapido-veu,.fin-rapido-opcao,.fin-rapido-disco,
+  .fin-rapido-fechar,.fin-rapido-x{animation:none;transition:none}
+}
+.fin-rapido-opcao.transferencia{min-width:216px}
+.fin-rapido-opcao.despesa{min-width:178px}
+.fin-rapido-opcao.receita{min-width:168px}
+
+/* Contas: tipo bem apagado sob o nome; saldo em destaque e valor
+   patrimonial discreto logo abaixo dele. */
+.fin-conta-tipo{display:block;margin-top:4px;font-size:11px;line-height:1.35;
+  font-weight:300;letter-spacing:.06em;color:#3f3f3f}
+.fin-conta-valores{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.fin-conta-valores .fin-valor{font-size:17px;line-height:1.25;font-weight:400;color:#fff}
+.fin-conta-patrimonial{font-size:11px;line-height:1.35;font-weight:300;
+  letter-spacing:.03em;color:#454545;white-space:nowrap}
+
+/* escrita animada: a letra nasce abaixo, desvanece subindo até pousar
+   exatamente sobre ela mesma e então se funde ao texto real; a apagada
+   desvanece subindo. Só transform/opacity, sem segurar a tecla. */
+.escrita-camada{position:fixed;inset:0;z-index:76;pointer-events:none;overflow:hidden}
+.escrita-letra{position:fixed;left:0;top:0;pointer-events:none;white-space:pre}
+.escrita-letra span{position:relative;display:inline-block;
+  animation:escrita-entra var(--escrita-dur,.34s) cubic-bezier(.16,1,.3,1) both}
+/* nomes alternados (entra/entra-b) reiniciam a animação do nó
+   reaproveitado sem forçar layout; sem will-change: com dezenas de
+   letras vivas ele explodia o número de camadas do compositor */
+.escrita-letra.alt span{animation-name:escrita-entra-b}
+.escrita-letra.alt .mascara{animation-name:escrita-mascara-b}
+.escrita-letra.apagando.alt span{animation-name:escrita-apaga-b}
+/* máscara na cor do fundo do campo, em elemento separado pra não
+   desvanecer junto: esconde a letra real enquanto a animada sobe,
+   senão as duas aparecem duplicadas no meio do caminho */
+.escrita-letra .mascara{position:absolute;left:-1px;right:-1px;top:-13px;bottom:-2px;
+  background:var(--escrita-fundo,transparent);
+  animation:escrita-mascara var(--escrita-dur,.34s) cubic-bezier(.16,1,.3,1) both}
+@keyframes escrita-mascara{
+  0%{opacity:1;transform:translate3d(0,12px,0)}
+  45%{transform:translate3d(0,4px,0)}
+  72%{opacity:1;transform:translate3d(0,0,0)}
+  100%{opacity:0;transform:translate3d(0,0,0)}}
+@keyframes escrita-mascara-b{
+  0%{opacity:1;transform:translate3d(0,12px,0)}
+  45%{transform:translate3d(0,4px,0)}
+  72%{opacity:1;transform:translate3d(0,0,0)}
+  100%{opacity:0;transform:translate3d(0,0,0)}}
+.escrita-letra.apagando span{animation-name:escrita-apaga;animation-duration:var(--escrita-dur,.26s);
+  animation-timing-function:cubic-bezier(.45,0,.75,.35)}
+@keyframes escrita-entra{
+  0%{opacity:0;transform:translate3d(0,12px,0)}
+  45%{opacity:.72;transform:translate3d(0,4px,0)}
+  72%{opacity:1;transform:translate3d(0,0,0)}
+  100%{opacity:0;transform:translate3d(0,0,0)}}
+@keyframes escrita-entra-b{
+  0%{opacity:0;transform:translate3d(0,12px,0)}
+  45%{opacity:.72;transform:translate3d(0,4px,0)}
+  72%{opacity:1;transform:translate3d(0,0,0)}
+  100%{opacity:0;transform:translate3d(0,0,0)}}
+@keyframes escrita-apaga{
+  0%{opacity:.9;transform:translate3d(0,0,0)}
+  100%{opacity:0;transform:translate3d(0,-10px,0)}}
+@keyframes escrita-apaga-b{
+  0%{opacity:.9;transform:translate3d(0,0,0)}
+  100%{opacity:0;transform:translate3d(0,-10px,0)}}
+.escrita-espelho{position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none;
+  box-sizing:border-box;border-style:solid;border-color:transparent;
+  white-space:pre-wrap;overflow:hidden}
+@media (prefers-reduced-motion:reduce){.escrita-camada{display:none}}
+
+/* ===== pop-ups cápsula flutuante preta — 29/12 (pacote v86) =====
+   Escolha dele no mockup 4, mais preto: todo pop-up (folha de
+   tarefa/detalhe/hábito/journal/objetivo/captura/personalizar/
+   confirmar/Finanças e seletor) descola das bordas, arredonda
+   inteiro e assenta como bloco só sobre o fundo desfocado.
+   Preto sólido #000, borda fina, sem sombra/vidro/elástico.
+   Sobe com o teclado mantendo o respiro embaixo. */
+#folha,.seletor-painel{
+  left:12px;right:12px;
+  bottom:calc(12px + var(--kb,0px) + env(safe-area-inset-bottom,0px));
+  background:#000;border:1px solid #232323;border-radius:36px;
+  padding:14px 24px 26px}
+#folha{max-height:min(88dvh,calc(100dvh - var(--kb,0px) - 38px))}
+.seletor-painel{max-height:min(80dvh,calc(100dvh - var(--kb,0px) - 38px))}
+#folha .capsulas button,#folha .tipo button,#folha .tf-opcao,
+#folha .tf-chip,#folha .det-chip{background:#000}
+#folha .tf-painel,#folha .det-sub{background:#050505}
+.folha-alca{background:#2e2e2e}
+
+/* ===== botões quadrado arredondado — 29/12 (pacote v87) =====
+   Sai a capa redonda/cápsula dos botões: toda ação tocável vira
+   quadrado (ou retângulo) de cantos arredondados, no mesmo raio.
+   Pontos de prioridade/cor e barras de progresso seguem redondos,
+   porque não são botão. */
+button,[role="button"],input[type="button"],input[type="submit"],
+.fin-mais-icone,.fin-rapido-disco,.fin-rapido-fechar,
+.fin-cupom-foto,.fin-cupom-icone,
+.marca,.seletor-marca,.tf-item-marca{
+  border-radius:min(16px,38%)!important}
+.tk-fab,.fin-resumo-mais,.fin-mais-icone,.fin-rapido-disco,
+.fin-rapido-fechar{border-radius:19px!important}
+.busca-caixa,.tk-busca{border-radius:16px!important}
+
+/* ===== molde quadrado arredondado completo — 29/12 (pacote v89) =====
+   Escolha dele no molde 1: um raio por função no aplicativo todo.
+   Caixa de diálogo 36, card 24, botão 18, opção/tipo de conta 14,
+   ícone de banco 14, acesso rápido 20, busca 16. Preto sólido,
+   sem sombra/vidro/elástico; ponto de prioridade/cor e progresso
+   seguem redondos porque não são caixa nem botão. */
+:root{--molde-dialogo:36px;--molde-card:24px;--molde-botao:18px;
+  --molde-opcao:14px;--molde-icone:14px;--molde-rapido:20px}
+#folha,.seletor-painel{border-radius:var(--molde-dialogo)}
+button,[role="button"],input[type="button"],input[type="submit"],
+.salvar,.fin-botao-claro,.fin-efetivar,.fin-configurar,
+.fin-config-alternar,.fin-cupom-acoes button,.fin-cupom-acoes .fin-cupom-foto,
+.bloco-acao,.det-editar,.personalizar-alternar,.tf-add-item{
+  border-radius:var(--molde-botao)!important}
+.capsulas button,.fin-capsulas button,.tf-opcao,.tf-chip,.det-chip,
+.horario-chip,.lemb-ativo,.fin-selo,.tabs.vistas button:not(.tk-vistas button){
+  border-radius:var(--molde-opcao)!important}
+.tk-fab,.fin-resumo-mais,.fin-mais-icone,.fin-rapido-disco,
+.fin-rapido-fechar{border-radius:var(--molde-rapido)!important}
+.fin-logo,.fin-conta-sugestoes .fin-logo{border-radius:var(--molde-icone)}
+.fin-cartao,.fin-orcamento,.fin-barra-item,.fin-categoria,
+.tk-lista .tarefa-item,.tarefas-lista .tarefa-item,.det-sub,
+#folha .det-sub,.tf-painel,#folha .tf-painel,.tarefas-vazio{
+  border-radius:var(--molde-card)}
+.busca-caixa,.tk-busca{border-radius:16px!important}
+.marca,.seletor-marca,.tf-item-marca,.fin-cupom-icone{
+  border-radius:min(10px,38%)!important}
+
+/* ===== pop-ups sem botão X — 29/12 (pacote v90) =====
+   Correção dele: sem X no topo da caixa de diálogo; sair é
+   tocar fora, no véu desfocado (ou arrastar pra baixo). */
+.folha-topo{justify-content:space-between}
+.det-topo-acoes{display:flex;align-items:center;gap:10px}
+
+/* ===== pop-up ancorado embaixo + miolo molde quadrado — 29/12 (pacote v91) =====
+   Correção dele: caixa de diálogo não fica no meio da tela nem com
+   miolo antigo. Ancora embaixo (12px), só sobe com teclado de verdade
+   aberto; dentro, campo/opção/botão no molde quadrado arredondado. */
+#folha,.seletor-painel{top:auto!important;margin:0;
+  bottom:calc(12px + env(safe-area-inset-bottom,0px))!important}
+body.teclado-aberto #folha,body.teclado-aberto .seletor-painel{
+  bottom:calc(12px + var(--kb,0px) + env(safe-area-inset-bottom,0px))!important}
+#folha{padding:16px 22px 24px}
+#folha .form{gap:20px}
+#folha .form input,#folha textarea,#folha .form .seletor{
+  background:#050505;border:1px solid #232323;border-radius:var(--molde-opcao);
+  padding:14px 16px;min-height:52px}
+#folha textarea{min-height:96px}
+#folha .form input:focus,#folha textarea:focus{border-color:#fff}
+#folha .capsulas,#folha .tipo{gap:10px}
+#folha .capsulas button,#folha .tipo button,#folha .tf-opcao{
+  border-radius:var(--molde-opcao)!important;min-height:48px;padding:12px 18px}
+#folha .salvar,#folha .tf-salvar{width:100%;min-height:56px;
+  border-radius:var(--molde-botao)!important}
+
+
+/* ===== v92: dock, pontinho, motion e tátil =====
+   Pop-up vira dock colado embaixo (não cápsula flutuante), arrastar pra cima maximiza quando há configuração completa, números
+   do teclado de valor soltos sem quadrado, Salvar/OK segue botão.
+   Motion só transform/opacity; altura do dock anima uma vez no
+   maximizar. Sem sombra, vidro, reflexo ou elástico. */
+#folha,.seletor-painel{left:0!important;right:0!important;
+  bottom:calc(var(--kb,0px))!important;border-left:0;border-right:0;border-bottom:0;
+  border-radius:36px 36px 0 0;background:#000}
+body:not(.teclado-aberto) #folha,body:not(.teclado-aberto) .seletor-painel{bottom:0!important}
+#folha{padding:10px 22px calc(24px + env(safe-area-inset-bottom,0px));
+  transition:transform .5s var(--saida),max-height .46s var(--saida)}
+#folha.maximizada{max-height:calc(100dvh - var(--kb,0px))}
+.folha-alca{display:none}
+/* teclado de valor: números soltos, sem quadrado; OK é botão */
+.fin-valor-teclado .horario-tecla{background:transparent!important;border:0!important;
+  border-radius:0!important;font-size:30px;font-weight:200;height:62px}
+.fin-valor-teclado .horario-tecla:active{background:transparent!important;color:#fff;
+  transform:scale(.88)}
+.fin-valor-teclado .fin-valor-ok{border-radius:var(--molde-botao)!important}
+.fin-valor-display{font-variant-numeric:tabular-nums lining-nums;will-change:auto}
+.fin-valor-display.troca.sobe .fin-valor-inteiro,
+.fin-valor-display.troca.sobe .fin-saldo-centavos{animation:valor-sobe .3s var(--saida) both}
+.fin-valor-display.troca.desce .fin-valor-inteiro,
+.fin-valor-display.troca.desce .fin-saldo-centavos{animation:valor-desce .3s var(--saida) both}
+@keyframes valor-sobe{from{opacity:.25;transform:translate3d(0,12px,0)}to{opacity:1;transform:none}}
+@keyframes valor-desce{from{opacity:.25;transform:translate3d(0,-12px,0)}to{opacity:1;transform:none}}
+/* QR só símbolo */
+.fin-cupom-botao{width:auto;margin:18px 0 0 auto;padding:0;border:0}
+.fin-cupom-icone{width:52px;height:52px;border-radius:16px!important}
+.fin-cupom-icone svg{width:27px;height:27px}
+/* motion que faltava: toque, foco, seleção e entrada de painéis */
+button,[role="button"]{-webkit-tap-highlight-color:transparent}
+button:active,[role="button"]:active{transform:scale(.97)}
+input,textarea,.seletor{transition:border-color .25s var(--saida),background-color .25s var(--saida),transform .2s var(--saida)}
+input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
+.capsulas button,.tipo button,.tabs button,.tf-chip,.det-chip{
+  transition:transform .2s var(--saida),opacity .2s var(--saida),background-color .25s,color .25s,border-color .25s}
+.capsulas button.on,.tipo button.on{animation:opcao-assenta .32s var(--saida) both}
+@keyframes opcao-assenta{from{transform:scale(.94)}to{transform:scale(1)}}
+.fin-cupom-painel:not([hidden]),.tf-painel-inner,.seletor-opcao{
+  animation:bloco-entra .38s var(--saida) both}
+.lista .item,.fin-conta-resumo,.tarefa-item,.habito-item{content-visibility:auto}
+@media (prefers-reduced-motion:reduce){
+  #folha{transition:none}
+  .fin-valor-display.troca .fin-valor-inteiro,
+  .fin-valor-display.troca .fin-saldo-centavos,
+  .capsulas button.on,.tipo button.on,.fin-cupom-painel:not([hidden]){animation:none}
+  button:active,[role="button"]:active,input:focus,textarea:focus{transform:none}
+}

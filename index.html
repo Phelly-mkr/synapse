@@ -9,8 +9,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Synapse</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="icon.svg">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 
 <script>try{if((performance.getEntriesByType("navigation")[0]||{}).type==="reload")document.documentElement.classList.add("sem-entrada")}catch(e){}</script>
 <link rel="stylesheet" href="assets/fonts.css">
@@ -35,7 +35,16 @@
     <div class="grupo" data-grupo="financas">
       <button class="mod grupo-titulo" data-expande="financas" aria-expanded="false"><span>Finanças</span><span class="grupo-chev" aria-hidden="true"><svg class="icone-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.5 6 15.5 12 9.5 18"/></svg></span></button>
       <div class="subitens"><div class="subitens-inner">
+        <button class="sub" data-go="financas/resumo">Resumo</button>
+        <button class="sub" data-go="financas/contas">Contas</button>
+        <button class="sub" data-go="financas/transacoes">Transações</button>
+        <div class="sub-separador">Planejar</div>
+        <button class="sub" data-go="financas/orcamentos">Orçamentos</button>
         <button class="sub" data-go="financas/objetivos">Objetivos</button>
+        <button class="sub" data-go="financas/categorias">Categorias</button>
+        <div class="sub-separador">Analisar</div>
+        <button class="sub" data-go="financas/relatorios">Relatórios</button>
+        <button class="sub" data-go="financas/graficos">Gráficos</button>
       </div></div>
     </div>
   </div>
@@ -50,8 +59,7 @@
 
 <div id="folha-scrim" hidden></div>
 <section id="folha" role="dialog" aria-modal="true" aria-hidden="true" hidden>
-  <div class="folha-alca" aria-hidden="true"></div>
-  <div id="folha-conteudo"></div>
+    <div id="folha-conteudo"></div>
 </section>
 
 <div id="toast" role="status" aria-live="polite" hidden>
@@ -61,6 +69,7 @@
 </div>
 
 <script src="config.js"></script>
+<script src="assets/logos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
