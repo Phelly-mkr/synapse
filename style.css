@@ -2234,7 +2234,7 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
    números soltos com Salvar na última tecla. */
 #folha.fin-transacao-dock:not(.maximizada){
   left:10px!important;right:10px!important;
-  bottom:calc(10px + var(--kb,0px) + env(safe-area-inset-bottom,0px))!important;
+  bottom:calc(10px + var(--kb,0px))!important;top:auto!important;
   border:1px solid #2e2e2e;border-radius:36px;background:#000;
   max-height:94dvh;overflow:hidden;
   padding:24px 22px 20px}
@@ -2260,7 +2260,7 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
 .ft-dock-valor.troca.sobe{animation:valor-sobe .3s var(--saida) both}
 .ft-dock-valor.troca.desce{animation:valor-desce .3s var(--saida) both}
 .ft-dock-chips{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 10px}
-.ft-chip{border:1px solid #333;border-radius:14px;padding:10px 13px;
+.ft-chip{white-space:nowrap;border:1px solid #333;border-radius:14px;padding:10px 13px;
   font-size:15px;color:#ddd;background:#050505;min-height:42px;
   display:inline-flex;align-items:center;justify-content:center;
   animation:bloco-entra .38s var(--saida) both}
@@ -2271,13 +2271,13 @@ input:focus,textarea:focus{transform:translate3d(0,-1px,0)}
 .ft-chip-qr{width:42px;height:42px;padding:8px}
 #folha.fin-transacao-dock:not(.maximizada) .form{margin:0;gap:0}
 #folha.fin-transacao-dock:not(.maximizada) .fin-valor-teclado{margin:0}
-#folha.fin-transacao-dock:not(.maximizada) .horario-teclado{gap:0}
+#folha.fin-transacao-dock:not(.maximizada) .horario-teclado{gap:0;width:100%;max-width:none;margin:0;grid-template-columns:1fr 1fr 1fr}
 #folha.fin-transacao-dock:not(.maximizada) .fin-valor-teclado .horario-tecla{
-  height:clamp(48px,6.4dvh,56px);font-size:26px;font-weight:300;padding:0}
+  height:clamp(48px,6.4dvh,56px);font-size:26px;font-weight:300;padding:0;min-width:0}
 #folha.fin-transacao-dock:not(.maximizada) .fin-valor-teclado .fin-valor-ok{
   background:#fff!important;color:#000!important;font-weight:700;font-size:16px;
-  border-radius:18px!important;height:50px;width:calc(100% - 4px);
-  justify-self:center;align-self:center;margin:4px 2px;opacity:1!important}
+  border-radius:18px!important;height:50px;
+  justify-self:center;align-self:center;margin:4px 2px;opacity:1!important;letter-spacing:0}
 #folha.fin-transacao-dock:not(.maximizada) .fin-cupom-painel{margin-top:14px}
 @media (max-height:740px){
   #folha.fin-transacao-dock:not(.maximizada){padding-top:18px}

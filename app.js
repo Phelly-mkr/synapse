@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:96 */
+/* SYNAPSE_VERSAO:97 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -301,6 +301,7 @@ function abrirFolha(html, aoMontar, aoFechar = null, opcoes = null) {
 }
 function fecharFolha() {
   if (!folhaAberta) return;
+  congelarKb(460);
   folhaAberta = false;
   folha.classList.remove("maximizada", "tem-maximizar", "fin-transacao-dock");
   folhaAoMaximizar = null;
@@ -327,56 +328,135 @@ function maximizarFolha() {
   folha.classList.add("maximizada");
 }
 addEventListener("keydown", e => { if (e.key !== "Escape") return; if (seletorAbertoId) { fecharSeletor(); return; } fecharFolha(); fecharMenu(); });
-let folhaY = null, folhaDy = 0, folhaRaf = 0, folhaUltimoY = 0, folhaUltimoT = 0, folhaVel = 0;
-folha.addEventListener("touchstart", e => {
-  const topo = folha.getBoundingClientRect().top;
-  if (folha.scrollTop > 0 && e.touches[0].clientY - topo > 110) return;
-  folhaY = e.touches[0].clientY; folhaDy = 0;
-  folhaUltimoY = folhaY; folhaUltimoT = performance.now(); folhaVel = 0;
-}, { passive: true });
-folha.addEventListener("touchmove", e => {
-  if (folhaY === null) return;
-  const y = e.touches[0].clientY, agora = performance.now();
-  if (agora > folhaUltimoT) folhaVel = (y - folhaUltimoY) / (agora - folhaUltimoT); /* px/ms */
-  folhaUltimoY = y; folhaUltimoT = agora;
-  folhaDy = Math.max(-140, y - folhaY);
-  if (!folhaRaf) folhaRaf = requestAnimationFrame(() => {
-    folhaRaf = 0;
-    folha.classList.add("arrastando");
-    folha.style.transform = `translate3d(0,${folhaDy}px,0)`;
-    folhaScrim.style.opacity = String(folhaDy > 0 ? Math.max(0, 1 - folhaDy / 320) : 1);
-  });
-}, { passive: true });
-folha.addEventListener("touchend", () => {
-  cancelAnimationFrame(folhaRaf); folhaRaf = 0;
-  folha.classList.remove("arrastando");
-  folha.style.transform = "";
-  folhaScrim.style.opacity = "";
-  /* arrastar pra cima maximiza quando há configuração completa;
-     pra baixo fecha, por distância ou impulso */
-  if (folhaDy < -70 || (folhaDy < -32 && folhaVel < -0.55)) maximizarFolha();
-  else if (folhaDy > 90 || (folhaDy > 36 && folhaVel > 0.55)) fecharFolha();
-  folhaY = null; folhaDy = 0; folhaVel = 0;
-}, { passive: true });
+/* Arrasto do pop-up sem brigar com rolagem nem teclado:
+   - conteúdo rolado pra baixo = rolagem nativa, folha não se mexe;
+   - no topo, arrastar pra baixo trava o gesto (preventDefault) e só a
+     folha acompanha o dedo; pra cima só trava se houver maximizar,
+     senão também é rolagem nativa;
+   - enquanto arrasta/assenta/fecha, a altura do teclado (--kb) fica
+     congelada: visualViewport mudando no meio do gesto era o trincado
+     (bottom/max-height pulando junto com o transform). */
+let kbCongelado = false, kbPendente = null, kbTimer = 0;
+function congelarKb(ms = 0) {
+  kbCongelado = true;
+  clearTimeout(kbTimer);
+  if (ms) kbTimer = setTimeout(descongelarKb, ms);
+}
+function descongelarKb() {
+  clearTimeout(kbTimer);
+  kbCongelado = false;
+  if (kbPendente !== null && window.__synapseAplicarKb) {
+    const kb = kbPendente; kbPendente = null;
+    window.__synapseAplicarKb(kb);
+  }
+}
+function gestoFolha(el, veu, opcoes) {
+  let y0 = null, x0 = 0, dy = 0, raf = 0, travado = false, rolando = false;
+  let ultimoY = 0, ultimoT = 0, vel = 0, scroll0 = 0;
+  function pintar() {
+    raf = 0;
+    el.classList.add("arrastando");
+    el.style.transform = `translate3d(0,${dy}px,0)`;
+    if (veu) veu.style.opacity = String(dy > 0 ? Math.max(0, 1 - dy / 320) : 1);
+  }
+  function limpar(assentarMs) {
+    cancelAnimationFrame(raf); raf = 0;
+    el.classList.remove("arrastando");
+    el.style.transform = "";
+    if (veu) veu.style.opacity = "";
+    /* teclado só volta a mandar depois que a folha assentou/fechou */
+    if (assentarMs) congelarKb(assentarMs); else descongelarKb();
+    y0 = null; dy = 0; vel = 0; travado = false; rolando = false;
+  }
+  el.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1 || y0 !== null) { rolando = true; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
+    dy = 0; vel = 0; travado = false; rolando = false;
+    ultimoY = y0; ultimoT = performance.now();
+    scroll0 = opcoes.scrollTop();
+  }, { passive: true });
+  el.addEventListener("touchmove", e => {
+    if (y0 === null || rolando || e.touches.length !== 1) return;
+    const y = e.touches[0].clientY, x = e.touches[0].clientX;
+    const bruto = y - y0, dx = x - x0, agora = performance.now();
+    if (!travado) {
+      if (Math.abs(bruto) < 8 && Math.abs(dx) < 8) return;
+      const querFechar = bruto > 0 && scroll0 <= 0;
+      const querMaximizar = bruto < 0 && opcoes.podeMaximizar && opcoes.podeMaximizar();
+      if (Math.abs(dx) > Math.abs(bruto) || (!querFechar && !querMaximizar)) {
+        rolando = true; return; /* rolagem nativa, sem transform junto */
+      }
+      travado = true;
+      congelarKb();
+      /* cancela rolagem suave pendente do foco: ela brigava com o dedo */
+      if (window.__synapseCancelarFoco) window.__synapseCancelarFoco();
+    }
+    if (e.cancelable) e.preventDefault();
+    if (agora > ultimoT) {
+      const v = (y - ultimoY) / (agora - ultimoT);
+      vel = vel * .65 + v * .35;
+    }
+    ultimoY = y; ultimoT = agora;
+    dy = Math.max(-140, bruto);
+    if (!raf) raf = requestAnimationFrame(pintar);
+  }, { passive: false });
+  function terminar(cancelado) {
+    if (y0 === null) return;
+    if (!travado) { y0 = null; dy = 0; vel = 0; rolando = false; return; }
+    const d = dy, v = vel;
+    if (!cancelado && d < -70 || !cancelado && d < -32 && v < -0.55) {
+      limpar(460); opcoes.aoMaximizar && opcoes.aoMaximizar();
+    } else if (!cancelado && (d > 90 || d > 36 && v > 0.55)) {
+      limpar(460); opcoes.aoFechar();
+    } else limpar(460);
+  }
+  el.addEventListener("touchend", () => terminar(false), { passive: true });
+  el.addEventListener("touchcancel", () => terminar(true), { passive: true });
+}
+gestoFolha(folha, folhaScrim, {
+  scrollTop: () => folha.scrollTop,
+  podeMaximizar: () => !!folhaAoMaximizar,
+  aoMaximizar: maximizarFolha,
+  aoFechar: fecharFolha
+});
 
 
 /* teclado: nenhuma tela abre focando campo — foco só tocando no campo.
    A interface sobe com o teclado (visualViewport) sem cobrir campo nem botão. */
 (function adaptarTeclado() {
   const vv = window.visualViewport;
+  let focoTimer = 0;
+  function aplicar(kb) {
+    document.documentElement.style.setProperty("--kb", kb + "px");
+    document.body.classList.toggle("teclado-aberto", kb > 80);
+  }
+  window.__synapseAplicarKb = aplicar;
+  window.__synapseCancelarFoco = () => clearTimeout(focoTimer);
   function ajustar() {
     let kb = vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
     if (kb <= 80) kb = 0; /* barra do navegador não é teclado: pop-up fica ancorado embaixo */
-    document.documentElement.style.setProperty("--kb", kb + "px");
-    document.body.classList.toggle("teclado-aberto", kb > 80);
+    if (kbCongelado) { kbPendente = kb; return; }
+    aplicar(kb);
   }
   if (vv) { vv.addEventListener("resize", ajustar); vv.addEventListener("scroll", ajustar); }
   addEventListener("resize", ajustar);
   ajustar();
   document.addEventListener("focusin", e => {
     if (!e.target.matches("input,textarea")) return;
-    setTimeout(() => e.target.scrollIntoView({ block: "center", behavior: "smooth" }), 320);
+    clearTimeout(focoTimer);
+    /* sem scrollIntoView suave: com o teclado subindo ele recalculava a
+       cada quadro e a folha trincava. Só rola, de uma vez, se o campo
+       realmente ficou fora da área visível acima do teclado. */
+    focoTimer = setTimeout(() => {
+      if (document.activeElement !== e.target || kbCongelado) return;
+      const r = e.target.getBoundingClientRect();
+      const limite = (vv ? vv.offsetTop + vv.height : innerHeight) - 16;
+      const caixa = e.target.closest("#folha") || document.scrollingElement;
+      if (r.bottom > limite && caixa) caixa.scrollTop += r.bottom - limite;
+      else if (r.top < 12 && caixa) caixa.scrollTop -= 12 - r.top;
+    }, 340);
   });
+  document.addEventListener("focusout", () => clearTimeout(focoTimer));
 })();
 
 /* animação da escrita em todo campo de texto do Synapse — 29/12
@@ -678,6 +758,7 @@ seletorOverlay.innerHTML = `<div class="seletor-scrim" data-seletor-fechar></div
 document.body.appendChild(seletorOverlay);
 function fecharSeletor() {
   if (!seletorAbertoId) return;
+  congelarKb(460);
   seletorAbertoId = null;
   seletorOverlay.classList.remove("on");
   document.querySelectorAll("[data-seletor]").forEach(b => b.setAttribute("aria-expanded", "false"));
@@ -721,31 +802,13 @@ seletorOverlay.addEventListener("click", e => {
   vibrar("leve");
   fecharSeletor();
 });
-let seletorY = null, seletorDy = 0, seletorRaf = 0;
 const seletorPainel = seletorOverlay.querySelector(".seletor-painel");
 const seletorVeu = seletorOverlay.querySelector(".seletor-scrim");
-seletorPainel.addEventListener("touchstart", e => {
-  if (seletorOverlay.querySelector(".seletor-opcoes").scrollTop > 0) return;
-  seletorY = e.touches[0].clientY; seletorDy = 0;
-}, { passive: true });
-seletorPainel.addEventListener("touchmove", e => {
-  if (seletorY === null) return;
-  seletorDy = Math.max(0, e.touches[0].clientY - seletorY);
-  if (!seletorRaf) seletorRaf = requestAnimationFrame(() => {
-    seletorRaf = 0;
-    seletorPainel.classList.add("arrastando");
-    seletorPainel.style.transform = `translate3d(0,${seletorDy}px,0)`;
-    seletorVeu.style.opacity = String(Math.max(0, 1 - seletorDy / 320));
-  });
-}, { passive: true });
-seletorPainel.addEventListener("touchend", () => {
-  cancelAnimationFrame(seletorRaf); seletorRaf = 0;
-  seletorPainel.classList.remove("arrastando");
-  seletorPainel.style.transform = "";
-  seletorVeu.style.opacity = "";
-  if (seletorDy > 90) fecharSeletor();
-  seletorY = null; seletorDy = 0;
-}, { passive: true });
+gestoFolha(seletorPainel, seletorVeu, {
+  scrollTop: () => seletorOverlay.querySelector(".seletor-opcoes").scrollTop,
+  podeMaximizar: () => false,
+  aoFechar: fecharSeletor
+});
 document.addEventListener("click", e => {
   const botao = e.target.closest("[data-seletor]");
   if (botao) abrirSeletor(botao.dataset.seletor);
@@ -865,7 +928,11 @@ $("#handle").addEventListener("pointerdown", () => {
 }, { passive: true });
 
 let toqueX = null;
-addEventListener("touchstart", e => { toqueX = e.touches[0].clientX; }, { passive: true });
+addEventListener("touchstart", e => {
+  toqueX = (!folhaAberta && !seletorAbertoId &&
+    !e.target.closest("#folha,#seletor-overlay,#drawer"))
+    ? e.touches[0].clientX : null;
+}, { passive: true });
 addEventListener("touchend", e => {
   if (toqueX === null) return;
   const dx = e.changedTouches[0].clientX - toqueX;
@@ -1764,8 +1831,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           () => { estado[campo] = ""; chipsEl.innerHTML = chipsHTML(); });
         /* teclado inteiro à vista sem ele precisar rolar a folha */
         requestAnimationFrame(() => painelEl.scrollIntoView({
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-          block: "start" }));
+          behavior: "auto", block: "start" }));
       }
     }
     function desenharChecklist(focarUltimo = false) {
@@ -3450,7 +3516,7 @@ function ligarTecladoValor() {
       comecou = true; desenhar("sobe");
     });
     if (!folha.classList.contains("fin-transacao-dock"))
-      painel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      painel.scrollIntoView({ behavior: "auto", block: "nearest" });
     painel.addEventListener("click", ev => {
       const b = ev.target.closest("[data-valor-tecla]");
       if (!b) return;
