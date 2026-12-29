@@ -675,8 +675,6 @@ body:not(.teclado-aberto) #folha .salvar{position:static;box-shadow:none}
 .tarefas-lista .tarefa-item{margin-left:calc(var(--nivel,0)*22px)}
 .tarefas-lista .tarefa-item.filha{margin-left:calc(var(--nivel,0)*22px);background:#050505}
 .tarefa-acoes-arvore{display:flex;align-items:center;gap:2px;flex:none}
-.tarefa-mais-sub{width:34px;height:34px;border:1px solid #262626;border-radius:50%;color:#a8a8a8;font-size:18px;font-weight:300;line-height:1;transition:transform .18s var(--suave),background-color .25s,color .25s}
-.tarefa-mais-sub:active{background:#fff;color:#000;transform:scale(.92)}
 .tarefa-recolher{width:34px;height:34px;color:#8a8a8a;font-size:19px;line-height:1;transition:transform .3s var(--suave),color .25s}
 .tarefa-recolher.recolhida{transform:rotate(-90deg)}
 .tarefa-recolher:active{color:#fff}
@@ -687,8 +685,6 @@ body:not(.teclado-aberto) #folha .salvar{position:static;box-shadow:none}
 .det-editar{border:1px solid #2e2e2e;border-radius:999px;padding:10px 18px;font-size:10.5px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:#d8d8d8;transition:background-color .25s,color .25s,transform .18s var(--suave)}
 .det-editar:active{background:#fff;color:#000;transform:scale(.95)}
 .det-titulo.feito{color:#4a4a4a;text-decoration:line-through}
-.det-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
-.det-chip{border:1px solid #242424;border-radius:999px;padding:8px 14px;font-size:12px;color:#a8a8a8;letter-spacing:.03em}
 .det-notas{margin-top:18px;color:#8a8a8a;font-size:15px;font-weight:300;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .det-check{margin-top:28px}
 .det-check-texto{flex:1;min-width:0;color:#e8e8e8;font-size:16.5px;font-weight:300;padding:8px 0}
@@ -704,12 +700,6 @@ body:not(.teclado-aberto) #folha .salvar{position:static;box-shadow:none}
 .det-sub-abrir .nome{display:block;font-size:16px;font-weight:300;color:#f0f0f0;line-height:1.35}
 .det-sub.feito .nome{color:#4a4a4a;text-decoration:line-through}
 .det-sub-abrir .quando{display:block;font-size:12px;color:#666;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.det-nova-sub{display:flex;align-items:center;gap:14px;margin-top:18px}
-.det-nova-sub input{flex:1;min-width:0;background:none;border:0;border-bottom:1px solid #2a2a2a;color:#fff;font:300 17px Manrope,sans-serif;padding:10px 0;outline:none;transition:border-color .3s}
-.det-nova-sub input:focus{border-bottom-color:#fff}
-.det-nova-sub input::placeholder{color:#3d3d3d}
-.det-nova-sub button{flex:none;border:1px dashed #2e2e2e;border-radius:999px;padding:11px 18px;font-size:10.5px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:#a8a8a8}
-.det-nova-sub button:active{background:#fff;color:#000;border-color:#fff}
 @media (max-width:380px){
   .tarefas-lista .tarefa-item,.tarefas-lista .tarefa-item.filha{margin-left:calc(var(--nivel,0)*14px)}
   .det-sub{margin-left:calc(var(--nivel,0)*14px)}
@@ -815,8 +805,6 @@ body.toast-on #app.home.home-centro{padding-top:0}
 .tk-lista .sub-progresso{display:block;height:3px;background:#1c1c1c;border-radius:3px;margin-top:8px;overflow:hidden}
 .tk-lista .sub-progresso>span{display:block;height:100%;background:#fff;border-radius:3px;transition:width .5s var(--saida)}
 .tk-lista .tarefa-acoes-arvore{display:flex;flex-direction:column;gap:4px;align-items:center}
-.tk-lista .tarefa-mais-sub{width:30px;height:30px;border:1px solid #222;border-radius:50%;color:#888;font-size:16px;line-height:1;transition:all .2s}
-.tk-lista .tarefa-mais-sub:active{background:#fff;color:#000;transform:scale(.92)}
 .tk-lista .tarefa-recolher{width:30px;height:26px;color:#777;font-size:17px;transition:transform .35s var(--saida)}
 .tk-lista .tarefa-recolher.recolhida{transform:rotate(-90deg)}
 .tk-vazio{text-align:center;padding:70px 20px 110px}
@@ -829,8 +817,6 @@ body.toast-on #app.home.home-centro{padding-top:0}
 .tk-fab:active{transform:scale(.9)}
 /* detalhe limpo */
 .det .folha-titulo{font-size:32px;font-weight:250;line-height:1.2}
-.det-chips{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 6px}
-.det-chip{padding:7px 13px;border:1px solid #222;border-radius:999px;font-size:12.5px;color:#aaa;font-weight:300}
 .det-sub{display:flex;align-items:flex-start;gap:13px;background:#090909;border:1px solid #171717;border-radius:17px;padding:15px 14px;margin-top:9px;margin-left:calc(var(--nivel,0)*18px)}
 .det-sub .marca{width:24px;height:24px;border:1.5px solid #333;border-radius:50%;flex:none;color:#000;display:flex;align-items:center;justify-content:center;font-size:12px}
 .det-sub.feito .marca{background:#fff;border-color:#fff}
@@ -838,9 +824,6 @@ body.toast-on #app.home.home-centro{padding-top:0}
 .det-sub-abrir .nome{font-size:15.5px;color:#eee;font-weight:350;line-height:1.35}
 .det-sub.feito .nome{color:#4a4a4a;text-decoration:line-through}
 .det-sub-abrir .quando{font-size:12px;color:#666}
-.det-nova-sub{display:flex;gap:10px;margin-top:16px}
-.det-nova-sub input{flex:1;background:#0a0a0a;border:1px solid #1e1e1e;border-radius:999px;padding:13px 18px;color:#fff;font-size:14.5px;outline:0;min-width:0}
-.det-nova-sub button{flex:none;padding:0 18px;border-radius:999px;background:#fff;color:#000;font-size:13.5px}
 @media (prefers-reduced-motion:reduce){.tk-fab,.tk-vistas button,.tk-lista .tarefa-item{transition:none}}
 .tk-lista .tarefa-abrir .quando{white-space:normal;overflow:visible;text-overflow:clip}
 .tk-lista .prio-alta{display:none}
@@ -883,7 +866,6 @@ html,body,*,*::before,*::after{scrollbar-width:none!important;-ms-overflow-style
 .meta-atrasada{color:#a06a62}
 .meta-icone svg{width:12px;height:12px;flex:none}
 .meta-icone span{font-size:11.5px}
-.tk-lista .tarefa-mais-sub{width:28px;height:28px;border:0;color:#666;font-size:17px}
 .tk-lista .tarefa-recolher{width:28px;height:24px;color:#666}
 .det-sub{background:#070707;border-color:#131313;border-radius:15px;padding:14px}
 .det-sub-abrir{gap:4px}
@@ -994,7 +976,6 @@ button:active{transform:scale(.98);transition-duration:.07s}
 .tk-fab:active{transform:scale(.93)}
 .tarefa-item:active .marca,.habito-item:active .marca,.rotina-item:active .marca{transform:scale(1.08)}
 .tk-vistas button{transition:color .25s,background-color .25s,border-color .25s,transform .2s var(--suave)}
-.tk-lista .tarefa-mais-sub{transition:background-color .22s,color .22s,transform .2s var(--suave)}
 
 /* progresso anda com scaleX/width suave, sem salto */
 .tk-progresso>span,.sub-progresso>span,.tk-lista .sub-progresso>span{transition:width .55s var(--saida)}
@@ -1061,23 +1042,6 @@ body.toast-on #app{translate:none!important}
 .tk-lista .tarefa-acoes-arvore{flex-direction:row;align-items:center;gap:2px}
 .tk-lista .tarefa-item,.det-sub{overflow:hidden}
 .tk-lista .tarefa-abrir,.det-sub-abrir{min-width:0}
-.tarefa-mais-sub{flex:none;width:30px;height:30px;border:1px solid #232323;border-radius:50%;
-  color:#9a9a9a;font-size:17px;font-weight:300;line-height:1;display:flex;align-items:center;justify-content:center;
-  transition:background-color .22s,color .22s,border-color .22s,transform .18s var(--saida)}
-.tarefa-mais-sub:active{background:#fff;color:#000;border-color:#fff;transform:scale(.92)}
-/* nova subtarefa: campo limpo + botão circular discreto, sem pílula branca */
-.det-nova-sub{display:flex;align-items:center;gap:10px;margin-top:16px}
-.det-nova-sub input{flex:1;min-width:0;height:48px;background:#0a0a0a;border:1px solid #1e1e1e;
-  border-radius:999px;padding:0 18px;color:#fff;font:300 15px Manrope,sans-serif;outline:none;
-  transition:border-color .25s}
-.det-nova-sub input:focus{border-color:#3a3a3a}
-.det-nova-sub input::placeholder{color:#3d3d3d}
-.det-nova-sub button{flex:none;width:48px;height:48px;padding:0;border:1px solid #2a2a2a;border-radius:50%;
-  background:#111;color:#fff;font-size:22px;font-weight:300;line-height:1;letter-spacing:0;text-transform:none;
-  display:flex;align-items:center;justify-content:center;
-  transition:background-color .22s,color .22s,border-color .22s,opacity .22s,transform .18s var(--saida)}
-.det-nova-sub button:disabled{opacity:.32}
-.det-nova-sub button:not(:disabled):active{background:#fff;color:#000;border-color:#fff;transform:scale(.92)}
 
 /* ===== desempenho — 29/12 =====
    Análise profunda: animações só transform/opacity (GPU), nada de
@@ -1167,3 +1131,308 @@ button{transition:transform .2s var(--saida),opacity .2s}
 #drawer .grupo-chev .icone-seta{width:18px;height:18px}
 #drawer-close .chev .icone-seta{width:19px;height:19px}
 #handle .chev{display:none!important}
+
+/* ===== detalhe: balõezinhos embaixo — 29/12 (pacote v46) =====
+   Visualizar e fazer primeiro: título, checklist, subtarefas.
+   Lista/horário/recorrência/lembrete descem pra baixo, pequenos e
+   apagados, antes de concluir. Sem sombra, sem glow, cor só no
+   ponto de prioridade. */
+.det-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:30px}
+.det-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #1d1d1d;
+  border-radius:999px;padding:6px 11px;font-size:11.5px;font-weight:300;
+  color:#7d7d7d;letter-spacing:.02em;line-height:1.25}
+.det-chip svg{width:12px;height:12px;flex:none;color:#5c5c5c}
+.det-chip-pri-alta::before,.det-chip-pri-media::before,.det-chip-pri-baixa::before{
+  content:"";width:6px;height:6px;border-radius:50%;flex:none}
+.det-chip-pri-alta::before{background:#e5484d}
+.det-chip-pri-media::before{background:#e8a13a}
+.det-chip-pri-baixa::before{background:#4a9eda}
+.det .tf-salvar{margin-top:22px}
+
+/* ===== concluir tarefa: animação suave premium, sem elástico — v47 =====
+   círculo preenche, ✓ se desenha, nome risca e apaga, card assenta;
+   se sai da vista, colapsa suave e os de baixo sobem sem salto */
+.marca-check{width:14px;height:14px;fill:none;stroke:#000;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.marca-check path{stroke-dasharray:16;stroke-dashoffset:16;animation:check-desenha .34s var(--saida) .12s forwards}
+@keyframes check-desenha{to{stroke-dashoffset:0}}
+@keyframes marca-assenta{from{transform:scale(.84)}to{transform:scale(1)}}
+.tarefa-item.concluindo,.det-sub.concluindo,.tf-item.concluindo{pointer-events:none}
+.tarefa-item.concluindo .marca,.det-sub.concluindo .marca,.tf-item.concluindo .tf-item-marca{
+  background:#fff;border-color:#fff;animation:marca-assenta .42s var(--saida) both}
+.nome-texto,.det-check-texto{
+  background-image:linear-gradient(#5a5a5a,#5a5a5a);background-repeat:no-repeat;
+  background-position:0 58%;background-size:0% 1px;
+  transition:color .45s var(--suave),background-size .45s var(--saida) .08s}
+.concluindo .nome-texto,.concluindo .det-check-texto{color:#4a4a4a;background-size:100% 1px}
+.tarefa-item.concluindo .quando,.det-sub.concluindo .quando{opacity:.3;transition:opacity .42s var(--suave)}
+.tarefa-item.concluindo,.det-sub.concluindo{border-color:#101010;transition:border-color .45s var(--suave)}
+.det-titulo{background-image:linear-gradient(#5a5a5a,#5a5a5a);background-repeat:no-repeat;
+  background-position:0 58%;background-size:0% 1.5px;
+  transition:color .45s var(--suave),background-size .48s var(--saida) .05s}
+.det-titulo.concluindo-nome{width:fit-content;color:#4a4a4a;background-size:100% 1.5px}
+#det-concluir.concluindo-btn{opacity:.75;transform:scale(.99);pointer-events:none;
+  transition:opacity .4s var(--suave),transform .4s var(--saida)}
+.saindo{overflow:hidden;transition:height .42s var(--saida),opacity .34s var(--suave),
+  transform .42s var(--saida),margin .42s var(--saida),padding .42s var(--saida),border-width .42s var(--saida)}
+.saindo.saiu{height:0!important;opacity:0;transform:translateX(16px);
+  padding-top:0;padding-bottom:0;margin-top:0;margin-bottom:-8px;border-width:0}
+@media (prefers-reduced-motion:reduce){
+  .marca-check path{animation:none;stroke-dashoffset:0}
+  .tarefa-item.concluindo .marca,.det-sub.concluindo .marca,.tf-item.concluindo .tf-item-marca{animation:none}
+  .nome-texto,.det-check-texto,.det-titulo,.saindo{transition:none}
+}
+
+/* ===== pop-up refinado com desfoque atrás — 29/12 (pacote v48) =====
+   Desfoque estático no fundo (raio fixo, nunca animado): quem anima
+   é só a opacidade do véu, no compositor. Véu mais leve pra o
+   desfoque aparecer; folha sólida (sem segundo desfoque por cima).
+   Fechado, o véu está hidden/sem .on: custo zero. Sem suporte a
+   backdrop-filter, volta o véu escuro de antes. Sem sombra. */
+#folha-scrim,#scrim,.seletor-scrim{
+  background:rgba(0,0,0,.44);
+  -webkit-backdrop-filter:blur(14px) saturate(115%);
+  backdrop-filter:blur(14px) saturate(115%)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  #folha-scrim,#scrim,.seletor-scrim{background:rgba(0,0,0,.68)}}
+#folha{background:#0b0b0b;border-top:1px solid #262626;
+  border-radius:28px 28px 0 0}
+.folha-alca{width:40px;height:4px;border-radius:999px;background:#383838}
+.seletor-painel{background:#0b0b0b;border-top:1px solid #262626}
+@media (prefers-reduced-transparency:reduce){
+  #folha-scrim,#scrim,.seletor-scrim{
+    background:rgba(0,0,0,.68);
+    -webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* ===== subtarefa só no modo editar — 29/12 (pacote v49) =====
+   Detalhe e lista são visualizar e fazer: sem botão de nova
+   subtarefa. Adicionar subtarefa (e checklist) é no formulário
+   de edição; as novas ficam encenadas e só nascem ao salvar. */
+.tf-subs{margin-top:34px}
+.tf-sub-existente .tf-item-marca,.tf-sub-nova .tf-item-marca{
+  display:flex;align-items:center;justify-content:center;flex:none}
+.tf-sub-titulo{flex:1;min-width:0;color:#e8e8e8;font-size:16.5px;
+  font-weight:300;padding:8px 0;word-break:break-word}
+.tf-sub-existente.feito .tf-sub-titulo{color:#4a4a4a;text-decoration:line-through}
+
+/* ===== botão do menu integrado à página — 29/12 (pacote v50) =====
+   Sai a alça vertical colada na borda esquerda, que ficava por cima
+   do conteúdo da Home. O menu vira botão no topo, alinhado à margem
+   da página e à mesma altura do Personalizar; toda tela reserva a
+   faixa do topo, então nenhum texto passa por baixo dele. Mesmo
+   desenho dos cards: fundo escuro, borda fina, sem sombra/glow. */
+#app,#app.home,#app.home.home-centro,
+body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
+  padding-top:calc(72px + env(safe-area-inset-top))}
+.home-personalizar{top:calc(17px + env(safe-area-inset-top));right:var(--margem)}
+#handle{
+  left:var(--margem);top:calc(12px + env(safe-area-inset-top));
+  width:44px;height:44px;padding:0;transform:none;
+  display:flex;align-items:center;justify-content:center;
+  border:1px solid #202020;border-radius:15px;background:#080808;color:#d8d8d8;
+  animation:menu-botao-entra .7s var(--saida) .35s backwards;
+  transition:transform .18s var(--saida),background-color .22s,border-color .22s,color .22s}
+#handle svg{width:21px;height:21px;display:block}
+#handle:active{transform:scale(.96);background:#111;border-color:#303030;color:#fff}
+#handle:focus-visible{outline:1px solid #4a4a4a;outline-offset:3px}
+@keyframes menu-botao-entra{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+/* notificação desce pra baixo da faixa do botão, sem cobrir o menu */
+#toast{top:calc(68px + env(safe-area-inset-top))!important}
+@media (prefers-reduced-motion:reduce){#handle{animation:none}}
+
+/* ===== menu em linhas soltas — 29/12 (pacote v51) =====
+   Escolha dele entre os 10 exemplos: sem caixa, círculo ou fundo.
+   Só duas linhas brancas soltas no topo esquerdo, alinhadas à
+   margem da página e ao Personalizar da Home. O alvo de toque
+   continua grande (48×48), mas invisível. Vale pra todas as
+   áreas: o botão é global e toda tela já reserva a faixa do
+   topo (72px + safe-area), então nenhum título/texto passa
+   por baixo dele. Sem sombra, sem glow. */
+#handle{
+  left:var(--margem);top:calc(8px + env(safe-area-inset-top));
+  width:48px;height:48px;padding:0;transform:none;
+  display:flex;align-items:center;justify-content:flex-start;
+  border:0;border-radius:0;background:transparent;color:#f2f2f2;
+  animation:menu-botao-entra .7s var(--saida) .35s backwards;
+  transition:transform .18s var(--saida),opacity .2s,color .2s}
+#handle svg{width:30px;height:24px;display:block;overflow:visible}
+#handle:active{transform:scale(.94);background:transparent;border:0;color:#fff;opacity:.72}
+#handle:focus-visible{outline:1px solid #4a4a4a;outline-offset:4px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){#handle{animation:none;transition:none}}
+
+/* ===== pop-ups refinados por completo — 29/12 (pacote v52) =====
+   Pedido dele: não é só desfocar. Menu, folha (todas as áreas:
+   tarefa, detalhe, hábito, journal, objetivo, captura, personalizar,
+   confirmar) e seletor viram um sistema só — mesmo fundo, mesma
+   borda, mesmo raio, mesma alça, mesmo ritmo de abertura/fecho.
+   Atrás de qualquer um, a página desfoca (menu incluído).
+   Desempenho: desfoque estático (raio fixo, nunca animado); quem
+   anima é transform/opacity no compositor. Fechado, véu hidden:
+   custo zero. Sem sombra, sem glow, sem elástico. */
+:root{
+  --popup-fundo:linear-gradient(180deg,#0e0e0e,#090909);
+  --popup-borda:#282828;
+  --popup-raio:30px;
+  --popup-veu:rgba(0,0,0,.48);
+  --popup-desfoque:blur(18px) saturate(125%) brightness(.92);
+}
+
+/* --- véu: desfoque atrás de menu, folha e seletor, no mesmo ritmo --- */
+#scrim,#folha-scrim,.seletor-scrim{
+  background:var(--popup-veu);
+  -webkit-backdrop-filter:var(--popup-desfoque);
+  backdrop-filter:var(--popup-desfoque);
+  transition:opacity .3s var(--suave)}
+#scrim.on,#folha-scrim.on,#seletor-overlay.on .seletor-scrim{
+  transition:opacity .44s var(--saida)}
+#scrim{visibility:hidden;transition:opacity .3s var(--suave),visibility 0s .34s}
+#scrim.on{visibility:visible;transition:opacity .44s var(--saida)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  #scrim,#folha-scrim,.seletor-scrim{background:rgba(0,0,0,.7)}}
+@media (prefers-reduced-transparency:reduce){
+  #scrim,#folha-scrim,.seletor-scrim{background:rgba(0,0,0,.7);
+    -webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* --- menu: mesmo acabamento da folha, cantos arredondados --- */
+#drawer{
+  width:min(84vw,332px);
+  background:var(--popup-fundo);
+  border-right:1px solid var(--popup-borda);
+  border-radius:0 var(--popup-raio) var(--popup-raio) 0;
+  padding:calc(24px + env(safe-area-inset-top)) 28px
+          calc(24px + env(safe-area-inset-bottom));
+  transition:transform .38s var(--suave),visibility 0s .42s}
+#drawer.on{transition:transform .5s var(--saida)}
+#drawer .home-link{padding-bottom:26px;color:#6a6a6a}
+#drawer .mod{font-size:38px;padding:11px 0}
+#drawer .sub{font-size:18.5px;padding:8px 0}
+#drawer .subitens-inner{padding-left:24px}
+#drawer-close{
+  right:14px;width:44px;height:44px;padding:0;gap:0;
+  align-items:center;justify-content:center;
+  border:1px solid #262626;border-radius:50%;background:#101010;color:#9a9a9a;
+  transition:transform .18s var(--saida),color .2s,border-color .2s,background-color .2s}
+#drawer-close:active{transform:translateY(-50%) scale(.94);color:#fff;border-color:#3a3a3a}
+#drawer-close .chev{display:flex}
+#drawer-close .icone-seta{width:18px;height:18px}
+/* cascata do menu no mesmo ritmo da folha */
+#drawer.on .home-link{transition-delay:.07s}
+#drawer.on .grupo:nth-child(2){transition-delay:.13s}
+#drawer.on .grupo:nth-child(3){transition-delay:.19s}
+
+/* --- folha e seletor: um painel só --- */
+#folha,.seletor-painel{
+  background:var(--popup-fundo);
+  border-top:1px solid var(--popup-borda);
+  border-radius:var(--popup-raio) var(--popup-raio) 0 0;
+  padding:12px 20px calc(24px + env(safe-area-inset-bottom))}
+#folha{max-height:min(90dvh,calc(100dvh - var(--kb,0px) - 14px));
+  transition:transform .38s var(--suave)}
+#folha.on{transition:transform .52s var(--saida)}
+#folha.arrastando{transition:none}
+.seletor-painel{max-height:min(82dvh,calc(100dvh - var(--kb,0px) - 14px));
+  transition:transform .38s var(--suave)}
+#seletor-overlay.on .seletor-painel{transition:transform .5s var(--saida)}
+.seletor-painel.arrastando{transition:none}
+.folha-alca{width:38px;height:4px;border-radius:999px;background:#3d3d3d;margin:4px auto 20px}
+
+/* topo da folha: título e fechar alinhados, fechar discreto */
+.folha-topo{align-items:center}
+.folha-titulo,.tf .folha-titulo,.det .folha-titulo{
+  font-size:32px;font-weight:250;letter-spacing:-.02em;line-height:1.18}
+.folha-fechar{
+  width:40px;height:40px;font-size:13px;color:#9a9a9a;
+  border:1px solid #262626;background:#101010;
+  transition:transform .18s var(--saida),color .2s,border-color .2s,background-color .2s}
+.folha-fechar:active{transform:scale(.94);color:#fff;border-color:#3a3a3a;background:#161616}
+
+/* conteúdo entra em cascata curta enquanto o painel sobe */
+#folha-conteudo.conteudo-entra>*{animation-duration:.55s}
+#folha-conteudo.conteudo-entra>*:nth-child(1){animation-delay:.06s}
+#folha-conteudo.conteudo-entra>*:nth-child(2){animation-delay:.11s}
+#folha-conteudo.conteudo-entra>*:nth-child(3){animation-delay:.16s}
+#folha-conteudo.conteudo-entra>*:nth-child(n+4){animation-delay:.21s}
+
+/* dentro da folha: campos, cápsulas e painéis no mesmo desenho */
+#folha .form{gap:24px}
+#folha .form label{color:#666}
+#folha .form input,#folha textarea,#folha .form .seletor{
+  border-bottom:1px solid #262626;padding-top:10px;padding-bottom:10px}
+#folha .form input:focus,#folha textarea:focus{border-bottom-color:#fff}
+#folha .capsulas button,#folha .tipo button,#folha .tf-opcao{
+  border:1px solid #262626;background:#0f0f0f;color:#a8a8a8}
+#folha .capsulas button:active,#folha .tipo button.on,#folha .tf-opcao.on{
+  background:#fff;color:#000;border-color:#fff}
+#folha .tf-chip{border-color:#262626;background:#0f0f0f;border-radius:18px}
+#folha .tf-chip.on{background:#fff;border-color:#fff}
+#folha .tf-painel{
+  border:1px solid #222;border-radius:24px;background:#0e0e0e;padding:20px 18px}
+#folha .tf-painel-inner{animation-duration:.42s}
+#folha .salvar,#folha .tf-salvar{
+  border-radius:999px;padding-top:17px;padding-bottom:17px}
+#folha .det-sub{background:#0e0e0e;border-color:#1e1e1e;border-radius:18px}
+#folha .det-chip{border-color:#242424;background:#0f0f0f}
+#folha .personalizar-item{border-bottom-color:#1c1c1c}
+#folha .personalizar-ordem button{border-color:#262626;background:#101010}
+#folha .personalizar-alternar{border-color:#2a2a2a;background:#0f0f0f}
+#folha .personalizar-alternar:active{background:#fff;color:#000;border-color:#fff}
+
+/* seletor: título, opções em cascata, marca limpa */
+.seletor-titulo{margin:2px 0 14px;color:#777}
+.seletor-opcao{
+  padding:16px 2px;border-bottom:1px solid #1c1c1c;font-size:19px;
+  animation:bloco-entra .45s var(--saida) both;
+  animation-delay:calc(min(var(--i,0),7)*35ms + 60ms)}
+.seletor-opcao:active{opacity:.55}
+.seletor-opcao.on{color:#fff}
+.seletor-opcao:not(.on){color:#c8c8c8}
+.seletor-marca{width:22px;height:22px;border-color:#3d3d3d;
+  transition:border-color .2s,background-color .2s,transform .2s var(--saida)}
+.seletor-opcao.on .seletor-marca{border-color:#fff;background:#fff;transform:scale(1.05)}
+.seletor-opcao.on .seletor-marca::after{background:#000;width:9px;height:9px}
+
+/* notificação: linha aprovada, agora sobre véu desfocado curto */
+#toast{
+  background:linear-gradient(to bottom,rgba(0,0,0,.82),rgba(0,0,0,.55) 68%,transparent)!important;
+  -webkit-backdrop-filter:blur(10px);
+  backdrop-filter:blur(10px)}
+@media (prefers-reduced-transparency:reduce){
+  #toast{-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* camadas só enquanto anima */
+#drawer.on,#folha.on,#seletor-overlay.on .seletor-painel{will-change:transform}
+#scrim.on,#folha-scrim.on,#seletor-overlay.on .seletor-scrim{will-change:opacity}
+
+@media (prefers-reduced-motion:reduce){
+  #drawer,#drawer.on,#folha,#folha.on,.seletor-painel,
+  #seletor-overlay.on .seletor-painel,#scrim,#folha-scrim,.seletor-scrim{
+    transition:none}
+  .seletor-opcao,#folha-conteudo.conteudo-entra>*{animation:none}
+}
+
+/* ===== pop-ups sem vidro — 29/12 (pacote v54) =====
+   Correção dele: nada de efeito vidro, reflexo ou gradiente.
+   Preto e branco sólido; o único efeito que fica é o desfoque
+   da página atrás do pop-up (blur puro, sem saturate/brightness,
+   que davam o tom de vidro). Painel, menu, seletor e miolo da
+   folha em preto sólido #000, borda fina, branco só no ativo. */
+:root{
+  --popup-fundo:#000;
+  --popup-borda:#262626;
+  --popup-veu:rgba(0,0,0,.55);
+  --popup-desfoque:blur(18px);
+}
+#drawer,#folha,.seletor-painel{background:#000}
+#drawer-close,.folha-fechar{background:#000;border-color:#262626}
+#drawer-close:active,.folha-fechar:active{background:#000;border-color:#fff}
+#folha .capsulas button,#folha .tipo button,#folha .tf-opcao,
+#folha .tf-chip,#folha .tf-painel,#folha .det-sub,#folha .det-chip,
+#folha .personalizar-ordem button,#folha .personalizar-alternar{
+  background:#000;border-color:#262626}
+#folha .capsulas button:active,#folha .tipo button.on,#folha .tf-opcao.on,
+#folha .tf-chip.on,#folha .personalizar-alternar:active{
+  background:#fff;color:#000;border-color:#fff}
+/* notificação: preto sólido, sem gradiente de vidro */
+#toast{
+  background:#000!important;
+  -webkit-backdrop-filter:blur(10px);
+  backdrop-filter:blur(10px)}
