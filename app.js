@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:23 */
+/* SYNAPSE_VERSAO:24 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -81,7 +81,7 @@ function fecharFolha() {
   setTimeout(() => { folha.hidden = true; folhaScrim.hidden = true; folhaConteudo.innerHTML = ""; }, 470);
 }
 folhaScrim.addEventListener("click", fecharFolha);
-addEventListener("keydown", e => { if (e.key === "Escape") { fecharFolha(); fecharMenu(); } });
+addEventListener("keydown", e => { if (e.key !== "Escape") return; if (seletorAbertoId) { fecharSeletor(); return; } fecharFolha(); fecharMenu(); });
 let folhaY = null, folhaDy = 0, folhaRaf = 0, folhaUltimoY = 0, folhaUltimoT = 0, folhaVel = 0;
 folha.addEventListener("touchstart", e => {
   if (folha.scrollTop > 0) return;
@@ -108,6 +108,79 @@ folha.addEventListener("touchend", () => {
   if (folhaDy > 90 || (folhaDy > 36 && folhaVel > 0.55)) fecharFolha();
   folhaY = null; folhaDy = 0; folhaVel = 0;
 }, { passive: true });
+
+/* seletor próprio preto/branco: nada de lista nativa marrom do Android.
+   O valor fica num input hidden com o mesmo id, então salvar continua igual. */
+const seletores = new Map();
+function seletorHTML(id, titulo, opcoes, valor) {
+  const ops = opcoes.map(([v, r]) => [String(v), String(r)]);
+  seletores.set(id, { titulo, opcoes: ops });
+  const atual = ops.find(([v]) => v === String(valor ?? "")) || ops[0] || ["", ""];
+  return `<div><label id="${id}-rotulo">${esc(titulo)}</label>` +
+    `<button type="button" class="seletor" data-seletor="${id}" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="${id}-rotulo">` +
+    `<span class="seletor-texto">${esc(atual[1])}</span><span class="seletor-seta" aria-hidden="true">⌄</span></button>` +
+    `<input type="hidden" id="${id}" value="${esc(atual[0])}"></div>`;
+}
+let seletorAbertoId = null;
+const seletorOverlay = document.createElement("div");
+seletorOverlay.id = "seletor-overlay";
+seletorOverlay.hidden = true;
+seletorOverlay.innerHTML = `<div class="seletor-scrim" data-seletor-fechar></div>
+  <div class="seletor-painel" role="listbox" aria-modal="true">
+    <div class="folha-alca" aria-hidden="true"></div>
+    <div class="seletor-titulo"></div>
+    <div class="seletor-opcoes"></div>
+  </div>`;
+document.body.appendChild(seletorOverlay);
+function fecharSeletor() {
+  if (!seletorAbertoId) return;
+  seletorAbertoId = null;
+  seletorOverlay.classList.remove("on");
+  document.querySelectorAll("[data-seletor]").forEach(b => b.setAttribute("aria-expanded", "false"));
+  setTimeout(() => { if (!seletorAbertoId) seletorOverlay.hidden = true; }, 340);
+}
+function abrirSeletor(id) {
+  const def = seletores.get(id);
+  const campo = document.getElementById(id);
+  if (!def || !campo) return;
+  vibrar("leve");
+  seletorAbertoId = id;
+  seletorOverlay.querySelector(".seletor-titulo").textContent = def.titulo;
+  seletorOverlay.querySelector(".seletor-painel").setAttribute("aria-label", def.titulo);
+  seletorOverlay.querySelector(".seletor-opcoes").innerHTML = def.opcoes.map(([v, r]) => `
+    <button type="button" class="seletor-opcao ${v === campo.value ? "on" : ""}" role="option"
+      aria-selected="${v === campo.value}" data-seletor-valor="${esc(v)}">
+      <span>${esc(r)}</span><span class="seletor-marca" aria-hidden="true"></span>
+    </button>`).join("");
+  seletorOverlay.hidden = false;
+  document.querySelectorAll("[data-seletor]").forEach(b =>
+    b.setAttribute("aria-expanded", String(b.dataset.seletor === id)));
+  requestAnimationFrame(() => requestAnimationFrame(() => seletorOverlay.classList.add("on")));
+  const marcada = seletorOverlay.querySelector(".seletor-opcao.on");
+  if (marcada) setTimeout(() => marcada.scrollIntoView({ block: "center" }), 60);
+}
+seletorOverlay.addEventListener("click", e => {
+  if (e.target.closest("[data-seletor-fechar]")) { fecharSeletor(); return; }
+  const opcao = e.target.closest("[data-seletor-valor]");
+  if (!opcao || !seletorAbertoId) return;
+  const id = seletorAbertoId;
+  const campo = document.getElementById(id);
+  const botao = document.querySelector(`[data-seletor="${id}"]`);
+  const def = seletores.get(id);
+  const escolhida = def.opcoes.find(([v]) => v === opcao.dataset.seletorValor);
+  if (campo && escolhida) {
+    campo.value = escolhida[0];
+    if (botao) botao.querySelector(".seletor-texto").textContent = escolhida[1];
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+    campo.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  vibrar("leve");
+  fecharSeletor();
+});
+document.addEventListener("click", e => {
+  const botao = e.target.closest("[data-seletor]");
+  if (botao) abrirSeletor(botao.dataset.seletor);
+});
 
 /* rodapé: data e hora discretas */
 function relogio() {
@@ -470,29 +543,20 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas) {
       <div><label for="tf-titulo">Tarefa</label><input id="tf-titulo" autocomplete="off" placeholder="Título da tarefa" value="${esc(t.titulo)}"></div>
       <div><label for="tf-notas">Notas</label><textarea id="tf-notas" class="mini" placeholder="Notas">${esc(t.notas)}</textarea></div>
       <div class="form-dupla">
-        <div><label for="tf-lista">Lista</label><select id="tf-lista">${listasTarefas().map(l =>
-          `<option value="${l.id}" ${t.lista === l.id ? "selected" : ""}>${esc(l.nome)}</option>`).join("")}</select></div>
-        <div><label for="tf-prioridade">Prioridade</label><select id="tf-prioridade">${Object.entries(PRIORIDADES).map(([v, r]) =>
-          `<option value="${v}" ${t.prioridade === v ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+        ${seletorHTML("tf-lista", "Lista", listasTarefas().map(l => [l.id, l.nome]), t.lista)}
+        ${seletorHTML("tf-prioridade", "Prioridade", Object.entries(PRIORIDADES), t.prioridade)}
       </div>
-      <div><label for="tf-pai">Subtarefa de</label><select id="tf-pai">
-        <option value="">Nenhuma, tarefa principal</option>
-        ${maes.map(m => `<option value="${m.id}" ${t.pai === m.id ? "selected" : ""}>${esc(m.titulo)}</option>`).join("")}
-      </select></div>
+      ${seletorHTML("tf-pai", "Subtarefa de", [["", "Nenhuma, tarefa principal"], ...maes.map(m => [m.id, m.titulo])], t.pai)}
       <div class="form-tripla">
         <div><label for="tf-data">Data</label><input id="tf-data" type="date" value="${esc(t.data)}"></div>
         <div><label for="tf-hora">Hora</label><input id="tf-hora" type="time" value="${esc(t.hora)}"></div>
         <div><label for="tf-fim">Fim</label><input id="tf-fim" type="time" value="${esc(t.fim)}"></div>
       </div>
       <div class="form-dupla">
-        <div><label for="tf-recorrencia">Repete</label><select id="tf-recorrencia">${Object.entries(RECORRENCIAS).map(([v, r]) =>
-          `<option value="${v}" ${t.recorrencia === v ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+        ${seletorHTML("tf-recorrencia", "Repete", Object.entries(RECORRENCIAS), t.recorrencia)}
         <div><label for="tf-intervalo">A cada</label><input id="tf-intervalo" type="number" min="1" max="99" value="${Number(t.intervalo) || 1}"></div>
       </div>
-      <div><label for="tf-lembrete">Lembrete</label><select id="tf-lembrete">
-        ${[["", "Sem lembrete"], ["0", "Na hora"], ["5", "5 min antes"], ["15", "15 min antes"], ["30", "30 min antes"], ["60", "1 hora antes"], ["1440", "1 dia antes"]]
-          .map(([v, r]) => `<option value="${v}" ${String(t.lembrete ?? "") === v ? "selected" : ""}>${r}</option>`).join("")}
-      </select></div>
+      ${seletorHTML("tf-lembrete", "Lembrete", [["", "Sem lembrete"], ["0", "Na hora"], ["5", "5 min antes"], ["15", "15 min antes"], ["30", "30 min antes"], ["60", "1 hora antes"], ["1440", "1 dia antes"]], String(t.lembrete ?? ""))}
       <div><label for="tf-checklist">Checklist, um item por linha</label>
       <textarea id="tf-checklist" class="mini" placeholder="Item 1&#10;Item 2">${esc((t.checklist || []).map(c => (c.feito ? "✓ " : "") + c.texto).join("\n"))}</textarea></div>
     </div>
@@ -761,11 +825,7 @@ function abrirHabito(id = "") {
     <p class="quando historico-legenda">Últimos 28 dias. Tocar num dia corrige o registro.</p>` : ""}
     <div class="form">
       <div><label for="h-nome">Hábito</label><input id="h-nome" autocomplete="off" placeholder="Nome do hábito" value="${esc(h.nome)}"></div>
-      <div><label for="h-freq">Frequência</label><select id="h-freq">
-        <option value="diaria" ${h.freqTipo === "diaria" ? "selected" : ""}>Todo dia</option>
-        <option value="dias" ${h.freqTipo === "dias" ? "selected" : ""}>Dias da semana</option>
-        <option value="vezes" ${h.freqTipo === "vezes" ? "selected" : ""}>Vezes por semana</option>
-      </select></div>
+      ${seletorHTML("h-freq", "Frequência", [["diaria", "Todo dia"], ["dias", "Dias da semana"], ["vezes", "Vezes por semana"]], h.freqTipo)}
       <div id="h-dias-bloco" ${h.freqTipo === "dias" ? "" : "hidden"}><label>Dias</label>
         <div class="capsulas dias-semana">${nomesDias.map(([d, r]) =>
           `<button type="button" data-dia-semana="${d}" class="${(h.dias || []).includes(d) ? "on" : ""}">${r}</button>`).join("")}</div></div>
