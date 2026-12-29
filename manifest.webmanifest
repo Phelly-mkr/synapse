@@ -1,1 +1,26 @@
-{"background_color": "#000000", "description": "Sistema operacional da vida. Segundo cérebro.", "display": "standalone", "icons": [{"purpose": "any", "sizes": "any", "src": "icon.svg", "type": "image/svg+xml"}, {"purpose": "maskable", "sizes": "any", "src": "icon.svg", "type": "image/svg+xml"}], "lang": "pt-BR", "name": "Synapse", "orientation": "portrait", "scope": ".", "short_name": "Synapse", "start_url": ".", "theme_color": "#000000"}
+{
+  "background_color": "#000000",
+  "description": "Sistema operacional da vida. Segundo cérebro.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "icon.svg",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "any",
+      "src": "icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "lang": "pt-BR",
+  "name": "Synapse",
+  "orientation": "portrait",
+  "scope": ".",
+  "short_name": "Synapse",
+  "start_url": ".",
+  "theme_color": "#000000"
+}
