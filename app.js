@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:31 */
+/* SYNAPSE_VERSAO:32 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -773,7 +773,7 @@ function itemTarefaHTML(t, idx, todas, nivel = 0, opcoes = {}) {
   const prog = progressoSubtarefas(todas, t);
   const pct = prog.total ? Math.round(prog.feitas / prog.total * 100) : 0;
   return `
-  <div class="item tarefa-item ${t.feito ? "feito" : ""} ${nivel ? "filha" : ""} ${t.prioridade === "alta" && !t.feito ? "prio-alta-item" : ""}" style="--i:${Math.min(idx, 8)};--nivel:${Math.min(nivel, 5)}">
+  <div class="item tarefa-item pri-${t.prioridade} ${t.feito ? "feito" : ""} ${nivel ? "filha" : ""} ${t.prioridade === "alta" && !t.feito ? "prio-alta-item" : ""}" style="--i:${Math.min(idx, 8)};--nivel:${Math.min(nivel, 5)}">
     <button class="marca tarefa-marca ${t.id === ultimoConcluido ? "pop" : ""}" data-marcar="${t.id}" aria-label="${t.feito ? "Desmarcar" : "Concluir"} ${esc(t.titulo)}">${t.feito ? "✓" : ""}</button>
     <button class="tarefa-abrir" data-abrir="${t.id}">
       <span class="nome">${t.prioridade === "alta" ? '<span class="prio-alta" aria-hidden="true">!</span> ' : ""}${esc(t.titulo)}</span>
@@ -864,36 +864,34 @@ function telaTarefas() {
     atrasadas ? `${atrasadas} atrasada${atrasadas > 1 ? "s" : ""}` : "",
     feitasHoje ? `${feitasHoje} concluída${feitasHoje > 1 ? "s" : ""} hoje` : ""
   ].filter(Boolean).join(" · ");
+  const totalHoje = pendentesHoje + feitasHoje;
+  const pctHoje = totalHoje ? Math.round(feitasHoje / totalHoje * 100) : 0;
   app.innerHTML = `
-    <div class="tela-topo">
-      <div>
-        <div class="kick">Rotina</div>
-        <h1 class="big titulo">Tarefas.</h1>
-        <p class="tela-resumo">${esc(resumo)}</p>
-      </div>
-      <div class="tela-contagem" aria-hidden="true"><strong>${pendentesHoje}</strong><span>hoje</span></div>
+    <div class="tk-topo">
+      <div class="tk-topo-linha"><span class="kick">Rotina</span><span class="tk-data">${esc(fmtData(hoje))}</span></div>
+      <h1 class="tk-titulo">Tarefas</h1>
+      <div class="tk-progresso"><span style="width:${pctHoje}%"></span></div>
+      <p class="tk-resumo">${esc(resumo)}</p>
     </div>
-    <div class="busca-caixa">
-      <span class="busca-icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span>
+    <div class="busca-caixa tk-busca">
+      <span class="busca-icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span>
       <input id="t-busca" class="busca" type="search" autocomplete="off" placeholder="Buscar" value="${esc(tarefaBusca)}" aria-label="Buscar tarefa, lista ou nota">
     </div>
-    <div class="tabs vistas">${vistas.map(([id, r]) =>
+    <div class="tabs vistas tk-vistas">${vistas.map(([id, r]) =>
       `<button data-vista="${id}" class="${tarefaVista === id ? "on" : ""}">${r}</button>`).join("")}</div>
-    <div class="tabs listas-filtro">
-      <button data-lista="todas" class="${tarefaListaFiltro === "todas" ? "on" : ""}">Todas as listas</button>
+    <div class="tabs listas-filtro tk-listas">
+      <button data-lista="todas" class="${tarefaListaFiltro === "todas" ? "on" : ""}">Todas</button>
       ${listasTarefas().map(l => `<button data-lista="${l.id}" class="${tarefaListaFiltro === l.id ? "on" : ""}">${esc(l.nome)}</button>`).join("")}
       <button id="t-listas" class="lista-nova">+ Lista</button>
     </div>
-    ${arvore.total ? `<div class="lista tarefas-lista${animarListaTarefas ? " lista-entra" : ""}">${arvore.html}</div>`
-      : `<div class="vazio tarefas-vazio">${tarefaBusca ? "Nenhum resultado." : "Nenhuma tarefa."}</div>`}
-    <div class="tarefas-rodape">
-      <button class="salvar salvar-compacto" id="t-nova">+&nbsp; Nova tarefa</button>
-      <div class="acoes acoes-secundarias">
-        <button id="voltar-home">‹&nbsp;&nbsp;Home</button>
-        ${tarefaVista !== "concluidas" ? `<button id="t-concluidas">${mostrarConcluidas ? "Ocultar concluídas" : "Mostrar concluídas"}</button>` : ""}
-        ${"Notification" in window && Notification.permission === "default" ? `<button id="t-avisos">Ativar lembretes</button>` : ""}
-      </div>
-    </div>`;
+    ${arvore.total ? `<div class="lista tarefas-lista tk-lista${animarListaTarefas ? " lista-entra" : ""}">${arvore.html}</div>`
+      : `<div class="tk-vazio"><div class="tk-vazio-circulo">✓</div><p>${tarefaBusca ? "Nenhum resultado." : "Nada por aqui."}</p><span>${tarefaBusca ? "Tente outra busca." : "Toque em + para criar."}</span></div>`}
+    <div class="tk-secundarias">
+      <button id="voltar-home">‹ Home</button>
+      ${tarefaVista !== "concluidas" ? `<button id="t-concluidas">${mostrarConcluidas ? "Ocultar concluídas" : "Concluídas"}</button>` : ""}
+      ${"Notification" in window && Notification.permission === "default" ? `<button id="t-avisos">Lembretes</button>` : ""}
+    </div>
+    <button class="tk-fab" id="t-nova" aria-label="Nova tarefa">+</button>`;
   const busca = $("#t-busca");
   busca.addEventListener("input", () => {
     tarefaBusca = busca.value;

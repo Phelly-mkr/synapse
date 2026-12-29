@@ -779,3 +779,71 @@ body.toast-on #app.home.home-centro{padding-top:0}
   .sub-arvore.animando .tarefa-item,.sub-arvore.animando .det-sub{animation:none}
   .sub-arvore{transition:none}
 }
+
+/* ===== nova tela de tarefas: limpa, respirando, premium — 29/12 ===== */
+.tk-topo{padding:10px 2px 0}
+.tk-topo-linha{display:flex;justify-content:space-between;align-items:center}
+.tk-data{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#555}
+.tk-titulo{font-size:44px;font-weight:200;letter-spacing:-.02em;line-height:1.05;margin:10px 0 18px;color:#fff}
+.tk-progresso{height:2px;background:#1a1a1a;border-radius:2px;overflow:hidden}
+.tk-progresso>span{display:block;height:100%;background:#fff;border-radius:2px;transition:width .6s var(--saida)}
+.tk-resumo{font-size:13px;color:#777;margin:12px 0 0;font-weight:300}
+.tk-busca{margin-top:26px;background:#0a0a0a;border:1px solid #1c1c1c;border-radius:999px;padding:0 18px;height:48px;display:flex;align-items:center;gap:10px}
+.tk-busca .busca{background:none;border:0;outline:0;color:#fff;font-size:15px;width:100%;font-weight:300}
+.tk-busca .busca-icone{color:#555;display:flex}
+.tk-vistas{margin-top:22px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.tk-vistas::-webkit-scrollbar,.tk-listas::-webkit-scrollbar{display:none}
+.tk-vistas button{flex:none;padding:9px 16px;border-radius:999px;border:1px solid #222;color:#999;font-size:13px;font-weight:400;transition:all .25s var(--suave)}
+.tk-vistas button.on{background:#fff;color:#000;border-color:#fff}
+.tk-vistas button:active{transform:scale(.96)}
+.tk-listas{margin-top:14px;display:flex;gap:18px;overflow-x:auto;scrollbar-width:none}
+.tk-listas button{flex:none;padding:4px 0;color:#666;font-size:13px;border-bottom:1px solid transparent;transition:color .25s,border-color .25s}
+.tk-listas button.on{color:#fff;border-bottom-color:#fff}
+.tk-listas .lista-nova{color:#555}
+.tk-lista{margin-top:26px;display:flex;flex-direction:column;gap:10px;padding-bottom:110px}
+.tk-lista .tarefa-item{background:#090909;border:1px solid #181818;border-radius:20px;padding:18px 16px;display:flex;align-items:flex-start;gap:14px;position:relative;transition:border-color .25s,transform .18s var(--suave)}
+.tk-lista .tarefa-item:active{transform:scale(.99)}
+.tk-lista .tarefa-item::before{content:"";position:absolute;left:0;top:20px;bottom:20px;width:2px;border-radius:2px;background:transparent}
+.tk-lista .tarefa-item.pri-alta::before{background:#ff4d4d}
+.tk-lista .tarefa-item.pri-media::before{background:#ffb020}
+.tk-lista .tarefa-item.pri-baixa::before{background:#4da3ff}
+.tk-lista .tarefa-item.filha{background:#050505;border-color:#121212;padding:14px 14px}
+.tk-lista .tarefa-item .marca{width:26px;height:26px;border:1.5px solid #333;border-radius:50%;flex:none;color:#000;font-size:13px;display:flex;align-items:center;justify-content:center;transition:all .25s var(--pop);margin-top:1px}
+.tk-lista .tarefa-item.feito .marca{background:#fff;border-color:#fff}
+.tk-lista .tarefa-abrir{flex:1;text-align:left;min-width:0;display:flex;flex-direction:column;gap:5px}
+.tk-lista .tarefa-abrir .nome{font-size:16.5px;font-weight:350;color:#f2f2f2;line-height:1.35;word-break:break-word}
+.tk-lista .tarefa-item.feito .nome{color:#4a4a4a;text-decoration:line-through}
+.tk-lista .tarefa-abrir .quando{font-size:12px;color:#666;font-weight:300;line-height:1.5}
+.tk-lista .sub-progresso{display:block;height:3px;background:#1c1c1c;border-radius:3px;margin-top:8px;overflow:hidden}
+.tk-lista .sub-progresso>span{display:block;height:100%;background:#fff;border-radius:3px;transition:width .5s var(--saida)}
+.tk-lista .tarefa-acoes-arvore{display:flex;flex-direction:column;gap:4px;align-items:center}
+.tk-lista .tarefa-mais-sub{width:30px;height:30px;border:1px solid #222;border-radius:50%;color:#888;font-size:16px;line-height:1;transition:all .2s}
+.tk-lista .tarefa-mais-sub:active{background:#fff;color:#000;transform:scale(.92)}
+.tk-lista .tarefa-recolher{width:30px;height:26px;color:#777;font-size:17px;transition:transform .35s var(--saida)}
+.tk-lista .tarefa-recolher.recolhida{transform:rotate(-90deg)}
+.tk-vazio{text-align:center;padding:70px 20px 110px}
+.tk-vazio-circulo{width:56px;height:56px;margin:0 auto 18px;border:1px solid #222;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#555;font-size:20px}
+.tk-vazio p{font-size:17px;font-weight:300;color:#ccc;margin:0}
+.tk-vazio span{display:block;font-size:13px;color:#666;margin-top:8px}
+.tk-secundarias{display:flex;gap:22px;padding:0 2px 120px}
+.tk-secundarias button{color:#666;font-size:13px;padding:6px 0}
+.tk-fab{position:fixed;right:20px;bottom:calc(28px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;background:#fff;color:#000;font-size:30px;font-weight:300;line-height:1;box-shadow:0 12px 32px rgba(0,0,0,.65);z-index:40;transition:transform .2s var(--pop)}
+.tk-fab:active{transform:scale(.9)}
+/* detalhe limpo */
+.det .folha-titulo{font-size:32px;font-weight:250;line-height:1.2}
+.det-chips{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 6px}
+.det-chip{padding:7px 13px;border:1px solid #222;border-radius:999px;font-size:12.5px;color:#aaa;font-weight:300}
+.det-sub{display:flex;align-items:flex-start;gap:13px;background:#090909;border:1px solid #171717;border-radius:17px;padding:15px 14px;margin-top:9px;margin-left:calc(var(--nivel,0)*18px)}
+.det-sub .marca{width:24px;height:24px;border:1.5px solid #333;border-radius:50%;flex:none;color:#000;display:flex;align-items:center;justify-content:center;font-size:12px}
+.det-sub.feito .marca{background:#fff;border-color:#fff}
+.det-sub-abrir{flex:1;text-align:left;display:flex;flex-direction:column;gap:4px;min-width:0}
+.det-sub-abrir .nome{font-size:15.5px;color:#eee;font-weight:350;line-height:1.35}
+.det-sub.feito .nome{color:#4a4a4a;text-decoration:line-through}
+.det-sub-abrir .quando{font-size:12px;color:#666}
+.det-nova-sub{display:flex;gap:10px;margin-top:16px}
+.det-nova-sub input{flex:1;background:#0a0a0a;border:1px solid #1e1e1e;border-radius:999px;padding:13px 18px;color:#fff;font-size:14.5px;outline:0;min-width:0}
+.det-nova-sub button{flex:none;padding:0 18px;border-radius:999px;background:#fff;color:#000;font-size:13.5px}
+@media (prefers-reduced-motion:reduce){.tk-fab,.tk-vistas button,.tk-lista .tarefa-item{transition:none}}
+.tk-lista .tarefa-abrir .quando{white-space:normal;overflow:visible;text-overflow:clip}
+.tk-lista .prio-alta{display:none}
+.tk-progresso{background:#222}
