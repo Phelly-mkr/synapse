@@ -2607,8 +2607,9 @@ h1.titulo{margin-top:10px;line-height:1.08}
 /* gráfico: altura útil, sem faixa morta */
 .fin-grafico{height:148px;margin-top:26px}
 .fin-colunas{height:112px}
-/* pendente em amarelo destacado, nunca verde/vermelho */
-.fin-valor.pendente{color:#f5c518;font-weight:600}
+/* v117: valor verde/vermelho sempre; pendente só relógio amarelo.
+   Transferência segue amarela. */
+.fin-valor.transferencia{color:#f5c518}
 
 /* calendário de Transações (mockup aprovado 29/12) + mês centralizado */
 .fin-mes-nav span{flex:1;text-align:center;min-width:0}
@@ -2645,14 +2646,13 @@ h1.titulo{margin-top:10px;line-height:1.08}
 .fin-agenda-total b{font-weight:500}
 .fin-agenda-total b.receita{color:#34d399}
 .fin-agenda-total b.despesa{color:#f87171}
-.fin-agenda-total b.pendente{color:#f5c518}
 @media (prefers-reduced-motion:reduce){.fin-cal-dia{transition:none}}
 
 /* ===== v114: relógio pendente, topo do Resumo e overscroll ===== */
 .fin-pendente-relogio{display:inline-flex;align-items:center;justify-content:center;
   width:15px;height:15px;vertical-align:middle;transform:translateY(-1px);color:#f5c518}
 .fin-pendente-relogio svg{width:15px;height:15px;display:block}
-.fin-item>.fin-valor.pendente{align-self:flex-start;line-height:1.2;
+.fin-item>.fin-valor{align-self:flex-start;line-height:1.2;
   font-variant-numeric:tabular-nums lining-nums;transform:none}
 #app.fin-resumo-tela{padding-top:calc(44px + env(safe-area-inset-top,0px))}
 .fin-resumo-tela .fin-saldo-grande{line-height:1.16;padding-top:4px;overflow:visible}
@@ -2798,3 +2798,5 @@ body:has(.tk-fab) #foot,body:has(.fin-resumo-mais) #foot{
 @media (max-width:380px){
   #app.fin-resumo-tela .fin-resumo-mais{right:22px}
 }
+
+/* ===== v117: valor colorido por tipo, relógio amarelo no pendente ===== */

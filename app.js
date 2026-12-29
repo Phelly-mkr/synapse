@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:116 */
+/* SYNAPSE_VERSAO:117 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -3314,8 +3314,10 @@ function finGastoCategoria(f, categoriaId, mes) {
     .filter(t => t.tipo === "despesa" && t.status !== "pendente" && ids.has(t.categoriaId))
     .reduce((s, t) => s + t.valor, 0);
 }
-const finValorHTML = (v, tipo, pendente = false) =>
-  `<span class="fin-valor ${pendente ? "pendente" : tipo || (v < 0 ? "despesa" : "")}">${v < 0 ? "−" : tipo === "receita" ? "+" : ""}R$ ${brl(Math.abs(v))}</span>`;
+/* v117: valor sempre verde (receita) ou vermelho (despesa), mesmo
+   pendente — pendente quem marca é só o relógio amarelo. */
+const finValorHTML = (v, tipo) =>
+  `<span class="fin-valor ${tipo || (v < 0 ? "despesa" : "")}">${v < 0 ? "−" : tipo === "receita" ? "+" : ""}R$ ${brl(Math.abs(v))}</span>`;
 
 function finTopo(titulo, sub = "") {
   return `<div class="kick">Finanças</div>
@@ -3366,8 +3368,8 @@ function finTransacaoItemHTML(f, t, idx, mascarar = false) {
     <span class="quando">${detalhe}</span>${finCupomSelosHTML(t)}</span>
     ${mascarar ? `<span class="fin-valor">R$ •••</span>`
       : t.tipo === "transferencia"
-      ? `<span class="fin-valor${t.status === "pendente" ? " pendente" : ""}">R$ ${brl(t.valor)}</span>`
-      : finValorHTML(t.tipo === "receita" ? t.valor : -t.valor, t.tipo, t.status === "pendente")}
+      ? `<span class="fin-valor transferencia">R$ ${brl(t.valor)}</span>`
+      : finValorHTML(t.tipo === "receita" ? t.valor : -t.valor, t.tipo)}
   </button>`;
 }
 function ligarFinTransacoes(f, aoMudar) {
@@ -4099,14 +4101,13 @@ function telaFinTransacoes() {
     const dt = new Date(g.data + "T12:00:00");
     const total = g.itens.reduce((soma, t) => soma +
       (t.tipo === "receita" ? t.valor : t.tipo === "despesa" ? -t.valor : 0), 0);
-    const temPendente = g.itens.some(t => t.status === "pendente");
     return `<section class="fin-agenda-grupo${g.data === finDiaSel ? " sel" : ""}" data-fin-grupo="${g.data}">
       <div class="fin-agenda-data"><span class="num">${dt.getDate()}</span>
         <span class="sem">${dt.toLocaleDateString("pt-BR", { weekday: "long" }).replace("-feira", "")}</span></div>
       <div class="fin-agenda-itens">
         ${g.itens.map((t, i) => finTransacaoItemHTML(f, t, i)).join("")}
         <div class="fin-agenda-total"><span>Total do dia</span>
-          <b class="${temPendente ? "pendente" : total < 0 ? "despesa" : "receita"}">${total < 0 ? "−" : "+"}R$ ${brl(Math.abs(total))}</b></div>
+          <b class="${total < 0 ? "despesa" : "receita"}">${total < 0 ? "−" : "+"}R$ ${brl(Math.abs(total))}</b></div>
       </div></section>`;
   }).join("");
   app.innerHTML = `
