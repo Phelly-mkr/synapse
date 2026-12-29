@@ -1755,7 +1755,7 @@ body:has(#app.fin-resumo-tela) #foot{display:none}
 .fin-resumo-tela .fin-linha-datas span:nth-child(4){text-align:center}
 .fin-resumo-tela .fin-linha-datas span:last-child{text-align:right}
 .fin-resumo-tela .fin-contas-resumo{margin-top:0;padding-top:48px}
-.fin-contas-resumo h2{font-size:22px;line-height:1.3;font-weight:300;margin-bottom:10px}
+.fin-contas-resumo h2,.fin-transacoes-resumo h2{font-size:22px;line-height:1.3;font-weight:300;margin-bottom:10px}
 .fin-conta-resumo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;
   column-gap:16px;align-items:center;width:100%;padding:11px 0;text-align:left;
   border-bottom:1px solid #1b1b1b;
@@ -1768,6 +1768,14 @@ body:has(#app.fin-resumo-tela) #foot{display:none}
 .fin-conta-resumo strong{font-size:17px;line-height:1.4;font-weight:300;
   text-align:right;white-space:nowrap}
 .fin-resumo-vazio{color:#666;font-size:14px;line-height:1.5;padding:11px 0}
+/* transações recentes do mês em foco, logo abaixo das contas:
+   mesmo item da tela Transações, tocar abre a edição */
+.fin-transacoes-resumo{margin-top:40px}
+.fin-transacoes-resumo .fin-lista-resumo{margin-top:0}
+.fin-transacoes-resumo .fin-item{padding:12px 0}
+.fin-transacoes-resumo .fin-item .nome{font-size:16px;line-height:1.4;font-weight:300;color:#ddd}
+.fin-transacoes-resumo .fin-item .quando{font-size:12px;line-height:1.45;color:#777;letter-spacing:.01em}
+.fin-transacoes-resumo .fin-valor{font-size:16px;font-weight:300}
 .fin-resumo-rodape{display:flex;justify-content:flex-end;align-items:center;margin-top:28px}
 .fin-resumo-mais{width:60px;height:60px;border-radius:50%;background:#fff;color:#000;
   display:flex;align-items:center;justify-content:center;font-size:36px;line-height:1;
@@ -1782,7 +1790,7 @@ body:has(#app.fin-resumo-tela) #foot{display:none}
   .fin-resumo-tela .fin-saldo-centavos{font-size:30px}
 }
 @media (prefers-reduced-motion:reduce){
-  #app.fin-resumo-tela>*,.fin-conta-resumo{animation:none}
+  #app.fin-resumo-tela>*,.fin-conta-resumo,.fin-transacoes-resumo .fin-item{animation:none}
   .fin-resumo-mes button,.fin-conta-resumo,.fin-resumo-mais{transition:none}
 }
 

@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:110 */
+/* SYNAPSE_VERSAO:111 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -3102,7 +3102,7 @@ function finCupomSelosHTML(t){
     : '<span class="fin-selo lida">Nota lida</span>');
   return '<span class="fin-selos">'+selos.join("")+'</span>';
 }
-function finTransacaoItemHTML(f, t, idx) {
+function finTransacaoItemHTML(f, t, idx, mascarar = false) {
   const contas = t.tipo === "transferencia"
     ? [finContaNome(f, t.contaId), finContaNome(f, t.contaDestinoId)].filter(Boolean).join(" → ")
     : finContaNome(f, t.contaId);
@@ -3117,7 +3117,8 @@ function finTransacaoItemHTML(f, t, idx) {
   return `<button class="item fin-item" style="--i:${idx}" data-fin-transacao="${t.id}">
     <span class="fin-item-texto"><span class="nome">${esc(t.descricao || rotulo)}</span>
     <span class="quando">${esc(detalhe)}</span>${finCupomSelosHTML(t)}</span>
-    ${t.tipo === "transferencia"
+    ${mascarar ? `<span class="fin-valor">R$ •••</span>`
+      : t.tipo === "transferencia"
       ? `<span class="fin-valor">R$ ${brl(t.valor)}</span>`
       : finValorHTML(t.tipo === "receita" ? t.valor : -t.valor, t.tipo)}
   </button>`;
@@ -3339,6 +3340,10 @@ function telaFinResumo() {
   const previsto = finSaldoPrevistoMes(f, mes);
   const mascara = v => cfg.privadoAtivo ? "R$ •••" : "R$ " + brl(v);
   const nomeMes = FIN_MESES[Number(mes.slice(5, 7)) - 1];
+  const recentes = finTransMes(f, mes)
+    .map((t, i) => [t, i])
+    .sort((a, b) => (b[0].data + b[0].hora).localeCompare(a[0].data + a[0].hora) || b[1] - a[1])
+    .slice(0, 5).map(([t]) => t);
   app.innerHTML = `
     <div class="fin-resumo-topo">
       <span aria-hidden="true"></span>
@@ -3374,6 +3379,13 @@ function telaFinResumo() {
         : `<div class="fin-resumo-vazio">${f.contas.length
             ? "Nenhuma conta ativa." : "Nenhuma conta cadastrada."}</div>`}
     </section>
+    <section class="fin-transacoes-resumo">
+      <h2>Transações</h2>
+      ${recentes.length
+        ? `<div class="lista fin-lista-resumo">${recentes.map((t, i) =>
+            finTransacaoItemHTML(f, t, i, cfg.privadoAtivo)).join("")}</div>`
+        : `<div class="fin-resumo-vazio">Nenhuma transação em ${nomeMes}.</div>`}
+    </section>
     <div class="fin-resumo-rodape">
       <button class="fin-resumo-mais acesso-rapido" id="fin-nova-transacao"
         aria-label="Adicionar receita, despesa ou transferência"
@@ -3404,6 +3416,7 @@ function telaFinResumo() {
   }
   app.querySelectorAll("[data-fin-conta-resumo]").forEach(b =>
     b.addEventListener("click", () => abrirFormConta(b.dataset.finContaResumo, telaFinResumo)));
+  ligarFinTransacoes(f, telaFinResumo);
   $("#fin-nova-transacao").addEventListener("click", e =>
     abrirOpcoesNovaTransacao(telaFinResumo, e.currentTarget));
 }
