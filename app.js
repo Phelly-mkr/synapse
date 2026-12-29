@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:56 */
+/* SYNAPSE_VERSAO:59 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -838,8 +838,9 @@ function novaTarefaBase(p = {}) {
     id: uid(), titulo: "", notas: "", lista: "entrada", pai: "",
     data: "", hora: "", fim: "", prioridade: "nenhuma",
     checklist: [], recorrencia: "nenhuma", intervalo: 1,
-    lembrete: "", lembretes: [], feito: false, feitoEm: "", ordem: Date.now(), lembreteDisparado: "", lembretesDisparados: []
+    lembrete: "", lembretes: [], persistente: false, feito: false, feitoEm: "", ordem: Date.now(), lembreteDisparado: "", lembretesDisparados: []
   }, p);
+  base.persistente = !!base.persistente;
   base.lembretes = lembretesTarefa(base);
   base.lembrete = base.lembretes.length ? String(base.lembretes[0]) : "";
   if (!Array.isArray(base.lembretesDisparados)) base.lembretesDisparados = base.lembreteDisparado ? [base.lembreteDisparado] : [];
@@ -1255,7 +1256,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
   const estado = {
     data: t.data || "", hora: t.hora || "", fim: t.fim || "",
     recorrencia: t.recorrencia || "nenhuma", intervalo: Math.max(1, Number(t.intervalo) || 1),
-    lembretes: lembretesTarefa(t), prioridade: t.prioridade || "nenhuma",
+    lembretes: lembretesTarefa(t), persistente: !!t.persistente, prioridade: t.prioridade || "nenhuma",
     lista: t.lista || "entrada", pai: t.pai || "",
     checklist: (t.checklist || []).map(c => ({ texto: c.texto || "", feito: !!c.feito })),
     novasSubtarefas: []
@@ -1301,9 +1302,9 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         ["fim", "Fim", estado.fim || "—"],
         ["recorrencia", "Repete", estado.recorrencia === "nenhuma" ? "Não repete"
           : RECORRENCIAS[estado.recorrencia] + (estado.intervalo > 1 ? " · a cada " + estado.intervalo : "")],
-        ["lembrete", "Lembretes", !estado.lembretes.length ? "Sem lembrete"
+        ["lembrete", "Lembretes", (!estado.lembretes.length ? "Sem lembrete"
           : estado.lembretes.length <= 2 ? estado.lembretes.map(rotuloLembreteMin).join(" · ")
-          : estado.lembretes.length + " lembretes"],
+          : estado.lembretes.length + " lembretes") + (estado.persistente && estado.lembretes.length ? " · persistente" : "")],
         ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]],
         ["lista", "Lista", nomeLista(estado.lista)],
         ["pai", "Subtarefa de", estado.pai ? (todas.find(m => m.id === estado.pai) || {}).titulo || "Principal" : "Principal"]
@@ -1362,6 +1363,16 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           `<button type="button" class="lemb-ativo" data-lembrete-remover="${m}">${rotuloLembreteMin(m)}<span aria-hidden="true">✕</span></button>`).join("")}</div>` : ""}
         <div class="tf-opcoes">${LEMBRETES.map(m =>
           `<button type="button" class="tf-opcao ${estado.lembretes.includes(m) ? "on" : ""}" data-lembrete-toggle="${m}">${rotuloLembreteMin(m)}</button>`).join("")}</div>
+        <div class="lemb-custom lemb-tipo">
+          <span>Notificação</span>
+          <div class="tf-opcoes">
+            <button type="button" class="tf-opcao ${!estado.persistente ? "on" : ""}" data-notif-tipo="normal">Normal</button>
+            <button type="button" class="tf-opcao ${estado.persistente ? "on" : ""}" data-notif-tipo="persistente">Persistente</button>
+          </div>
+          <p class="lemb-tipo-nota">${estado.persistente
+            ? "Pop-up na tela e som tocando até concluir ou adiar."
+            : "Só a notificação, sem pop-up e sem som insistente."}</p>
+        </div>
         <div class="lemb-custom">
           <span>Personalizado</span>
           <div class="tf-intervalo lemb-stepper">
@@ -1372,7 +1383,8 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           <div class="tf-opcoes">${[["min", "min"], ["hora", "horas"], ["dia", "dias"]].map(([u, r]) =>
             `<button type="button" class="tf-opcao ${lembreteCustom.unidade === u ? "on" : ""}" data-lembrete-unidade="${u}">${r}</button>`).join("")}</div>
           <button type="button" class="tf-add-item lemb-adicionar" data-lembrete-adicionar>+&nbsp; Adicionar lembrete</button>
-        </div>`;
+        </div>
+`;
       if (painelAberto === "prioridade") return opcoesHTML("prioridade", Object.entries(PRIORIDADES));
       if (painelAberto === "lista") return opcoesHTML("lista", listasTarefas().map(l => [l.id, l.nome]));
       if (painelAberto === "pai") return opcoesHTML("pai", [["", "Nenhuma, tarefa principal"], ...maes.map(m => [m.id, rotuloPai(m)])]);
@@ -1449,6 +1461,8 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         estado.intervalo = Math.min(99, Math.max(1, estado.intervalo + Number(intervalo.dataset.intervalo)));
         vibrar("leve"); desenhar(); return;
       }
+      const notifTipo = e.target.closest("[data-notif-tipo]");
+      if (notifTipo) { estado.persistente = notifTipo.dataset.notifTipo === "persistente"; vibrar("leve"); desenhar(); return; }
       const lembRemover = e.target.closest("[data-lembrete-remover]");
       if (lembRemover) { estado.lembretes = estado.lembretes.filter(m => m !== Number(lembRemover.dataset.lembreteRemover)); vibrar("leve"); desenhar(); return; }
       const lembToggle = e.target.closest("[data-lembrete-toggle]");
@@ -1520,7 +1534,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         lista: estado.lista, prioridade: estado.prioridade, pai: estado.pai,
         data: estado.data, hora: estado.hora, fim: estado.fim,
         recorrencia: estado.recorrencia, intervalo: estado.intervalo,
-        lembretes: estado.lembretes, lembrete: estado.lembretes.length ? String(estado.lembretes[0]) : "", lembretesDisparados: [],
+        lembretes: estado.lembretes, persistente: estado.persistente, lembrete: estado.lembretes.length ? String(estado.lembretes[0]) : "", lembretesDisparados: [],
         checklist: estado.checklist.map(c => ({ texto: c.texto.trim(), feito: c.feito })).filter(c => c.texto),
         lembreteDisparado: ""
       };
@@ -1597,7 +1611,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
       chips.push({ texto: RECORRENCIAS[t.recorrencia].toLowerCase(), icone: ICONES_META.repete });
     const lems = lembretesTarefa(t);
     if (lems.length)
-      chips.push({ texto: "lembrete " + lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", "), icone: ICONES_META.sino });
+      chips.push({ texto: "lembrete " + lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", ") + (t.persistente ? " · persistente" : ""), icone: ICONES_META.sino });
 
     function ramo(sub, nivel) {
       const filhas = filhasDe(todas, sub.id);
@@ -2042,7 +2056,7 @@ function agendarAlarmesNativos() {
     lembretesTarefa(t).forEach(m => {
       const disparar = new Date(`${t.data}T${t.hora}:00`).getTime() - m * 60000;
       if (disparar > agora && disparar < limite)
-        itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(t.data) + " · " + t.hora, tipo: "tarefa", itemId: t.id });
+        itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(t.data) + " · " + t.hora, tipo: "tarefa", itemId: t.id, persistente: !!t.persistente });
     });
   });
   const listaHabitos = habitos();
@@ -2054,7 +2068,7 @@ function agendarAlarmesNativos() {
       lembretesHabito(h).forEach(hora => {
         const disparar = new Date(`${dia}T${hora}:00`).getTime();
         if (disparar > agora && disparar < limite)
-          itens.push({ quando: disparar, titulo: h.nome, sub: "hábito de hoje", tipo: "habito", itemId: h.id });
+          itens.push({ quando: disparar, titulo: h.nome, sub: "hábito de hoje", tipo: "habito", itemId: h.id, persistente: false });
       });
     });
   }
