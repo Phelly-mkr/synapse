@@ -1122,3 +1122,19 @@ button{transition:transform .2s var(--saida),opacity .2s}
 @media (prefers-reduced-motion:reduce){
   #app.tela-entra,#app.tela-entra>*,#app.tela-entra .lista .item,.lista-entra .item{animation:none}
 }
+
+/* ===== pré-carregamento do menu — 29/12 (pacote v41) =====
+   Uma camada só (o drawer) fica promovida: é o elemento que ele abre
+   primeiro. Aquecimento invisível pinta fonte/texto fora do toque. */
+#drawer{will-change:transform;backface-visibility:hidden;contain:layout style}
+#drawer.aquecendo{
+  visibility:visible!important;opacity:0!important;
+  pointer-events:none!important;transform:translateX(0)!important;
+  transition:none!important}
+#drawer.aquecendo *,#drawer.aquecendo .grupo,#drawer.aquecendo .home-link{
+  transition:none!important}
+#scrim.aquecendo{
+  visibility:visible!important;opacity:0!important;
+  pointer-events:none!important;transition:none!important;will-change:opacity}
+#drawer:not(.on){pointer-events:none}
+#drawer.on{pointer-events:auto}

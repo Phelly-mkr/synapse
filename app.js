@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:40 */
+/* SYNAPSE_VERSAO:41 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -403,6 +403,43 @@ drawer.querySelectorAll("[data-go]").forEach(b =>
     if (location.hash === destino) return;
     setTimeout(() => { location.hash = destino; }, 170);
   }));
+
+/* Pré-carregamento do menu — 29/12 (pacote, aguardando permissão)
+   Primeira abertura travava de leve: drawer fechado estava
+   visibility:hidden + will-change:auto, então o primeiro toque pagava
+   pintura/raster da fonte grande, criação da camada GPU, scrim saindo
+   do hidden e o acordeão do grupo abrindo — tudo no mesmo quadro.
+   Agora, no ocioso logo após abrir o app, o menu é pintado uma vez
+   invisível (opacity 0, sem transição, sem toque), a fonte do menu é
+   carregada e o grupo Rotina já fica expandido. O primeiro toque só
+   desliza uma camada já pronta, igual às aberturas seguintes. */
+let menuAquecido = false;
+function aquecerMenu() {
+  if (menuAquecido || drawer.classList.contains("on")) return;
+  menuAquecido = true;
+  try {
+    document.fonts?.load('200 40px Manrope');
+    document.fonts?.load('300 19px Manrope');
+    document.fonts?.load('500 14px Manrope');
+  } catch {}
+  expandirGrupo("rotina", true);
+  drawer.classList.add("aquecendo");
+  scrim.hidden = false; scrim.classList.add("aquecendo");
+  void drawer.offsetHeight; /* força layout/pintura agora, não no toque */
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    drawer.classList.remove("aquecendo");
+    scrim.classList.remove("aquecendo");
+    if (!drawer.classList.contains("on")) scrim.hidden = true;
+  }));
+}
+if ("requestIdleCallback" in window)
+  requestIdleCallback(aquecerMenu, { timeout: 1200 });
+else
+  setTimeout(aquecerMenu, 700);
+/* toque na alça também promove a camada antes do clique fechar */
+$("#handle").addEventListener("pointerdown", () => {
+  drawer.style.willChange = "transform";
+}, { passive: true });
 
 let toqueX = null;
 addEventListener("touchstart", e => { toqueX = e.touches[0].clientX; }, { passive: true });
