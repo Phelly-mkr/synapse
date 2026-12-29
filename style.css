@@ -907,3 +907,16 @@ html,body,*,*::before,*::after{scrollbar-width:none!important;-ms-overflow-style
 .home-prio.pri-baixa{background:#4da3ff}
 /* sem overscroll/bounce: arrastar além do fim não abre espaço vazio */
 html,body,#app,#folha,#drawer,.seletor-opcoes,.tabs{overscroll-behavior:none!important}
+
+/* sem sombra em nenhum lugar; rodapé sem faixa/gradiente */
+*,*::before,*::after{box-shadow:none!important;text-shadow:none!important}
+#foot{background:none!important;padding-top:8px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+#toast{background:#000!important}
+.tk-fab{box-shadow:none!important;bottom:calc(54px + env(safe-area-inset-bottom))}
+#app{padding-bottom:calc(126px + var(--kb,0px) + env(safe-area-inset-bottom))}
+#drawer,#drawer.on{box-shadow:none!important}
+#folha .salvar{box-shadow:none!important}
+.historico button.hoje{outline:1px solid #555;outline-offset:-1px}
+.cal-mes-dia.hoje,.tf-dia.hoje{outline:1px solid #4a4a4a;outline-offset:-1px}
+.cal-mes-pontos i.habito{border:1px solid #555}
+.cal-mes-dia.selecionado .cal-mes-pontos i.habito{border-color:#000}
