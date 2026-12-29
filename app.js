@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:33 */
+/* SYNAPSE_VERSAO:34 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -756,30 +756,45 @@ function ordenarTarefas(lista) {
     String(a.data || "9999").localeCompare(String(b.data || "9999")) ||
     String(a.hora || "99").localeCompare(String(b.hora || "99")) || (a.ordem - b.ordem));
 }
-function metaTarefa(t, todas) {
-  const partes = [nomeLista(t.lista), fmtData(t.data) + (t.hora ? " · " + t.hora + (t.fim ? "–" + t.fim : "") : "")];
-  if (t.prioridade === "alta" || t.prioridade === "media") partes.push(PRIORIDADES[t.prioridade]);
-  if (t.recorrencia !== "nenhuma") partes.push("↻ " + RECORRENCIAS[t.recorrencia].toLowerCase());
-  const lems = lembretesTarefa(t);
-  if (lems.length) partes.push("lembrete " + lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", "));
-  const cl = t.checklist || [];
-  if (cl.length) partes.push(`checklist ${cl.filter(c => c.feito).length}/${cl.length}`);
+/* meta do card: só o essencial — hora e ícones pequenos.
+   Lista, "hoje", prioridade e recorrência por extenso poluem;
+   o detalhe da tarefa continua mostrando tudo em chips. */
+const ICONES_META = {
+  repete: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+  sub: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
+  checklist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+  sino: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>'
+};
+function metaTarefaHTML(t, todas) {
+  const partes = [];
+  const hoje = diaChave();
+  if (t.data && t.data !== hoje) partes.push(`<span class="meta-item${!t.feito && t.data < hoje ? " meta-atrasada" : ""}">${esc(fmtData(t.data))}</span>`);
+  if (t.hora) partes.push(`<span class="meta-item meta-hora">${esc(t.hora + (t.fim ? "–" + t.fim : ""))}</span>`);
+  if (t.recorrencia && t.recorrencia !== "nenhuma")
+    partes.push(`<span class="meta-item meta-icone" title="Repete: ${esc(RECORRENCIAS[t.recorrencia].toLowerCase())}" aria-label="Repete ${esc(RECORRENCIAS[t.recorrencia].toLowerCase())}">${ICONES_META.repete}</span>`);
   const prog = progressoSubtarefas(todas, t);
-  if (prog.total) partes.push(`subtarefas ${prog.feitas}/${prog.total}`);
-  return partes.join(" · ");
+  if (prog.total)
+    partes.push(`<span class="meta-item meta-icone" title="Subtarefas ${prog.feitas} de ${prog.total}" aria-label="Subtarefas ${prog.feitas} de ${prog.total}">${ICONES_META.sub}<span>${prog.feitas}/${prog.total}</span></span>`);
+  const cl = t.checklist || [];
+  if (cl.length)
+    partes.push(`<span class="meta-item meta-icone" title="Checklist ${cl.filter(c => c.feito).length} de ${cl.length}" aria-label="Checklist ${cl.filter(c => c.feito).length} de ${cl.length}">${ICONES_META.checklist}<span>${cl.filter(c => c.feito).length}/${cl.length}</span></span>`);
+  const lems = lembretesTarefa(t);
+  if (lems.length)
+    partes.push(`<span class="meta-item meta-icone" title="Lembrete ${esc(lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", "))}" aria-label="Lembrete ${esc(lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", "))}">${ICONES_META.sino}${lems.length > 1 ? `<span>${lems.length}</span>` : ""}</span>`);
+  return partes.length ? `<span class="quando meta-linha">${partes.join("")}</span>` : "";
+}
+function pontoPrioridade(t) {
+  return t.prioridade && t.prioridade !== "nenhuma" && !t.feito
+    ? `<span class="prio-ponto pri-${t.prioridade}" title="Prioridade ${esc(PRIORIDADES[t.prioridade].toLowerCase())}" aria-label="Prioridade ${esc(PRIORIDADES[t.prioridade].toLowerCase())}"></span>` : "";
 }
 let ultimoConcluido = "";
 function itemTarefaHTML(t, idx, todas, nivel = 0, opcoes = {}) {
-  const prog = progressoSubtarefas(todas, t);
-  const pct = prog.total ? Math.round(prog.feitas / prog.total * 100) : 0;
   return `
   <div class="item tarefa-item pri-${t.prioridade} ${t.feito ? "feito" : ""} ${nivel ? "filha" : ""} ${t.prioridade === "alta" && !t.feito ? "prio-alta-item" : ""}" style="--i:${Math.min(idx, 8)};--nivel:${Math.min(nivel, 5)}">
     <button class="marca tarefa-marca ${t.id === ultimoConcluido ? "pop" : ""}" data-marcar="${t.id}" aria-label="${t.feito ? "Desmarcar" : "Concluir"} ${esc(t.titulo)}">${t.feito ? "✓" : ""}</button>
     <button class="tarefa-abrir" data-abrir="${t.id}">
-      <span class="nome">${t.prioridade === "alta" ? '<span class="prio-alta" aria-hidden="true">!</span> ' : ""}${esc(t.titulo)}</span>
-      <span class="quando">${esc(metaTarefa(t, todas))}</span>
-      ${prog.total ? `<span class="sub-progresso" aria-label="Subtarefas ${prog.feitas} de ${prog.total}"><span style="width:${pct}%"></span></span>` : ""}
-      ${t.notas ? `<span class="tarefa-notas">${esc(t.notas)}</span>` : ""}
+      <span class="nome">${esc(t.titulo)}</span>
+      ${metaTarefaHTML(t, todas)}
     </button>
     ${opcoes.arvore ? `
     <span class="tarefa-acoes-arvore">
@@ -858,20 +873,10 @@ function telaTarefas() {
   const vistas = [["hoje", "Hoje"], ["amanha", "Amanhã"], ["atrasadas", "Atrasadas" + (atrasadas ? ` (${atrasadas})` : "")],
     ["todas", "Todas"], ["sem-data", "Sem data"], ["concluidas", "Concluídas"]];
   const pendentesHoje = todas.filter(t => !t.feito && ocorreEm(t, hoje)).length;
-  const feitasHoje = todas.filter(t => t.feito && t.feitoEm && diaChave(new Date(t.feitoEm)) === hoje).length;
-  const resumo = [
-    pendentesHoje ? `${pendentesHoje} pendente${pendentesHoje > 1 ? "s" : ""} hoje` : "Nada pendente hoje",
-    atrasadas ? `${atrasadas} atrasada${atrasadas > 1 ? "s" : ""}` : "",
-    feitasHoje ? `${feitasHoje} concluída${feitasHoje > 1 ? "s" : ""} hoje` : ""
-  ].filter(Boolean).join(" · ");
-  const totalHoje = pendentesHoje + feitasHoje;
-  const pctHoje = totalHoje ? Math.round(feitasHoje / totalHoje * 100) : 0;
   app.innerHTML = `
     <div class="tk-topo">
-      <div class="tk-topo-linha"><span class="kick">Rotina</span><span class="tk-data">${esc(fmtData(hoje))}</span></div>
       <h1 class="tk-titulo">Tarefas</h1>
-      <div class="tk-progresso"><span style="width:${pctHoje}%"></span></div>
-      <p class="tk-resumo">${esc(resumo)}</p>
+      ${pendentesHoje ? `<span class="tk-contagem">${pendentesHoje} hoje</span>` : ""}
     </div>
     <div class="busca-caixa tk-busca">
       <span class="busca-icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span>
@@ -1266,8 +1271,8 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas) {
       <div class="det-sub ${sub.feito ? "feito" : ""}" style="--nivel:${Math.min(nivel, 5)}">
         <button class="marca det-sub-marca" data-det-marcar="${sub.id}" aria-label="${sub.feito ? "Desmarcar" : "Concluir"} ${esc(sub.titulo)}">${sub.feito ? "✓" : ""}</button>
         <button class="det-sub-abrir" data-det-abrir="${sub.id}">
-          <span class="nome">${sub.prioridade === "alta" ? '<span class="prio-alta" aria-hidden="true">!</span> ' : ""}${esc(sub.titulo)}</span>
-          <span class="quando">${esc(metaTarefa(sub, todas))}</span>
+          <span class="nome">${esc(sub.titulo)}</span>
+          ${metaTarefaHTML(sub, todas)}
         </button>
         <button class="tarefa-mais-sub" data-det-nova-sub="${sub.id}" aria-label="Nova subtarefa de ${esc(sub.titulo)}">+</button>
         ${filhas.length ? `<button class="tarefa-recolher ${recolhidas.has(sub.id) ? "recolhida" : ""}" data-det-recolher="${sub.id}" aria-expanded="${!recolhidas.has(sub.id)}" aria-label="${recolhidas.has(sub.id) ? "Expandir" : "Recolher"} subtarefas de ${esc(sub.titulo)}">⌄</button>` : `<span class="tarefa-recolher-vazio"></span>`}

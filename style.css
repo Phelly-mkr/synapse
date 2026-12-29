@@ -852,3 +852,56 @@ body.toast-on #app.home.home-centro{padding-top:0}
 html,body,*,*::before,*::after{scrollbar-width:none!important;-ms-overflow-style:none!important}
 *::-webkit-scrollbar,html::-webkit-scrollbar,body::-webkit-scrollbar{width:0!important;height:0!important;display:none!important;background:transparent!important}
 *::-webkit-scrollbar-thumb,*::-webkit-scrollbar-track{background:transparent!important;border:0!important}
+
+/* ===== tarefas despoluidas — 29/12: topo enxuto, card limpo ===== */
+.tk-topo{display:flex;align-items:baseline;justify-content:space-between;padding:6px 2px 0}
+.tk-titulo{font-size:34px;font-weight:250;margin:0;letter-spacing:-.02em}
+.tk-contagem{font-size:12.5px;color:#5c5c5c;font-weight:300;letter-spacing:.04em}
+.tk-busca{margin-top:20px;height:44px;padding:0 16px;background:#080808;border-color:#161616}
+.tk-busca .busca{font-size:14.5px}
+.tk-vistas{margin-top:20px;gap:22px;padding-bottom:0}
+.tk-vistas button{padding:4px 0;border:0;border-radius:0;color:#666;font-size:14px;position:relative}
+.tk-vistas button.on{background:none;color:#fff;border-color:transparent}
+.tk-vistas button.on::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:1.5px;background:#fff;border-radius:2px}
+.tk-listas{margin-top:16px;gap:18px}
+.tk-listas button{font-size:12.5px;color:#555}
+.tk-lista{margin-top:24px;gap:8px}
+.tk-lista .tarefa-item,.tarefas-lista .tarefa-item{background:#070707;border:1px solid #141414;border-radius:16px;padding:15px 14px;gap:13px}
+.tk-lista .tarefa-item::before{display:none}
+.tarefas-lista .tarefa-item.prio-alta-item{border-left:1px solid #141414}
+.tk-lista .tarefa-item.filha{background:#050505;border-color:#101010;padding:13px 14px}
+.tk-lista .tarefa-abrir{gap:4px}
+.tk-lista .tarefa-abrir .nome,.det-sub-abrir .nome{display:flex;align-items:center;gap:8px}
+.prio-ponto{width:6px;height:6px;border-radius:50%;flex:none}
+.prio-ponto.pri-alta{background:#b4655a}
+.prio-ponto.pri-media{background:#b99a5f}
+.prio-ponto.pri-baixa{background:#64798f}
+.home-prio.pri-alta{background:#b4655a}
+.home-prio.pri-media{background:#b99a5f}
+.home-prio.pri-baixa{background:#64798f}
+.meta-linha{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.meta-item{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#5f5f5f;font-weight:300;line-height:1}
+.meta-hora{letter-spacing:.03em}
+.meta-atrasada{color:#a06a62}
+.meta-icone svg{width:12px;height:12px;flex:none}
+.meta-icone span{font-size:11.5px}
+.tk-lista .tarefa-mais-sub{width:28px;height:28px;border:0;color:#666;font-size:17px}
+.tk-lista .tarefa-recolher{width:28px;height:24px;color:#666}
+.det-sub{background:#070707;border-color:#131313;border-radius:15px;padding:14px}
+.det-sub-abrir{gap:4px}
+.tabs.vistas.tk-vistas{margin-top:22px;gap:24px}
+.tabs.vistas.tk-vistas button{border:0;border-radius:0;padding:4px 0;background:none;color:#666;font-size:14px;font-weight:400;letter-spacing:.01em;text-transform:none}
+.tabs.vistas.tk-vistas button.on{background:none;color:#fff}
+.tabs.vistas.tk-vistas button::after{display:block;bottom:-3px;height:1.5px}
+.tabs.listas-filtro.tk-listas{margin-top:18px;gap:18px}
+.tabs.listas-filtro.tk-listas button{font-size:12.5px;color:#555;letter-spacing:.02em;font-weight:400;padding-bottom:5px}
+.tarefa-abrir .meta-linha,.det-sub-abrir .meta-linha{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:3px;white-space:normal;overflow:visible}
+/* prioridade: barra vermelha mantida, sem texto duplicado na meta */
+.tk-lista .tarefa-item::before{display:block}
+.tk-lista .tarefa-item.pri-alta::before{background:#ff4d4d}
+.tk-lista .tarefa-item.pri-media::before{background:#ffb020}
+.tk-lista .tarefa-item.pri-baixa::before{background:#4da3ff}
+.tarefas-lista .tarefa-item.prio-alta-item{border-left:2px solid #ff4d4d}
+.home-prio.pri-alta{background:#ff4d4d}
+.home-prio.pri-media{background:#ffb020}
+.home-prio.pri-baixa{background:#4da3ff}
