@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Synapse</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<button id="handle" aria-label="Abrir menu"><span class="bar"></span><span class="chev">›</span></button>
+
+<div id="scrim" hidden></div>
+<nav id="drawer" aria-label="Menu" aria-hidden="true">
+  <div class="drawer-inner">
+    <button class="mod home-link" data-go="home"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9h13v-9"/></svg><span>Home</span></button>
+    <div class="grupo" data-grupo="rotina">
+      <button class="mod grupo-titulo" data-expande="rotina" aria-expanded="false"><span>Rotina</span><span class="grupo-chev" aria-hidden="true">›</span></button>
+      <div class="subitens"><div class="subitens-inner">
+        <button class="sub" data-go="rotina/tarefas">Tarefas</button>
+        <button class="sub" data-go="rotina/calendario">Calendário</button>
+        <button class="sub" data-go="rotina/habitos">Hábitos</button>
+        <button class="sub" data-go="rotina/journal">Journal</button>
+      </div></div>
+    </div>
+    <div class="grupo" data-grupo="financas">
+      <button class="mod grupo-titulo" data-expande="financas" aria-expanded="false"><span>Finanças</span><span class="grupo-chev" aria-hidden="true">›</span></button>
+      <div class="subitens"><div class="subitens-inner">
+        <button class="sub" data-go="financas/objetivos">Objetivos</button>
+      </div></div>
+    </div>
+  </div>
+  <button class="mod" id="sync-btn"><span>Sincronização</span></button>
+  <button id="drawer-close" aria-label="Fechar menu"><span class="chev">‹</span></button>
+</nav>
+
+<main id="app"></main>
+
+<footer id="foot">
+  <span id="foot-date"></span>
+  <span id="foot-time"></span>
+</footer>
+
+<div id="folha-scrim" hidden></div>
+<section id="folha" role="dialog" aria-modal="true" aria-hidden="true" hidden>
+  <div class="folha-alca" aria-hidden="true"></div>
+  <div id="folha-conteudo"></div>
+</section>
+
+<div id="toast" role="status" aria-live="polite" hidden>
+  <div class="toast-trilho" aria-hidden="true"><div class="toast-linha"></div></div>
+  <div class="toast-titulo"></div>
+  <div class="toast-sub" hidden></div>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
