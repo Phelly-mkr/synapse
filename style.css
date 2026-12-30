@@ -484,7 +484,7 @@ button:active{transform:scale(.96);transition-duration:.06s}
 #drawer .subitens{transition:grid-template-rows .45s var(--saida)}
 
 /* foco visível sem animar layout */
-:focus-visible{outline:1px solid #555;outline-offset:3px}
+:focus-visible{outline:none;box-shadow:0 0 0 2px #555}
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important;transition-delay:0ms!important}
@@ -1263,7 +1263,7 @@ body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
   transition:transform .18s var(--saida),background-color .22s,border-color .22s,color .22s}
 #handle svg{width:21px;height:21px;display:block}
 #handle:active{transform:scale(.96);background:#111;border-color:#303030;color:#fff}
-#handle:focus-visible{outline:1px solid #4a4a4a;outline-offset:3px}
+#handle:focus-visible{outline:none;box-shadow:0 0 0 2px #555}
 @keyframes menu-botao-entra{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 /* notificação desce pra baixo da faixa do botão, sem cobrir o menu */
 #toast{top:calc(68px + env(safe-area-inset-top,0px))!important}
@@ -1286,7 +1286,7 @@ body.toast-on #app,body.toast-on #app.home,body.toast-on #app.home.home-centro{
   transition:transform .18s var(--saida),opacity .2s,color .2s}
 #handle svg{width:30px;height:24px;display:block;overflow:visible}
 #handle:active{transform:scale(.94);background:transparent;border:0;color:#fff;opacity:.72}
-#handle:focus-visible{outline:1px solid #4a4a4a;outline-offset:4px;border-radius:4px}
+#handle:focus-visible{outline:none;box-shadow:0 0 0 2px #555;border-radius:4px}
 @media (prefers-reduced-motion:reduce){#handle{animation:none;transition:none}}
 
 /* ===== pop-ups refinados por completo — 29/12 (pacote v52) =====
@@ -2739,7 +2739,7 @@ html,body,#app{overscroll-behavior:none}
 .widget-alca{display:grid;grid-template-columns:repeat(2,4px);gap:4px;padding:8px 2px 8px 12px;
   cursor:grab;touch-action:none}
 .widget-alca i{width:4px;height:4px;border-radius:50%;background:#4a4a4a;display:block}
-.widget-alca:focus-visible{outline:1px solid #4a4a4a;outline-offset:3px}
+.widget-alca:focus-visible{outline:none;box-shadow:0 0 0 2px #555}
 .home-widget.arrastando{opacity:.96;z-index:5;animation:none}
 .widget-adicionar{display:block;margin:52px auto 0;text-align:center;font-size:12px;
   letter-spacing:.22em;text-transform:uppercase;font-weight:600;color:#d8d8d8;padding:12px}
@@ -3600,7 +3600,7 @@ button.fin-barra-item{width:100%;text-align:left;background:none}
 .fin-mes-nav button{display:inline-flex;align-items:center;justify-content:center}
 .fin-mes-nav button .icone-seta{width:18px;height:18px}
 #folha:focus,.seletor-painel:focus{outline:none}
-:focus-visible{outline:2px solid #fff;outline-offset:2px}
+:focus-visible{outline:none;box-shadow:0 0 0 2px var(--texto)}
 @media (prefers-reduced-transparency:reduce){
   .fin-rapido-veu{-webkit-backdrop-filter:none;backdrop-filter:none;
     background:rgba(0,0,0,.7)}}
@@ -3638,9 +3638,9 @@ button.fin-barra-item{width:100%;text-align:left;background:none}
 #drawer .sub{min-height:48px;display:flex;align-items:center}
 
 /* A14 foco visível de verdade */
-:focus-visible{outline:2px solid #fff;outline-offset:3px}
+:focus-visible{outline:none;box-shadow:0 0 0 2px var(--texto)}
 #handle:focus-visible,.widget-alca:focus-visible{
-  outline:2px solid #fff;outline-offset:3px}
+  outline:none;box-shadow:0 0 0 2px var(--texto);}
 
 /* A4/A9 alvos de toque >=44px (desenho cresce só onde é caixa;
    ícone solto expande a área sem crescer o desenho) */
@@ -3720,8 +3720,560 @@ p,.texto,.widget-sub{text-wrap:pretty}
    toque não muda — :focus-visible só aparece navegando por teclado */
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 select:focus-visible,label:focus-visible,[tabindex]:focus-visible{
-  outline:2px solid #ffffff;outline-offset:2px}
+  outline:none;box-shadow:0 0 0 2px var(--texto);}
 label.atu-botao{cursor:pointer;display:inline-block}
 
 /* v133 SELO: alvo real >=44 nas acoes do Agora (desenho igual) */
 .widget-agora-acoes button{min-height:44px;display:inline-flex;align-items:center}
+
+/* ===== v134 ATLAS+PRISMA: foco de campo sem quadrado =====
+   A v133 pôs outline branco de 2px em :focus-visible pra teclado;
+   no WebView do Redmi, tocar num campo também dispara esse estado
+   e vira um retângulo branco em volta do nome (foto 30/12 19:13).
+   Campo de texto não ganha caixa: o foco é a linha de baixo
+   acendendo (ou a borda da caixa arredondada clareando), com o
+   cursor branco marcando onde escreve. Botão/link mantém o
+   contorno de teclado (segue o raio do molde, não é quadrado). */
+input,textarea,select{outline:none;caret-color:#fff}
+input:focus,input:focus-visible,
+textarea:focus,textarea:focus-visible,
+select:focus,select:focus-visible{outline:none}
+input:focus,textarea:focus,select:focus{border-bottom-color:#fff}
+/* campos sem linha própria ganham a linha só no foco, sem caixa */
+.tf-item input:focus,.widget-busca:focus,
+#folha.dock-journal .dock-texto:focus,
+#folha.dock-captura .dock-texto:focus,
+#folha.dock-objetivo:not(.maximizada) .o-nome-bloco input:focus,
+#folha.dock-habito:not(.maximizada) .h-unidade-bloco input:focus{
+  box-shadow:inset 0 -1px 0 #fff}
+/* caixa arredondada (subtarefa/checklist inline, busca de categoria,
+   aba da transação): a borda NÃO acende no foco — nada de retângulo
+   em volta do texto; só a linha de baixo, integrada, como o resto */
+.seletor-cat-busca input:focus,.sub-criar input:focus,
+.ft-aba-corpo input:focus,.ft-aba-corpo textarea:focus{
+  border-color:#2a2a2a;box-shadow:inset 0 -1px 0 #fff}
+.busca-caixa:focus-within,.tk-busca:focus-within{border-color:#4a4a4a}
+.busca-caixa .busca:focus,.tk-busca .busca:focus{
+  border-bottom-color:transparent;box-shadow:none}
+@media (forced-colors:active){
+  input:focus,textarea:focus,select:focus{outline:2px solid Highlight}}
+
+/* ===== v134 PRISMA+COFRE: Resumo limpo, sem frase longa =====
+   O mês já está no seletor do topo (contexto uma vez só); embaixo
+   do saldo ficam só os rótulos curtos Previsto/Livre, valores
+   alinhados à direita numa coluna só. */
+.fin-saldo-bloco .fin-previsto-linha{justify-content:space-between;
+  margin-top:6px;min-height:36px;align-items:center}
+.fin-saldo-bloco .fin-saldo-grande + .fin-previsto-linha{margin-top:18px}
+.fin-saldo-bloco .fin-previsto-linha span{font-size:13px;color:#8a8a8a;
+  letter-spacing:.14em;text-transform:uppercase}
+.fin-saldo-bloco .fin-previsto-linha strong{font-size:20px;text-align:right}
+.fin-grafico-mes .fin-previsto-linha{justify-content:space-between}
+.fin-grafico-mes .fin-previsto-linha span{font-size:13px;color:#8a8a8a;
+  letter-spacing:.14em;text-transform:uppercase}
+.fin-grafico-mes .fin-previsto-linha strong{font-size:20px;text-align:right}
+
+/* ===== v134 PRISMA+ATLAS: refinamento de todas as áreas =====
+   Sistema único: título grande fino, rótulo curto em caixa-alta,
+   linha reta separando por respiro, valor tabular alinhado.
+   Motion: só transform/opacity, uma camada por vez, cascata curta
+   com teto (nada trincando nem replay), toque responde sem salto. */
+.kick{letter-spacing:.22em}
+h1.big,.titulo,.folha-titulo{letter-spacing:-.02em}
+.lista .item{border-bottom:1px solid #161616}
+.lista .item:last-child{border-bottom:0}
+button{transition:transform .16s var(--saida),opacity .16s var(--saida),
+  background-color .2s var(--saida),border-color .2s var(--saida),color .2s var(--saida)}
+button:active{transform:scale(.985)}
+.salvar:active,.tf-salvar:active{transform:scale(.99)}
+/* foco de campo não desloca o layout (colisão com a linha do foco) */
+input:focus,textarea:focus{transform:none}
+/* cascata com teto: item longe não espera os anteriores */
+.fin-cascata>*{animation-delay:min(calc(var(--i,0)*36ms),216ms)}
+/* dock e linhas: alvo confortável, hierarquia igual em toda área */
+.dock-linha{min-height:52px}
+.dock-linha span{color:#8a8a8a}
+.dock-linha strong{font-weight:500;font-variant-numeric:tabular-nums}
+.capsulas button,.fin-capsulas button{border-radius:14px}
+.ft-chip,.tf-chip{border-radius:14px}
+/* símbolo de categoria: círculo limpo, traço consistente */
+.fin-simbolo{box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}
+.fin-simbolo svg{width:20px;height:20px;stroke-width:1.8}
+.fin-simbolos{gap:8px}
+.fin-simbolos button{padding:3px;min-width:48px;min-height:48px;
+  display:inline-flex;align-items:center;justify-content:center}
+.fin-simbolos button .fin-simbolo{width:40px;height:40px}
+.fin-cores{gap:10px}
+.fin-cores button{width:36px;height:36px}
+.fin-simbolo-busca{margin-top:16px}
+.fin-simbolo-busca input{padding:12px 16px}
+/* Objetivos: patrimônio em linhas curtas, item com respiro */
+.objetivo-patrimonio{margin-top:26px;display:flex;flex-direction:column}
+.objetivo-patrimonio-linha{display:flex;justify-content:space-between;
+  align-items:baseline;gap:16px;padding:7px 0}
+.objetivo-patrimonio-linha span{font-size:13px;color:#8a8a8a;
+  letter-spacing:.14em;text-transform:uppercase}
+.objetivo-patrimonio-linha strong{font-size:19px;font-weight:300;
+  font-variant-numeric:tabular-nums;text-align:right}
+.objetivo-item{padding:22px 0}
+.objetivo-texto{min-width:0}
+.objetivo-item .nome{display:flex;align-items:center;gap:12px;
+  font-size:19px;font-weight:500}
+.objetivo-item .nome .fin-simbolo{margin-right:0;width:36px;height:36px}
+.objetivo-item .quando{margin-top:8px;color:#8a8a8a;font-size:14px;
+  font-variant-numeric:tabular-nums}
+.objetivo-pct{font-size:30px}
+.objetivo-trilho{height:2px;border-radius:2px;margin-top:18px;overflow:hidden}
+.objetivo-barra{border-radius:2px}
+.objetivo-acoes{margin-top:14px;gap:8px}
+.objetivo-adicionar,.objetivo-editar{min-height:44px;display:inline-flex;
+  align-items:center}
+.objetivo-editar{font-size:11px;font-weight:600;letter-spacing:.22em;
+  text-transform:uppercase;color:#8a8a8a;padding:12px 0}
+@media (prefers-reduced-motion:reduce){
+  button{transition:none}button:active{transform:none}}
+
+/* ===== FUNDACAO FLUXO (decisoes 1-3, 6, 13, 14) — ATLAS + PRISMA =====
+   Camada unica de fundacao sobre a base v133 + rascunho v134 absorvido.
+   Tokens fechados: nada fora da escala entra em pacote novo. Esta camada
+   governa geometria/motion das superficies; a consolidacao arquivo a
+   arquivo (apagar as camadas antigas) e trabalho posterior, com foto
+   antes/depois por area — aqui nenhuma regra antiga e removida. */
+:root{
+  /* cor: papeis, nao hex solto (PRISMA 4.1) */
+  --fundo:#000000;
+  --superficie:#101012;
+  --superficie-2:#17171a;
+  --linha:rgba(255,255,255,.08);
+  --linha-forte:rgba(255,255,255,.16);
+  --texto:#ffffff;
+  --texto-2:#b8b8b8;
+  --texto-3:#8a8a8a;
+  --sinal-receita:#30d158;
+  --sinal-despesa:#ff453a;
+  --sinal-pendente:#f5c518;
+  --acento:#ffffff;
+  /* tipo: 7 papeis (PRISMA 4.2) */
+  --tipo-display:44px; --tipo-heroi:52px; --tipo-folha:28px;
+  --tipo-item:17px; --tipo-valor:17px; --tipo-detalhe:13px; --tipo-rotulo:11px;
+  /* grade 4/8, margem unica, 5 raios (PRISMA 4.3) */
+  --margem:20px;
+  --raio-folha:28px; --raio-primario:18px; --raio-chip:14px;
+  --raio-flutuante:20px; --raio-busca:16px;
+  /* motion: 6 duracoes, 3 curvas, um relogio (ATLAS 4.1) */
+  --t-toque:120ms; --t-estado:180ms; --t-nivel:240ms;
+  --t-superficie:320ms; --t-fechar:240ms; --t-pagina:300ms;
+  --curva-entra:cubic-bezier(.22,1,.36,1);
+  --curva-sai:cubic-bezier(.32,.72,.2,1);
+  --curva-move:cubic-bezier(.2,0,0,1);
+  /* aliases antigos apontam pros tokens: um dono so */
+  --saida:var(--curva-entra);
+  --suave:var(--curva-sai);
+}
+
+/* --- decisao 3: relogio unico, uma camada por vez, sem trincar --- */
+/* folha e subpop-up: abrir 320, fechar 240, conteudo junto (sem cascata) */
+#folha{transition:transform var(--t-superficie) var(--curva-entra),
+  bottom var(--t-nivel) var(--curva-move),max-height var(--t-nivel) var(--curva-move)}
+#folha:not(.on){transition-duration:var(--t-fechar),var(--t-nivel),var(--t-nivel);
+  transition-timing-function:var(--curva-sai),var(--curva-move),var(--curva-move)}
+#folha.arrastando{transition:none}
+.seletor-painel{transition:transform var(--t-superficie) var(--curva-entra),
+  bottom var(--t-nivel) var(--curva-move),max-height var(--t-nivel) var(--curva-move)}
+#seletor-overlay:not(.on) .seletor-painel{transition-duration:var(--t-fechar),var(--t-nivel),var(--t-nivel)}
+#folha-scrim,#scrim,.seletor-scrim{transition:opacity var(--t-nivel) var(--curva-sai)}
+/* menu: mesma superficie, filhos nascem com ele (sem cascata de delays) */
+#drawer{transition:transform var(--t-superficie) var(--curva-entra),
+  visibility 0s var(--t-fechar)}
+#drawer.on{transition:transform var(--t-superficie) var(--curva-entra)}
+#drawer:not(.on){transition-duration:var(--t-fechar),0s;
+  transition-timing-function:var(--curva-sai),linear}
+#drawer .mod,#drawer .config-link{
+  transition:opacity var(--t-nivel) var(--curva-entra),
+  transform var(--t-nivel) var(--curva-entra),color var(--t-toque);
+  transition-delay:0s}
+/* uma camada por vez: folha sobe inteira; pagina desliza inteira;
+   redesenho nao reanima filho nenhum */
+#folha-conteudo.conteudo-entra,#folha-conteudo.conteudo-entra>*,
+.dock-linha,.sub-linha,#app>*{animation:none}
+.lista .item{animation-duration:var(--t-nivel);
+  animation-delay:min(calc(var(--i,0)*24ms),120ms)}
+.fin-cascata>*{animation-delay:min(calc(var(--i,0)*24ms),120ms)}
+button{transition:transform var(--t-toque) var(--curva-entra),
+  opacity var(--t-toque) var(--curva-entra),
+  background-color var(--t-estado) var(--curva-entra),
+  border-color var(--t-estado) var(--curva-entra),
+  color var(--t-estado) var(--curva-entra)}
+
+/* --- decisao 2: linha-modelo unica, valor a direita antes do chevron --- */
+.dock-linha,.sub-linha{
+  display:grid;grid-template-columns:minmax(0,1fr) auto 20px;
+  align-items:center;column-gap:8px;width:100%;min-height:56px;
+  padding:16px 0;text-align:left;border-bottom:1px solid var(--linha);
+  border-radius:0;font-size:15px}
+.dock-linha:last-child,.sub-linha:last-child{border-bottom:0}
+.dock-linha>span:first-child,.sub-linha>span:first-child{
+  color:var(--texto-2);font-weight:400;min-width:0;overflow-wrap:anywhere}
+.dock-linha>strong,.sub-linha>strong{
+  color:var(--texto);font-size:16px;font-weight:500;text-align:right;
+  font-variant-numeric:tabular-nums;min-width:0;max-width:55vw;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dock-linha::after{content:"›";grid-column:3;color:var(--texto-3);
+  font-size:20px;line-height:1;text-align:right;margin:0}
+.sub-linha::after{content:"";grid-column:3}
+.dock-linha:active,.sub-linha:active{transform:scale(.985);opacity:.82}
+.config-item{display:grid;grid-template-columns:minmax(0,1fr) 20px;
+  align-items:center;column-gap:8px;width:100%;min-height:56px;
+  padding:16px 0;border-bottom:1px solid var(--linha);border-radius:0}
+.config-item .config-chev{justify-self:end;color:var(--texto-3)}
+
+/* --- decisao 2: foco linha integrada, sem quadrado --- */
+input,textarea,select{outline:none;caret-color:var(--texto)}
+input:focus,input:focus-visible,textarea:focus,textarea:focus-visible,
+select:focus,select:focus-visible{outline:none}
+input:focus,textarea:focus,select:focus{border-bottom-color:var(--texto)}
+.sub-criar input,.seletor-cat-busca input,.ft-aba-corpo input,
+.ft-aba-corpo textarea{border-color:transparent;background:transparent;
+  border-radius:0;box-shadow:inset 0 -1px 0 var(--linha-forte)}
+.sub-criar input:focus,.seletor-cat-busca input:focus,
+.ft-aba-corpo input:focus,.ft-aba-corpo textarea:focus{
+  border-color:transparent;box-shadow:inset 0 -1px 0 var(--texto)}
+/* busca: recipiente utilitario, foco clareia a borda, nunca branco total */
+.busca-caixa,.tk-busca,.busca-global-caixa{
+  background:var(--superficie-2);border:1px solid transparent;
+  border-radius:var(--raio-busca)}
+.busca-caixa:focus-within,.tk-busca:focus-within,
+.busca-global-caixa:focus-within{border-color:var(--linha-forte)}
+.busca-global-caixa{padding:4px 16px;margin:12px 0 4px}
+.busca-global-caixa .busca{width:100%;background:transparent;border:0;
+  color:var(--texto);font:inherit;font-size:var(--tipo-item);padding:12px 0}
+.busca-global-caixa .busca:focus{border-bottom-color:transparent;box-shadow:none}
+.busca-global-resultados .dock-linha>span:first-child{color:var(--texto)}
+/* contorno so em navegacao por teclado, seguindo o raio do molde */
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible,
+label:focus-visible{outline:none;box-shadow:0 0 0 2px var(--texto)}
+@media (forced-colors:active){
+  input:focus,textarea:focus,select:focus,
+  button:focus-visible,a:focus-visible,[tabindex]:focus-visible{
+    outline:2px solid Highlight}}
+/* rotulo curto sobre campo vazio: sem placeholder, sem sumir */
+.campo-rotulo{font-size:var(--tipo-rotulo);font-weight:600;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--texto-3);
+  margin:16px 0 4px}
+
+/* --- decisao 2: um branco solido por folha --- */
+/* com acao primaria na folha, selecao vira superficie + texto branco;
+   o branco solido fica sendo so o salvar/pronto */
+#folha:has(.salvar) .capsulas button.on,
+#folha:has(.salvar) .fin-capsulas button.on,
+#folha:has(.salvar) .tf-chip.on,
+#folha:has(.salvar) .ft-chip.on,
+#folha:has(.salvar) .tipo button.on,
+#folha:has(.salvar) .tf-opcao.on,
+#folha:has(.salvar) .tf-dia.on,
+#folha:has(.salvar) .tf-celula.on,
+.seletor-painel:has(.salvar) .cal-mes-dia.selecionado,
+.seletor-painel:has(.salvar) .sub-opcao.on{
+  background:var(--superficie-2);color:var(--texto);
+  border-color:var(--linha-forte);
+  box-shadow:inset 0 0 0 1px var(--linha-forte)}
+#folha .salvar,.seletor-painel .salvar{
+  background:var(--acento);color:#000;border-radius:var(--raio-primario);
+  min-height:56px}
+.capsulas button,.fin-capsulas button,.tf-chip,.ft-chip,.sub-opcao{
+  border-radius:var(--raio-chip)}
+/* chip de data do dock compacto tambem cede o branco pro salvar */
+#folha.dock-tarefa:not(.maximizada):has(.salvar) .tf-chip[data-painel="data"]{
+  background:var(--superficie-2);border-color:var(--linha-forte)}
+#folha.dock-tarefa:not(.maximizada):has(.salvar)
+  .tf-chip[data-painel="data"] .tf-chip-valor{color:var(--texto)}
+
+/* --- decisao 14: tarefas sem card, base visual da linha --- */
+.tk-lista{gap:0}
+.tk-lista .tarefa-item,.tarefas-lista .tarefa-item{
+  background:transparent;border:0;border-bottom:1px solid var(--linha);
+  border-radius:0;padding:16px 0 16px 14px;gap:14px}
+.tk-lista .tarefa-item:last-child{border-bottom:0}
+.tk-lista .tarefa-item.filha,.tarefas-lista .tarefa-item.filha{
+  background:transparent;border-color:transparent;padding:14px 0 14px 14px}
+/* prioridade e ponto, nao barra na borda */
+.tk-lista .tarefa-item::before{left:0;top:24px;bottom:auto;
+  width:8px;height:8px;border-radius:50%}
+.tk-lista .tarefa-item.prio-alta-item,
+.tarefas-lista .tarefa-item.prio-alta-item{border-left:0}
+.tk-lista .tarefa-item .marca{border-radius:50%}
+.tk-lista .tarefa-item .nome{font-size:var(--tipo-item);font-weight:450}
+.tk-lista .tarefa-item .quando{font-size:var(--tipo-detalhe);color:var(--texto-2)}
+
+/* --- decisao 13: flutuante igual em toda area --- */
+.fab-global,.tk-fab,.fin-resumo-mais{
+  width:60px;height:60px;border-radius:var(--raio-flutuante);
+  right:var(--margem);bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+@media (min-width:640px){
+  .fab-global,.tk-fab,.fin-resumo-mais{
+    right:max(var(--margem),calc((100vw - 560px)/2 + var(--margem)))}}
+
+/* reduzido: direto, sem camada animada */
+@media (prefers-reduced-motion:reduce){
+  #folha,.seletor-painel,#drawer,#folha-scrim,#scrim,.seletor-scrim,
+  #drawer .mod,#drawer .config-link,button,.lista .item{
+    transition:none;animation:none}
+  button:active,.dock-linha:active{transform:none}}
+@media (prefers-reduced-transparency:reduce){
+  #folha-scrim,#scrim,.seletor-scrim{
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+    background:rgba(0,0,0,.72)}}
+/* ===== renovação fluxo RITMO: árvore, hábito quantitativo, tarefas sem card ===== */
+/* tarefas sem card: linha limpa com fio, valor à direita (mockup tarefas) */
+.tk-lista .tarefa-item,.tarefas-lista .tarefa-item,.det-sub{
+  background:transparent;border:0;border-bottom:1px solid #161616;border-radius:0;
+  padding:15px 2px;margin-top:0;box-shadow:none}
+.tk-lista .tarefa-item.filha,.tarefas-lista .tarefa-item.filha{
+  background:transparent;border-color:#121212;padding:13px 2px}
+.tk-lista .tarefa-item::before{display:none}
+.tk-lista .tarefa-item.pri-alta{box-shadow:inset 2px 0 0 #ff4d4d}
+.det-sub{margin-left:calc(var(--nivel,0)*22px)}
+/* breadcrumb tocável da árvore */
+.arvore-caminho{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow:hidden;
+  white-space:nowrap;font-size:13px;color:#8a8a8a;margin-bottom:6px}
+.arvore-caminho button{color:#bdbdbd;font-size:13px;padding:6px 2px;min-height:32px;
+  max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arvore-caminho .arvore-atual{color:#8a8a8a;overflow:hidden;text-overflow:ellipsis}
+@keyframes arvore-entra{from{transform:translateX(28px);opacity:0}to{transform:none;opacity:1}}
+.tf.arvore-entra{animation:arvore-entra .24s var(--saida) both}
+/* linhas da árvore no formulário */
+.tf-subs .tf-item{margin-left:calc(var(--nivel,0)*26px);align-items:center;gap:10px}
+.tf-subs .tf-item input{flex:1;min-width:0;background:transparent;border:0;color:#f0f0f0;
+  font:inherit;font-size:16px;padding:8px 0}
+.tf-subs .tf-item.feito input{color:#8a8a8a;text-decoration:line-through}
+.tf-sub-prog{color:#8a8a8a;font-size:13px;font-variant-numeric:tabular-nums;flex:none}
+.tf-sub-mais{width:40px;height:40px;flex:none;border:1px solid #2a2a2a;border-radius:12px;
+  color:#d8d8d8;font-size:18px;font-weight:300}
+.tf-sub-entrar{width:32px;height:44px;flex:none;color:#8a8a8a;font-size:22px;font-weight:300}
+.tf-sub-mais:active{background:#fff;color:#000;border-color:#fff}
+/* hábito: +passo e teclado de quantidade */
+.habito-mais{width:auto;min-width:52px;padding:0 12px;border-radius:999px;
+  font-size:14px;font-variant-numeric:tabular-nums;color:#d8d8d8}
+[data-habito-registro]{cursor:pointer;font-variant-numeric:tabular-nums}
+.historico button.parcial{background:linear-gradient(to top,#fff calc(var(--parcial,0)*100%),transparent 0)}
+.qtd-visor{display:flex;align-items:baseline;gap:10px;padding:10px 2px 14px;
+  border-bottom:1px solid #fff;margin-bottom:16px}
+.qtd-visor span{font-size:52px;font-weight:200;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.qtd-visor small{font-size:17px;color:#8a8a8a}
+.qtd-teclas{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:14px 0}
+.qtd-teclas button{min-height:58px;font-size:26px;font-weight:300;color:#f0f0f0;border-radius:16px}
+.qtd-teclas button:active{background:#1c1c1c}
+.qtd-modos,.qtd-chips,.qtd-unidades,.qtd-extra{margin-bottom:12px}
+.qtd-unidade-livre{margin-bottom:6px}
+.h-meta-linha strong,.h-passo-linha strong{font-size:22px;font-weight:300}
+/* foco sem quadrado também nas linhas novas */
+.tf-subs .tf-item input:focus{outline:none;box-shadow:inset 0 -1px 0 #fff}
+.qtd-teclas button:focus-visible,.tf-sub-mais:focus-visible,.tf-sub-entrar:focus-visible,
+.arvore-caminho button:focus-visible{outline:none;box-shadow:0 0 0 2px #555;border-radius:12px}
+@media (prefers-reduced-motion:reduce){.tf.arvore-entra{animation:none}}
+/* árvore inline no pop-up compacto (mockup), checklist segue na linha */
+#folha.dock-tarefa:not(.maximizada) .tf-subs{display:block!important;margin-top:14px}
+#folha.dock-tarefa:not(.maximizada) .tf-subs .tf-check-topo{display:none}
+#folha.dock-habito:not(.maximizada) .h-meta-linha,
+#folha.dock-habito:not(.maximizada) .h-passo-linha{grid-column:1/-1}
+#folha.dock-habito:not(.maximizada) .h-unidade-bloco{display:none!important}
+.dock-linha strong{margin-left:auto;font-variant-numeric:tabular-nums}
+/* ===== renovação do fluxo (Cofre) ===== */
+.fin-olho{margin-left:auto;padding:8px;color:#8a8a8a;display:flex;align-items:center}
+.fin-olho svg{width:22px;height:22px}
+.fin-olho:active{color:#fff}
+.fin-livre-heroi{display:block;width:100%;text-align:left;padding:6px 0 2px}
+.fin-livre-heroi .fin-livre-rotulo{display:block;font-size:11px;letter-spacing:.22em;
+  text-transform:uppercase;color:#8a8a8a;font-weight:600}
+.fin-livre-heroi .fin-livre-valor{display:block;font-size:clamp(44px,13vw,58px);
+  font-weight:200;letter-spacing:-.015em;line-height:1.1}
+.fin-numero-linha{display:flex;align-items:baseline;gap:10px;width:100%;
+  text-align:left;padding:10px 0;border-bottom:1px solid #161616}
+.fin-numero-linha>span:first-child{color:#a8a8a8;font-size:14.5px}
+.fin-numero-linha strong{margin-left:auto;font-size:17px;font-weight:600}
+.fin-numero-chev{color:#5a5a5a;font-size:18px}
+.fin-conta-texto{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fin-conta-texto small{color:#7d7d7d;font-size:12.5px}
+.fin-conta-previsto{display:flex;justify-content:space-between;padding:2px 0 8px 44px;
+  color:#8a8a8a;font-size:13px}
+.fin-simbolo.com-imagem{overflow:hidden;padding:0}
+.fin-simbolo.com-imagem img{width:100%;height:100%;object-fit:cover;display:block;
+  border-radius:inherit}
+.fin-simbolo-previa{display:flex;align-items:center;gap:16px;padding:6px 0 14px}
+.fin-simbolo-previa-disco{flex:none}
+.fin-simbolo-previa-disco .fin-simbolo{width:64px;height:64px;border-radius:50%}
+.fin-simbolo-previa-disco .fin-simbolo svg{width:34px;height:34px}
+.fin-simbolo-previa-texto{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fin-simbolo-previa-texto strong{font-size:19px;font-weight:600;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fin-simbolo-previa-texto span{color:#8a8a8a;font-size:13px}
+.fin-simbolo-previa-chip{margin-top:6px;align-self:flex-start;display:flex;
+  align-items:center;gap:7px;border:1px solid #262626;border-radius:999px;
+  padding:5px 12px 5px 6px;font-size:13px}
+.fin-simbolo-previa-chip .fin-simbolo{width:22px;height:22px}
+.fin-simbolo-familia{font-size:11px;letter-spacing:.18em;text-transform:uppercase;
+  color:#8a8a8a;font-weight:600;margin:18px 0 8px}
+.fin-selo-pai{font-size:11px;color:#8a8a8a;border:1px solid #262626;
+  border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:middle}
+.fin-imagem-linhas{margin-top:6px}
+.fin-orc-conjunto{display:flex;gap:22px;padding:4px 0 14px;flex-wrap:wrap}
+.fin-orc-conjunto span{display:flex;flex-direction:column;gap:2px;
+  color:#8a8a8a;font-size:12.5px}
+.fin-orc-conjunto strong{color:#fff;font-size:17px;font-weight:600}
+.fin-mais-orc{display:flex;align-items:center;gap:12px;width:100%;
+  text-align:left;padding:12px 0;border-bottom:1px solid #161616;color:#a8a8a8}
+.fin-mais-orc strong{margin-left:auto;color:#fff;font-size:13.5px;font-weight:600}
+.fin-agenda-topo{display:flex;gap:10px;align-items:flex-end;margin-top:14px}
+.fin-busca-form{flex:1;margin:0}
+.fin-filtrar{position:relative;border:1px solid #262626;border-radius:999px;
+  padding:10px 16px;font-size:14px;font-weight:600;flex:none}
+.fin-filtrar.on{background:#fff;color:#000;border-color:#fff}
+.fin-filtrar-selo{position:absolute;top:-6px;right:-6px;background:#fff;color:#000;
+  border-radius:999px;min-width:20px;height:20px;font-size:11.5px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;padding:0 5px}
+.fin-chips-ativos{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.fin-chips-ativos:empty{margin-top:0}
+.fin-chip-ativo{border:1px solid #333;border-radius:999px;padding:6px 12px;
+  font-size:13px;color:#d8d8d8}
+.fin-fila-sem-categoria{display:flex;width:100%;text-align:left;padding:13px 0;
+  border-bottom:1px solid #161616;color:#fbbf24;font-size:14.5px;font-weight:600}
+.fin-fila-sem-categoria span{margin-left:auto;color:#5a5a5a}
+.fin-totais-linha{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;
+  color:#8a8a8a;font-size:13.5px}
+.fin-totais-linha strong{color:#fff;font-weight:600}
+.fin-totais-linha strong.receita{color:#34d399}
+.fin-totais-linha strong.despesa{color:#f87171}
+.fin-selo-referencia{margin-top:6px;color:#8a8a8a;font-size:12px}
+.fin-extrato-topo{display:flex;align-items:center;gap:14px;padding:4px 0 6px;
+  color:#8a8a8a;font-size:14px}
+.fin-extrato-topo strong{color:#fff}
+.fin-extrato-topo .fin-botao-claro{margin-left:auto}
+.fin-filtro-categorias{display:flex;flex-direction:column;max-height:46vh;
+  overflow-y:auto;margin:4px 0 10px}
+.fin-filtro-categorias button{display:flex;align-items:center;gap:11px;
+  text-align:left;padding:10px 6px;border-bottom:1px solid #161616;
+  font-size:14.5px;color:#d8d8d8}
+.fin-filtro-categorias button.sub{padding-left:38px;color:#a8a8a8;font-size:13.5px}
+.fin-filtro-categorias button.on{color:#fff;font-weight:700}
+.fin-filtro-categorias button.on::after{content:"✓";margin-left:auto}
+.fin-delta{font-size:12px;font-weight:600;margin-right:8px}
+.fin-delta.subiu{color:#f87171}
+.fin-delta.caiu{color:#34d399}
+.fin-saude-linhas .sub-linha{display:flex;justify-content:space-between;
+  padding:9px 0;border-bottom:1px solid #161616;color:#a8a8a8;font-size:14px}
+.fin-saude-linhas .sub-linha strong{color:#fff}
+.objetivo-marcos{position:relative}
+.objetivo-marco{position:absolute;top:-3px;width:2px;height:12px;background:#3a3a3a;
+  transform:translateX(-1px)}
+.objetivo-marco.atingido{background:#fff}
+.objetivo-vazio{display:flex;flex-direction:column;align-items:center;gap:16px;
+  padding:64px 0 40px;text-align:center}
+.objetivo-vazio-simbolo .fin-simbolo{width:84px;height:84px;border-radius:50%}
+.objetivo-vazio-simbolo .fin-simbolo svg{width:44px;height:44px}
+.objetivo-vazio-texto{color:#8a8a8a;font-size:15px}
+.objetivo-abrir{display:block;width:100%;text-align:left;padding:0}
+.objetivo-detalhe-topo{display:flex;align-items:center;gap:16px;padding:4px 0 12px}
+.objetivo-detalhe-simbolo .fin-simbolo{width:64px;height:64px;border-radius:50%}
+.objetivo-detalhe-simbolo .fin-simbolo svg{width:34px;height:34px}
+.objetivo-detalhe-topo strong{display:block;font-size:24px;font-weight:600}
+.objetivo-detalhe-topo span{color:#8a8a8a;font-size:13.5px}
+.objetivo-previa{white-space:pre-line}
+.o-valores-rapidos{display:flex;gap:8px;flex-wrap:wrap;padding:10px 0 2px}
+.o-valores-rapidos button{border:1px solid #262626;border-radius:999px;
+  padding:8px 14px;font-size:13.5px;font-weight:600}
+.o-valores-rapidos button:active{background:#fff;color:#000}
+#o-dock-valor.erro{color:#f87171}
+.ft-frequentes{padding:2px 0 0}
+.ft-frequentes[hidden]{display:none}
+.ft-frequentes-linha{display:flex;gap:8px;overflow-x:auto;padding:8px 2px;
+  scrollbar-width:none}
+.ft-frequentes-linha::-webkit-scrollbar{display:none}
+.ft-frequente{flex:none;display:flex;flex-direction:column;align-items:center;
+  gap:5px;width:64px;padding:8px 2px;border:1px solid #1e1e1e;border-radius:16px;
+  font-size:11.5px;color:#a8a8a8}
+.ft-frequente .fin-simbolo{width:34px;height:34px}
+.ft-frequente span{max-width:60px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.ft-frequente.on{border-color:#fff;color:#fff}
+.ft-frequente-todas{justify-content:center;font-size:13px;font-weight:600}
+.ft-chip-loja{flex:none}
+.ft-sugerido{font-size:10.5px;color:#8a8a8a;border:1px solid #2c2c2c;
+  border-radius:999px;padding:1px 7px;margin-left:6px}
+.ft-itens-lista{display:flex;flex-direction:column}
+.ft-item-linha{display:flex;align-items:center;gap:8px;padding:7px 0;
+  border-bottom:1px solid #161616}
+.ft-item-simbolo{flex:none}
+.ft-item-simbolo .fin-simbolo{width:34px;height:34px}
+.ft-item-sem{display:flex;align-items:center;justify-content:center;width:34px;
+  height:34px;border:1px dashed #333;border-radius:50%;color:#8a8a8a}
+.ft-item-linha input{background:none;border:0;color:#fff;font:inherit;
+  font-size:14.5px;min-width:0;padding:6px 2px}
+.ft-item-nome{flex:1}
+.ft-item-qtd{width:44px;text-align:center;color:#a8a8a8}
+.ft-item-valor{width:84px;text-align:right}
+.ft-item-remover{flex:none;color:#8a8a8a;font-size:18px;padding:6px}
+.ft-mais-item{padding:12px 0;color:#fff;font-size:14.5px;font-weight:600}
+.ft-itens-soma{display:flex;width:100%;justify-content:space-between;gap:12px;
+  padding:11px 0;border-top:1px solid #262626;color:#a8a8a8;font-size:13.5px;
+  text-align:left}
+.ft-itens-soma strong{color:#fff}
+.sub-rec-previa{padding:4px 0}
+
+.fin-atalhos{display:flex;gap:8px;margin-top:12px}
+.fin-chip-ativo.on{background:#fff;color:#000;border-color:#fff;font-weight:700}
+.sub-rec-previa .sub-linha{display:flex;justify-content:space-between;
+  padding:8px 0;border-bottom:1px solid #161616;color:#a8a8a8;font-size:14px}
+.sub-rec-previa .sub-linha strong{color:#fff}
+
+.sub-rec-datas{display:flex;gap:14px;flex-wrap:wrap;padding:6px 0 2px;
+  color:#d8d8d8;font-size:13.5px}
+/* ===== renovação fluxo PONTE+LUPA: Configurações/Notificações/Cópia =====
+   Linha-modelo: rótulo à esquerda, estado à direita tabular, chevron
+   em coluna fixa. Sem sombra/vidro/elástico; toque só transform. */
+.config-estado{margin-left:auto;font-size:14px;font-weight:300;color:#a8a8a8;
+  font-variant-numeric:tabular-nums lining-nums;text-align:right;white-space:nowrap}
+.cfg-linha{align-items:center;min-height:56px}
+button.cfg-linha{width:100%;text-align:left}
+.cfg-linha .nome{font-size:17px;font-weight:300;color:#fff}
+.cfg-secao{margin:38px 0 0;font-size:11px;letter-spacing:.22em;font-weight:600;
+  text-transform:uppercase;color:#8a8a8a}
+.cfg-secao+.config-lista{margin-top:14px}
+.cfg-alternar{margin-left:auto;flex:none;border:1px solid #2a2a2a;border-radius:999px;
+  padding:10px 20px;min-height:44px;font-size:11px;font-weight:600;
+  letter-spacing:.14em;text-transform:uppercase;color:#a8a8a8;
+  transition:transform .25s var(--suave),background-color .25s,color .25s,border-color .25s}
+.cfg-alternar.on{background:#fff;color:#000;border-color:#fff}
+.cfg-alternar:active{transform:scale(.94)}
+.cfg-chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.cfg-chip{border:1px solid #2a2a2a;border-radius:999px;padding:11px 18px;min-height:44px;
+  font-size:13px;font-weight:400;color:#a8a8a8;font-variant-numeric:tabular-nums;
+  transition:transform .25s var(--suave),background-color .25s,color .25s,border-color .25s}
+.cfg-chip.on{background:#fff;color:#000;border-color:#fff}
+.cfg-chip:active{transform:scale(.94)}
+.cfg-acoes{margin-top:22px}
+.atu-versao{margin-top:38px}
+.atu-valor{font-size:19px;color:#fff}
+#copia-status{min-height:0;margin-top:26px}
+#copia-status:empty{display:none}
+@media (prefers-reduced-motion:reduce){
+  .cfg-alternar,.cfg-chip{transition:none}
+  .cfg-alternar:active,.cfg-chip:active{transform:none}
+}
+
+/* frequentes nas opcoes do lancamento: mesmo molde, sem disco */
+.fin-rapido-frequente{display:flex;padding:0;width:max-content;flex:none;pointer-events:auto;
+  opacity:0;transform:translate3d(18px,34px,0) scale(.72);transform-origin:right center;
+  transition:opacity .3s var(--saida),transform .42s var(--saida);
+  transition-delay:calc(var(--ordem)*58ms)}
+.fin-rapido-frequente .fin-rapido-nome{margin-right:72px;background:#1a1a1a}
+.fin-rapido.on .fin-rapido-frequente{opacity:1;transform:none}
+.fin-rapido.fechando .fin-rapido-frequente{opacity:0;transform:translate3d(14px,26px,0) scale(.76)}
+.fin-rapido-frequente:active{transform:scale(.94);transition-delay:0ms}
+@media (prefers-reduced-motion:reduce){.fin-rapido-frequente{transition:none;transform:none;opacity:1}}
+/* integracao v135: linha de Configuracoes com estado + chevron na
+   linha-modelo (rotulo | estado tabular | chevron coluna fixa) */
+.config-item{grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
+.config-item:has(.config-chev){grid-template-columns:minmax(0,1fr) auto 20px}
+.config-item .item-texto{min-width:0}
+.config-item .config-estado{margin-left:0;justify-self:end;white-space:nowrap}
+.config-item .config-chev{justify-self:end}
