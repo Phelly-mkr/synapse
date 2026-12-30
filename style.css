@@ -2801,3 +2801,244 @@ body:has(.tk-fab) #foot,body:has(.fin-resumo-mais) #foot{
 }
 
 /* ===== v117: valor colorido por tipo, relógio amarelo no pendente ===== */
+
+/* ===== v119: finanças completas (sem envelope/exportação/importação) ===== */
+.fin-simbolo{display:inline-flex;align-items:center;justify-content:center;
+  width:38px;height:38px;border-radius:50%;flex:none;margin-right:14px;
+  color:#000;transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.fin-simbolo svg{width:21px;height:21px}
+.fin-simbolo.sem{background:#262626;color:#8a8a8a;font-size:17px}
+.fin-item .fin-simbolo{margin-right:14px}
+.fin-barra-item .nome{display:inline-flex;align-items:center}
+.fin-barra-item .fin-simbolo{width:28px;height:28px;margin-right:10px}
+.fin-barra-item .fin-simbolo svg{width:16px;height:16px}
+.fin-categoria-main .fin-simbolo{margin-right:14px}
+.fin-simbolos{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.fin-simbolos button{background:none;border:2px solid transparent;border-radius:50%;
+  padding:2px;cursor:pointer;transition:transform .25s cubic-bezier(.22,1,.36,1),border-color .2s}
+.fin-simbolos button .fin-simbolo{margin:0}
+.fin-simbolos button.on{border-color:#fff;transform:scale(1.1)}
+.fin-simbolos button:active{transform:scale(.92)}
+.fin-lote-check{display:inline-flex;align-items:center;justify-content:center;
+  width:26px;height:26px;border-radius:50%;border:1.5px solid #555;flex:none;
+  margin-right:12px;color:#34d399;font-size:15px;
+  transition:background .2s,border-color .2s,transform .2s}
+.fin-lote-check.on{background:rgba(52,211,153,.16);border-color:#34d399;transform:scale(1.08)}
+.fin-item-sel .nome{color:#fff}
+.fin-lote-barra{position:sticky;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:5;
+  display:flex;align-items:center;gap:14px;background:#161616;border:1px solid #2c2c2c;
+  border-radius:20px;padding:14px 18px;margin:16px 0;
+  animation:fin-lote-entra .35s cubic-bezier(.22,1,.36,1)}
+@keyframes fin-lote-entra{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.fin-lote-barra span{flex:1}
+.fin-lote-barra button{background:#fff;color:#000;border:0;border-radius:14px;
+  padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+.fin-lote-barra button:last-child{background:none;color:#aaa}
+.fin-lote-barra button:disabled{opacity:.35}
+.fin-patrimonio{margin:22px 0 6px}
+.fin-patrimonio div{display:flex;justify-content:space-between;align-items:baseline;
+  padding:9px 0;color:#9a9a9a}
+.fin-patrimonio strong{color:#fff;font-weight:500}
+.fin-patrimonio .total{border-top:1px solid #2a2a2a;margin-top:6px;padding-top:14px;
+  color:#fff;font-size:19px}
+.ft-divisao-linha{display:grid;grid-template-columns:1fr 130px;gap:14px;
+  align-items:end;margin-bottom:14px;animation:fin-lote-entra .3s cubic-bezier(.22,1,.36,1)}
+.ft-divisao-linha .ft-div-remover{grid-column:1/-1;justify-self:start}
+.fin-comprovante-linha{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}
+.fin-comprovante-botao{cursor:pointer}
+#ft-itens{width:100%;background:#111;border:1px solid #2a2a2a;border-radius:16px;
+  color:#fff;font:inherit;padding:14px;resize:vertical}
+@media (prefers-reduced-motion:reduce){
+  .fin-lote-barra,.ft-divisao-linha{animation:none}
+  .fin-simbolo,.fin-simbolos button{transition:none}}
+
+/* ===== v120: pop-up despesa/receita adaptado aos campos novos =====
+   Compacto: título da loja editável, status tocável, categoria com
+   símbolo, vencimento nomeado, efetivação, recorrência e detalhes
+   sem maximizar. Completo: seções Principal/Datas/Detalhes/Divisão/
+   Anexo. Preto sólido, sem sombra/vidro/elástico. */
+.ft-dock-k{width:100%}
+.ft-dock-status{margin-left:auto;border:1px solid #333;border-radius:999px;
+  padding:6px 12px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;
+  color:#fff;background:#111;min-height:30px;display:inline-flex;align-items:center;
+  transition:transform .18s var(--saida),background .25s var(--saida),color .25s var(--saida)}
+.ft-dock-status:active{transform:scale(.96)}
+.ft-dock-status.pendente{background:#ffd60a;color:#000;border-color:#ffd60a;font-weight:700}
+.ft-dock-linha{align-items:center;gap:14px}
+.ft-dock-titulo{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;
+  font:inherit;font-size:25px;font-weight:400;line-height:1.15;padding:6px 0;
+  text-overflow:ellipsis}
+.ft-dock-titulo::placeholder{color:#fff;opacity:.92}
+.ft-dock-titulo:focus{border-bottom:1px solid #444}
+.ft-dock-valor-bloco{text-align:right;flex:none}
+.ft-dock-total{color:#9a9a9a;font-size:12.5px;margin-top:4px;
+  font-variant-numeric:tabular-nums;animation:bloco-entra .3s var(--saida) both}
+.ft-dock-chips{margin:14px 0 0}
+.ft-dock-chips-novos{margin-top:8px}
+.ft-chip{gap:8px;transition:transform .18s var(--saida),background .25s var(--saida),color .25s var(--saida)}
+.ft-chip:active{transform:scale(.97)}
+.ft-chip.falta{border-style:dashed;color:#ffb3ab}
+.ft-chip-novo{font-size:13.5px;padding:8px 12px;min-height:38px;color:#bbb}
+.ft-chip-novo.on{background:#fff;color:#000;font-weight:600;border-color:#fff}
+.ft-chip-simbolo{width:24px;height:24px;border-radius:8px;flex:none}
+.ft-chip-simbolo svg{width:16px;height:16px}
+.fin-form-secao{margin-top:10px}
+.fin-form-secao span{color:#8b8b8b;font-size:11.5px;letter-spacing:.14em;
+  text-transform:uppercase}
+#folha.fin-transacao-dock.maximizada .form{gap:18px}
+@media (max-height:740px){
+  .ft-dock-titulo{font-size:22px}
+  .ft-chip-novo{min-height:34px;padding:6px 10px;font-size:12.5px}
+}
+@media (prefers-reduced-motion:reduce){
+  .ft-dock-status,.ft-chip,.ft-dock-total{transition:none;animation:none}
+}
+/* v120 correção: chips quebram de linha (nada escondido fora da tela) */
+.ft-dock-chips{flex-wrap:wrap;overflow:visible}
+.ft-chip{flex:none;max-width:100%}
+.ft-chip span{overflow:hidden;text-overflow:ellipsis}
+.ft-dock-valor-bloco{max-width:54%}
+.ft-dock-total{font-size:11.5px;line-height:1.35}
+.ft-dock-titulo{font-size:23px;line-height:1.3;padding-bottom:8px}
+#folha.fin-transacao-dock.maximizada .fin-cupom-botao{margin:10px 0 0 auto}
+#folha.fin-transacao-dock.maximizada .form{margin-top:14px}
+
+/* ===== v121: pop-up dinâmico (subpop-ups + aba interna) ===== */
+.ft-dock-dica{color:#ffd60a;font-size:12.5px;margin-top:10px;
+  font-variant-numeric:tabular-nums;animation:bloco-entra .3s var(--saida) both}
+.ft-aba{margin-top:14px;animation:bloco-entra .32s var(--saida) both}
+.ft-aba-tabs{display:flex;gap:8px}
+.ft-aba-tabs button{border:1px solid #333;border-radius:14px;padding:9px 13px;
+  background:#111;color:#bbb;font:inherit;font-size:13.5px;min-height:38px;
+  transition:transform .18s var(--saida),background .25s var(--saida),color .25s var(--saida)}
+.ft-aba-tabs button:active{transform:scale(.97)}
+.ft-aba-tabs button.on{background:#fff;color:#000;font-weight:600;border-color:#fff}
+.ft-aba-corpo{margin-top:12px}
+.ft-aba-corpo textarea,.ft-aba-corpo input{width:100%;box-sizing:border-box;
+  background:#111;border:1px solid #2a2a2a;border-radius:16px;color:#fff;
+  font:inherit;padding:13px;resize:vertical}
+.ft-sub-grupo{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
+.ft-sub-opcao{border:1px solid #333;border-radius:14px;padding:11px 15px;
+  background:#111;color:#ddd;font:inherit;font-size:14.5px;min-height:44px;
+  transition:transform .18s var(--saida),background .25s var(--saida),color .25s var(--saida);
+  animation:bloco-entra .3s var(--saida) both}
+.ft-sub-opcao:active{transform:scale(.97)}
+.ft-sub-opcao.on{background:#fff;color:#000;font-weight:600;border-color:#fff}
+.ft-sub-rotulo{color:#8b8b8b;font-size:11.5px;letter-spacing:.14em;
+  text-transform:uppercase;margin:16px 0 8px}
+.ft-sub-nota{color:#9a9a9a;font-size:13.5px;line-height:1.45;margin:10px 0}
+.ft-sub-passo{display:flex;align-items:center;gap:18px;margin:4px 0 12px}
+.ft-sub-passo button{width:48px;height:48px;border-radius:16px;border:1px solid #333;
+  background:#111;color:#fff;font-size:24px;transition:transform .18s var(--saida)}
+.ft-sub-passo button:active{transform:scale(.94)}
+.ft-sub-passo strong{font-size:30px;font-weight:300;min-width:74px;text-align:center;
+  font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){
+  .ft-dock-dica,.ft-aba,.ft-sub-opcao{animation:none;transition:none}}
+
+/* ===== v122: subpop-ups em todos os pop-ups =====
+   Subpop-up flutua igual ao dock (respiro 10px, raio 36, preto
+   sólido, sem sombra/vidro/reflexo). Linha tocável ganha chevron
+   discreto. Confirmação com Cancelar que volta pro formulário. */
+.seletor-painel{left:10px!important;right:10px!important;
+  bottom:calc(10px + var(--kb,0px) + env(safe-area-inset-bottom,0px))!important;
+  border-radius:36px!important;padding:20px 22px 20px!important;
+  max-height:min(86dvh,calc(100dvh - var(--kb,0px) - 20px))!important}
+body.teclado-aberto .seletor-painel{
+  bottom:calc(10px + var(--kb,0px))!important}
+.sub-grupo{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
+.sub-opcao{border:1px solid #333;border-radius:14px;padding:11px 15px;
+  background:#111;color:#ddd;font:inherit;font-size:14.5px;min-height:44px;
+  transition:transform .18s var(--saida),background .25s var(--saida),color .25s var(--saida);
+  animation:bloco-entra .3s var(--saida) both}
+.sub-opcao:active{transform:scale(.97)}
+.sub-opcao.on{background:#fff;color:#000;font-weight:600;border-color:#fff}
+.sub-rotulo{color:#8b8b8b;font-size:11.5px;letter-spacing:.14em;
+  text-transform:uppercase;margin:16px 0 8px}
+.sub-nota{color:#9a9a9a;font-size:13.5px;line-height:1.45;margin:10px 0}
+.sub-linhas{margin:4px 0 8px}
+.sub-linha{display:flex;justify-content:space-between;align-items:center;
+  gap:18px;padding:13px 2px;border-bottom:1px solid #1e1e1e;font-size:15px;
+  animation:bloco-entra .3s var(--saida) both}
+.sub-linha:last-child{border-bottom:0}
+.sub-linha span{color:#8b8b8b;min-width:0;overflow-wrap:anywhere}
+.sub-linha strong{font-weight:500;text-align:right;min-width:0;
+  overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.sub-opcoes-lista{display:flex;flex-direction:column}
+.sub-opcao-lista{width:100%;text-align:left;padding:15px 2px;
+  border-bottom:1px solid #1e1e1e;color:#c8c8c8;font:300 17px/1.35 Manrope,sans-serif;
+  transition:opacity .2s;overflow-wrap:anywhere}
+.sub-opcao-lista:last-child{border-bottom:0}
+.sub-opcao-lista:active{opacity:.55}
+.sub-opcao-lista.on{color:#fff;font-weight:600}
+.sub-criar{display:flex;gap:8px;align-items:stretch;margin:6px 0 10px}
+.sub-criar input{flex:1;min-width:0;background:#111;border:1px solid #2a2a2a;
+  border-radius:16px;color:#fff;font:inherit;padding:13px;box-sizing:border-box}
+.sub-completa{margin-top:4px}
+.sub-confirmar-texto{font-size:17px;font-weight:300;line-height:1.5;
+  margin:6px 0 20px;overflow-wrap:anywhere}
+.sub-confirmar-acoes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sub-cancelar{min-height:56px;border-radius:18px;border:1px solid #333;
+  background:#111;color:#fff;font:inherit;font-size:16px;font-weight:600;
+  transition:transform .18s var(--saida)}
+.sub-confirmar{min-height:56px;border-radius:18px;border:1px solid #fff;
+  background:#fff;color:#000;font:inherit;font-size:16px;font-weight:700;
+  transition:transform .18s var(--saida)}
+.sub-cancelar:active,.sub-confirmar:active{transform:scale(.97)}
+.sub-check{margin:4px 0 8px}
+.sub-dias{flex-wrap:wrap}
+.sub-abas{margin:16px 0 14px}
+.sub-form{margin-top:8px!important}
+.sub-linhas-form{margin:2px 0}
+.dock-linha::after{content:"›";color:#555;font-size:20px;line-height:1;
+  flex:none;margin-left:-8px}
+.det-chips-botao{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  width:100%;text-align:left;padding:4px 0;transition:opacity .2s}
+.det-chips-botao:active{opacity:.7}
+.det-mais-seta{color:#666;display:flex;margin-left:auto}
+.det-mais-seta .icone-seta{width:16px;height:16px}
+.fcat-preview{display:flex;align-items:center}
+@media (prefers-reduced-motion:reduce){
+  .sub-opcao,.sub-linha,.sub-cancelar,.sub-confirmar{animation:none;transition:none}
+  .sub-opcao:active,.sub-cancelar:active,.sub-confirmar:active{transform:none}}
+.seletor-opcoes .objetivo-conta{grid-template-columns:42px minmax(0,1fr) auto 20px;gap:10px}
+.seletor-opcoes .objetivo-conta-saldo{font-size:14px;white-space:nowrap}
+
+/* v123: pop-up limpo e dinâmico — no compacto, chip no padrão some;
+   chip de contexto (lista selecionada, prioridade, repete...) aparece.
+   O padrão continua acessível maximizando. */
+#folha.dock-tarefa:not(.maximizada) .tf-chip.padrao[data-painel="fim"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip.padrao[data-painel="recorrencia"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip.padrao[data-painel="prioridade"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip.padrao[data-painel="lista"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip.padrao[data-painel="pai"]{display:none}
+#folha.dock-tarefa:not(.maximizada) .tf-chip.contexto[data-painel="lista"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip.contexto[data-painel="pai"]{display:flex}
+#folha.dock-tarefa:not(.maximizada) .tf-chip.contexto{border-color:#555}
+#folha.dock-tarefa:not(.maximizada) .tf-chip.contexto .tf-chip-valor{color:#fff}
+#folha.dock-tarefa:not(.maximizada) .tf-chip.contexto[data-painel="data"] .tf-chip-valor{color:#000}
+
+/* ===== v124: tudo no pop-up, sem arrastar pra cima / maximizar =====
+   O pop-up é um só: chip abre painel, linha abre subpop-up, aba
+   interna guarda o resto. Arrastar pra cima rola o próprio pop-up;
+   arrastar pra baixo no topo fecha. Nada mora num segundo estado. */
+#folha.fin-transacao-dock:not(.maximizada){overflow-y:auto}
+#folha.dock-objetivo-movimento:not(.maximizada){overflow-y:auto}
+.ft-aba-corpo .fin-completo{display:block!important;margin-top:14px}
+.ft-aba-corpo .fin-completo label{color:#8b8b8b;font-size:12px;
+  letter-spacing:.1em;text-transform:uppercase}
+.ft-aba-dupla{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+.ft-aba-dupla label{color:#8b8b8b;font-size:12px;letter-spacing:.08em;
+  text-transform:uppercase;display:flex;flex-direction:column;gap:8px}
+.ft-aba-corpo>input{margin-top:10px}
+#folha.dock-tarefa .tf-chip[data-tf-mais]{border-style:dashed;color:#bbb}
+.seletor-opcoes .historico{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;margin:14px 0}
+.seletor-opcoes .historico button{min-height:38px;border-radius:12px;
+  border:1px solid #333;background:#050505;color:#bbb;font:inherit;font-size:12px}
+.seletor-opcoes .historico button.feito{background:#fff;color:#000;border-color:#fff;font-weight:700}
+.seletor-opcoes .historico button.fora{opacity:.35}
+.seletor-opcoes .historico button.hoje{border-color:#fff}
+@media (prefers-reduced-motion:reduce){.ft-aba-corpo .fin-completo{animation:none}}
+
+/* v125: agência e conta corrente lado a lado, rótulos numa linha */
+#folha .form-dupla label{white-space:nowrap;letter-spacing:.14em;font-size:9.5px}
