@@ -3165,3 +3165,374 @@ body:has(.tk-fab) #foot,body:has(.fin-resumo-mais) #foot{padding-right:var(--mar
  #drawer .config-link{opacity:1;transform:none}
  .atu-barra.atu-indeterminada{animation:none;transform:scaleX(.45)}
 }
+
+/* ===== v131 fix3: animações fora de Finanças =====
+   Home, Tarefas, Calendário, Hábitos, Journal, Captura.
+   Só transform/opacity no caminho quente; altura apenas em
+   expandir/colapso medido e curto. Sem elástico/sombra/vidro. */
+@keyframes fix3-entra{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:none}}
+@keyframes fix3-fade{from{opacity:.25}to{opacity:1}}
+@keyframes fix3-fwd{from{opacity:.35;transform:translate3d(18px,0,0)}to{opacity:1;transform:none}}
+@keyframes fix3-back{from{opacity:.35;transform:translate3d(-18px,0,0)}to{opacity:1;transform:none}}
+@keyframes fix3-pulso{from{transform:scale(.9);opacity:.55}to{transform:scale(1);opacity:1}}
+.pulso{animation:fix3-pulso .3s var(--saida) both;display:inline-block}
+.troca{animation:fix3-fade .22s var(--suave) both}
+.colapsando{overflow:hidden;transition:height .3s var(--saida),opacity .26s var(--suave),margin .3s var(--saida)}
+.colapsando.colapsou{height:0!important;opacity:0;margin-top:0;margin-bottom:var(--colapso-margem,0px)}
+
+/* 1. subtarefas: ramo vivo, itens só ao abrir, chevron gira junto */
+.sub-arvore{transition:grid-template-rows .34s var(--saida),opacity .28s var(--suave)}
+.sub-arvore.animando .tarefa-item,.sub-arvore.animando .det-sub{animation:none}
+.sub-arvore.abrindo .tarefa-item,.sub-arvore.abrindo .det-sub{
+  animation:sub-entra .3s var(--saida) both;animation-delay:calc(min(var(--i,0),5)*24ms)}
+.tarefa-recolher{transition:transform .3s var(--saida),color .22s}
+
+/* 3/13. busca só na lista; indicador das listas desliza */
+#tk-lista-box.troca{animation:fix3-fade .22s var(--suave) both}
+.tk-listas{position:relative}
+.tk-listas-indicador{position:absolute;left:0;bottom:0;height:1.5px;background:#fff;
+  transition:transform .32s var(--saida),width .32s var(--saida);pointer-events:none}
+.lista-entra .item{animation-duration:.34s;animation-delay:calc(min(var(--i,0),6)*28ms)}
+
+/* 4. concluir: check ~320, colapso ~300, só altura+opacidade (+gap) */
+.marca-check path{animation-duration:.26s;animation-delay:.04s}
+.tarefa-item.concluindo .marca,.det-sub.concluindo .marca,.tf-item.concluindo .tf-item-marca,
+.habito-item .marca.concluindo,.widget-tarefa.concluindo .widget-caixa{
+  background:#fff;border-color:#fff;animation:marca-assenta .3s var(--saida) both}
+.nome-texto,.det-check-texto{transition:color .32s var(--suave),background-size .32s var(--saida) .04s}
+.det-titulo{transition:color .32s var(--suave),background-size .32s var(--saida) .03s}
+#det-concluir.concluindo-btn{transition:opacity .3s var(--suave),transform .3s var(--saida)}
+.saindo{overflow:hidden;
+  transition:height .3s var(--saida),opacity .26s var(--suave),margin .3s var(--saida)}
+.saindo.saiu{height:0!important;opacity:0;transform:none;margin-top:0;margin-bottom:var(--saida-margem,-10px)}
+.widget-tarefa.concluindo .widget-tarefa-nome{color:#4a4a4a;text-decoration:line-through;transition:color .3s}
+.widget-caixa{display:flex;align-items:center;justify-content:center;color:#000;
+  transition:background-color .25s,border-color .25s,transform .25s var(--saida)}
+
+/* 5. formulário: entrada só na primeira abertura, item novo só ele */
+.tf-painel-inner{animation:none}
+.tf-painel-inner.entra{animation:tf-painel-entra .32s var(--saida) both}
+.tf-painel-inner.troca{animation:fix3-fade .2s var(--suave) both}
+.tf-item{animation:none}
+.tf-item.novo,.sub-opcao.novo{animation:fix3-entra .3s var(--saida) both}
+.sub-opcao,.sub-linha{animation-duration:.24s}
+.tf-mes.mes-fwd{animation:fix3-fwd .3s var(--saida) both}
+.tf-mes.mes-back{animation:fix3-back .3s var(--saida) both}
+.tf-dia{transition:transform .18s var(--saida),background-color .22s,color .22s}
+.tf-opcao,.tf-chip{transition:transform .18s var(--saida),background-color .22s,color .22s,border-color .22s}
+
+/* 6. calendário: corpo desliza na direção, detalhe com fade */
+.cal-corpo.cal-fwd{animation:fix3-fwd .34s var(--saida) both}
+.cal-corpo.cal-back{animation:fix3-back .34s var(--saida) both}
+.cal-corpo.cal-troca{animation:fix3-entra .3s var(--saida) both}
+.cal-mes-detalhe.detalhe-entra{animation:fix3-entra .3s var(--saida) both}
+.cal-dia{animation:none}
+.tabs.vistas button{transition:color .22s,background-color .25s var(--suave),border-color .25s,transform .18s var(--saida)}
+
+/* 7/8. hábitos: marca preenche com check, histórico alterna no lugar */
+.habito-item .marca{transition:background-color .25s,border-color .25s,transform .25s var(--saida)}
+.habito-item .nome{transition:color .3s}
+.habito-mais{transition:transform .18s var(--saida),background-color .22s,color .22s,border-color .22s}
+.historico button{transition:background-color .22s,border-color .22s,transform .25s var(--saida)}
+.historico button:active{transform:scale(1.14)}
+.capsulas button{transition:transform .18s var(--saida),background-color .22s,color .22s,border-color .22s}
+.tf-intervalo strong{display:inline-block}
+
+/* 9. Home: cascata com teto ~.45s, FLIP/arrasto, anel e números */
+.home-widget{animation-duration:.32s;animation-delay:calc(min(var(--i,0),4)*30ms + 10ms)}
+.home-widget.widget-novo{animation:fix3-entra .36s var(--saida) both}
+.home-widgets .home-widget.widget-saindo{opacity:0;transform:scale(.97);transition:opacity .24s var(--suave),transform .24s var(--saida)}
+.home-widgets .home-widget{transition:transform .3s var(--saida)}
+.home-widget.arrastando{transition:none;will-change:transform}
+#widget-opcoes.troca{animation:fix3-fade .2s var(--suave) both}
+.widget-opcao{animation:fix3-entra .3s var(--saida) both}
+.widget-anel-valor{transition:stroke-dashoffset .55s var(--saida)}
+.widget-numero-grande,.widget-anel-pct{font-variant-numeric:tabular-nums}
+
+/* 10/11. detalhe, journal, captura */
+.det.det-troca{animation:fix3-entra .28s var(--saida) both}
+.det-progresso>span{transition:transform .45s var(--saida)}
+.journal-entra .journal-item{animation:item-entra .34s var(--saida) both;
+  animation-delay:calc(min(var(--i,0),6)*30ms)}
+.journal-item.novo{animation:fix3-entra .34s var(--saida) both}
+#c-linhas{overflow:hidden}
+
+/* 12. teclado de horário: cascata total <= .35s, só na montagem.
+   (componente compartilhado com Finanças: só a cascata CSS muda) */
+.horario>*{animation-duration:.26s}
+.horario-chips{animation-delay:.04s}
+.horario-teclado{animation-delay:.08s}
+.horario-chip{animation-duration:.22s;animation-delay:calc(min(var(--i,0),5)*14ms + 30ms)}
+.horario-tecla{animation-duration:.22s;animation-delay:calc(min(var(--i,0),8)*10ms + 40ms)}
+.horario-digito span.troca{animation-duration:.26s}
+.horario.confirmado .horario-display{animation-duration:.32s}
+
+@media (prefers-reduced-motion:reduce){
+  .pulso,.troca,.sub-arvore.abrindo .tarefa-item,.sub-arvore.abrindo .det-sub,
+  .tf-painel-inner.entra,.tf-painel-inner.troca,.tf-item.novo,.sub-opcao.novo,
+  .tf-mes.mes-fwd,.tf-mes.mes-back,.cal-corpo.cal-fwd,.cal-corpo.cal-back,
+  .cal-corpo.cal-troca,.cal-mes-detalhe.detalhe-entra,.home-widget.widget-novo,
+  .widget-opcao,.det.det-troca,.journal-entra .journal-item,.journal-item.novo,
+  #tk-lista-box.troca,#widget-opcoes.troca{animation:none}
+  .sub-arvore,.tarefa-recolher,.tk-listas-indicador,.saindo,.colapsando,
+  .home-widgets .home-widget,.home-widgets .home-widget.widget-saindo,.widget-anel-valor,
+  .det-progresso>span,.historico button{transition:none}
+}
+
+/* ===== v131 (frente 2): Finanças + Configurações/Atualizações =====
+   Motion completo, alvo 120fps: só transform/opacity no caminho
+   quente, sem elástico/sombra/vidro/reflexo, sem animação de
+   escrita/apagar. Desenho aprovado intacto. */
+
+/* item 1: opções do acesso rápido nascem verticais do botão,
+   delays curtos; fechando não bloqueia o pop-up que já abre */
+.fin-rapido-veu{transition:opacity .26s var(--saida)}
+.fin-rapido-opcao{transform:translate3d(0,26px,0) scale(.8);
+  transform-origin:center bottom;
+  transition:opacity .24s var(--saida),transform .32s var(--saida);
+  transition-delay:calc(var(--ordem)*28ms)}
+.fin-rapido.fechando .fin-rapido-opcao{opacity:0;
+  transform:translate3d(0,18px,0) scale(.82);
+  transition-delay:calc(var(--volta)*20ms)}
+.fin-rapido.fechando,.fin-rapido.fechando *{pointer-events:none!important}
+/* mesmo se a tela re-renderizar com as opções abertas, o botão
+   original não dobra sob o clone */
+body.fin-rapido-aberto #app .acesso-rapido{visibility:hidden}
+.fin-rapido.on .fin-rapido-opcao.receita .fin-rapido-disco svg{animation-duration:.32s;animation-delay:.02s}
+.fin-rapido.on .fin-rapido-opcao.despesa .fin-rapido-disco svg{animation-duration:.32s;animation-delay:.06s}
+.fin-rapido.on .fin-rapido-opcao.transferencia .fin-rapido-disco svg{animation-duration:.34s;animation-delay:.1s}
+.fin-rapido-fechar{transition:opacity .2s var(--saida),transform .3s var(--saida)}
+.fin-rapido-x{transition:opacity .18s var(--saida),transform .28s var(--saida)}
+
+/* itens 4/14: no dock de transação UMA camada manda (a folha
+   desliza); conteúdo, chips e teclas nascem visíveis, sem cascata
+   diagonal nem delay por tecla somando ~.85s */
+#folha.fin-transacao-dock #folha-conteudo.conteudo-entra>*{animation:none}
+#folha.fin-transacao-dock .ft-chip{animation:none}
+#folha.fin-transacao-dock .fin-valor-teclado{animation:none}
+#folha.fin-transacao-dock .fin-valor-teclado .horario-tecla{animation:none}
+#folha.fin-transacao-dock .ft-dock-dica,
+#folha.fin-transacao-dock .ft-dock-total{animation:none}
+/* item 5: slot do teclado com altura reservada desde o nascimento */
+.ft-teclado-slot{min-height:calc(4*clamp(48px,6.4dvh,56px));margin-top:10px}
+.ft-teclado-slot .fin-valor-teclado{margin:0}
+@media (max-height:700px){
+  .ft-teclado-slot{min-height:calc(4*46px)}
+}
+/* item 8: linhas de chips com altura mínima (hidden não pula) */
+.ft-dock-chips{min-height:42px}
+.ft-dock-chips-novos{min-height:38px}
+.ft-aba-corpo{will-change:opacity,transform}
+
+/* item 12: números contáveis sempre tabulares */
+.fin-num{font-variant-numeric:tabular-nums lining-nums}
+.fin-mes-nome{display:inline-block;font-variant-numeric:tabular-nums}
+
+/* item 13: linha do gráfico se desenha (dashoffset) na entrada;
+   troca de mês é morph via WAAPI/rAF no JS */
+.fin-linha-passado.desenha{stroke-dasharray:1;stroke-dashoffset:1;
+  animation:fin-linha-desenha .6s var(--saida) both}
+@keyframes fin-linha-desenha{to{stroke-dashoffset:0}}
+.fin-linha-area{animation-duration:.5s}
+.fin-linha-futuro{animation-duration:.4s;animation-delay:.08s}
+.fin-linha-hoje,.fin-linha-hoje-anel{animation-duration:.35s;animation-delay:.12s}
+
+/* item 15: cascata curta nas listas de Finanças (troca de vista);
+   na troca de mês/salvar não repete (uma camada manda) */
+.fin-cascata>.item,.fin-cascata>.fin-conta-resumo,
+.fin-transacoes-resumo .fin-item,
+.fin-cascata .fin-agenda-grupo,.fin-cascata-item{
+  animation:item-entra .38s var(--saida) both;
+  animation-delay:calc(min(var(--i,0),7)*32ms)}
+.fin-cascata h2{animation:none}
+#app.fin-mes-trocando .fin-cascata>.item,
+#app.fin-mes-trocando .fin-transacoes-resumo .fin-item,
+#app.fin-mes-trocando .fin-cascata>.fin-conta-resumo,
+#app.fin-mes-trocando .fin-cascata .fin-agenda-grupo,
+#app.fin-mes-trocando .fin-cascata-item,
+#app.fin-mes-trocando .fin-orcamento,
+#app.fin-mes-trocando .fin-barra-item,
+#app.fin-mes-trocando .fin-categoria,
+#app.fin-mes-trocando .fin-coluna,
+#app.fin-sem-replay .fin-cascata>.item,
+#app.fin-sem-replay .fin-transacoes-resumo .fin-item,
+#app.fin-sem-replay .fin-cascata>.fin-conta-resumo,
+#app.fin-sem-replay .fin-cascata .fin-agenda-grupo,
+#app.fin-sem-replay .fin-cascata-item,
+#app.fin-sem-replay .fin-orcamento,
+#app.fin-sem-replay .fin-barra-item,
+#app.fin-sem-replay .fin-categoria,
+#app.fin-sem-replay .fin-coluna{animation:none}
+#app.fin-mes-trocando .fin-barra,#app.fin-mes-trocando .fin-coluna-barra,
+#app.fin-sem-replay .fin-barra,#app.fin-sem-replay .fin-coluna-barra{
+  animation:none}
+.fin-sem-cascata .fin-cascata>.item,
+.fin-sem-cascata .fin-cascata .fin-agenda-grupo,
+.fin-sem-cascata .fin-cascata-item{animation:none}
+/* barra de objetivo/orçamento cresce de 0 (scaleX, origem esquerda) */
+.objetivo-barra{transform-origin:left;animation:fin-cresce .65s var(--saida) both}
+.fin-barra{transform-origin:left}
+
+/* item 6: subpop-up redesenhado não repete entrada — a entrada é
+   do painel; opções só alternam .on com transição de cor/escala */
+.seletor-opcoes .ft-sub-opcao,.seletor-opcoes .sub-opcao,
+.seletor-opcoes .sub-linha{animation:none}
+.ft-sub-opcao,.sub-opcao{transition:transform .18s var(--saida),
+  background-color .22s var(--saida),color .22s var(--saida),
+  border-color .22s var(--saida)}
+
+/* item 19: Atualizações — trilho reserva altura (botões não
+   empurram), barra com um mecanismo só (WAAPI no JS), número
+   tabular com contagem de entrada */
+.atu-numero{font-variant-numeric:tabular-nums lining-nums}
+.atu-trilho{opacity:0;transition:opacity .3s var(--suave)}
+.atu-trilho.visivel{opacity:1}
+.atu-barra{transition:none;animation:none;will-change:transform}
+.atu-status{will-change:opacity,transform}
+
+@media (prefers-reduced-motion:reduce){
+  .fin-rapido-opcao,.fin-rapido-veu,.fin-rapido-fechar,.fin-rapido-x,
+  .fin-cascata>.item,.fin-cascata>.fin-conta-resumo,
+.fin-transacoes-resumo .fin-item,
+  .fin-cascata .fin-agenda-grupo,.fin-cascata-item,
+  .fin-linha-passado.desenha,.atu-trilho{
+    animation:none!important;transition:none!important}
+  .fin-linha-passado.desenha{stroke-dashoffset:0}
+}
+
+/* ===== v131 núcleo de motion: pop-ups/menu/teclado/troca de página =====
+   Auditoria de animações, frente 1. Desenho aprovado intacto (preto
+   sólido, dock raio 36, sem X, sem maximizar): só custo e ritmo.
+   - um blur por vez, raio menor; toast sem blur;
+   - fechar mais rápido que abrir em tudo, timers no fim real (JS);
+   - cascatas curtas com teto; grupo do menu nasce expandido;
+   - teclado acompanha por translate (compositor), não por bottom;
+   - will-change só durante a animação (JS promove e limpa). */
+
+/* --- blur: raio 11px, um por vez, toast sem --- */
+:root{--popup-desfoque:blur(11px)}
+#toast{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+/* subpop-up aberto: véu da folha só escurece, quem desfoca é o dele */
+body.subpopup-aberto #folha-scrim{
+  background:rgba(0,0,0,.62);
+  -webkit-backdrop-filter:none;backdrop-filter:none}
+
+/* --- tempos: abrir macio, fechar um pouco mais rápido --- */
+#folha{transition:transform .38s var(--suave),bottom .28s var(--suave)}
+#folha.on{transition:transform .46s var(--saida),bottom .28s var(--suave)}
+#folha.arrastando{transition:none}
+.seletor-painel{transition:transform .36s var(--suave),bottom .28s var(--suave)}
+#seletor-overlay.on .seletor-painel{
+  transition:transform .44s var(--saida),bottom .28s var(--suave)}
+.seletor-painel.arrastando{transition:none}
+#drawer{transition:transform .38s var(--suave),visibility 0s .4s}
+#drawer.on{transition:transform .46s var(--saida)}
+#scrim,#folha-scrim,.seletor-scrim{transition:opacity .3s var(--suave)}
+#scrim{transition:opacity .3s var(--suave),visibility 0s .32s}
+#scrim.on,#folha-scrim.on,#seletor-overlay.on .seletor-scrim{
+  transition:opacity .38s var(--saida)}
+
+/* --- conteúdo da folha: fade curto, sem dobrar o Y da subida --- */
+@keyframes conteudo-fade{from{opacity:0;transform:translate3d(0,6px,0)}
+  to{opacity:1;transform:none}}
+#folha-conteudo.conteudo-entra>*{
+  animation:conteudo-fade .3s var(--saida) both}
+#folha-conteudo.conteudo-entra>*:nth-child(1){animation-delay:0s}
+#folha-conteudo.conteudo-entra>*:nth-child(2){animation-delay:.03s}
+#folha-conteudo.conteudo-entra>*:nth-child(3){animation-delay:.06s}
+#folha-conteudo.conteudo-entra>*:nth-child(n+4){animation-delay:.09s}
+/* opções do seletor: cascata com teto menor */
+.seletor-opcao{animation-duration:.34s;
+  animation-delay:calc(min(var(--i,0),5)*24ms + 30ms)}
+
+/* --- menu: cascata curta, acordeão só no toque manual --- */
+#drawer.on .home-link{transition-delay:.02s}
+#drawer.on .grupo:nth-child(2){transition-delay:.05s}
+#drawer.on .grupo:nth-child(3){transition-delay:.08s}
+#drawer .grupo,#drawer .home-link{
+  transition:opacity .3s var(--suave),transform .36s var(--saida)}
+#drawer .subitens{transition:grid-template-rows .34s var(--saida)}
+#drawer .sub,#drawer .sub-separador{
+  transition:opacity .26s var(--suave),transform .3s var(--saida),color .2s}
+#drawer .grupo.aberto .sub:nth-child(1){transition-delay:0s}
+#drawer .grupo.aberto .sub:nth-child(2){transition-delay:.02s}
+#drawer .grupo.aberto .sub:nth-child(3){transition-delay:.04s}
+#drawer .grupo.aberto .sub:nth-child(4){transition-delay:.06s}
+#drawer .grupo.aberto .sub:nth-child(5){transition-delay:.08s}
+#drawer .grupo.aberto .sub:nth-child(n+6){transition-delay:.1s}
+#drawer .grupo.aberto .sub-separador{transition-delay:.05s}
+/* abertura do menu: grupo já expandido, altura não anima */
+#drawer.sem-animar-grupo .subitens,
+#drawer.sem-animar-grupo .sub,
+#drawer.sem-animar-grupo .sub-separador,
+#drawer.sem-animar-grupo .grupo-chev{transition:none!important}
+
+/* --- teclado: folha/seletor sobem por translate (compositor);
+       bottom guarda só o respiro final aprovado de cada estado --- */
+#folha,.seletor-painel{translate:0 calc(-1 * var(--kb,0px))}
+body:not(.teclado-aberto) #folha{bottom:0!important}
+body.teclado-aberto #folha{
+  bottom:calc(12px + env(safe-area-inset-bottom,0px))!important}
+#folha.fin-transacao-dock:not(.maximizada){bottom:10px!important}
+.seletor-painel{bottom:0!important}
+body.teclado-aberto .seletor-painel{bottom:10px!important}
+
+/* --- will-change: nada permanente; JS promove só durante a animação --- */
+#drawer,#drawer.on,#folha,#folha.on,.seletor-painel,
+#seletor-overlay.on .seletor-painel,#scrim,#scrim.on,#folha-scrim,
+#folha-scrim.on,.seletor-scrim,#seletor-overlay.on .seletor-scrim,
+#handle,#app.tela-entra{will-change:auto}
+#folha.arrastando,.seletor-painel.arrastando{will-change:transform}
+
+/* --- aquecimento invisível da folha e do seletor (igual ao menu) --- */
+#folha.aquecendo,#folha-scrim.aquecendo{
+  visibility:visible!important;opacity:0!important;
+  pointer-events:none!important;transition:none!important}
+#folha.aquecendo{transform:translateY(0)!important}
+#seletor-overlay.aquecendo{pointer-events:none!important}
+#seletor-overlay.aquecendo .seletor-scrim,
+#seletor-overlay.aquecendo .seletor-painel{
+  visibility:visible!important;opacity:0!important;
+  pointer-events:none!important;transition:none!important}
+#seletor-overlay.aquecendo .seletor-painel{transform:translateY(0)!important}
+#folha.aquecendo-fim,#folha-scrim.aquecendo-fim,
+#seletor-overlay.aquecendo-fim .seletor-scrim,
+#seletor-overlay.aquecendo-fim .seletor-painel{
+  visibility:hidden!important;opacity:0!important;
+  pointer-events:none!important;transition:none!important}
+#folha.aquecendo-fim{transform:translateY(104%)!important}
+#seletor-overlay.aquecendo-fim .seletor-painel{
+  transform:translateY(104%)!important}
+#seletor-overlay.aquecendo-fim{pointer-events:none!important}
+
+/* --- troca de página: deslize é WAAPI no JS; a classe só segura a
+       cascata dos filhos e compensa o FAB, que é fixed dentro do
+       #app e andaria junto com o transform do container --- */
+#app.tela-entra{animation:none}
+@keyframes fab-compensa-fwd{from{transform:translate3d(-14px,0,0)}
+  to{transform:none}}
+@keyframes fab-compensa-back{from{transform:translate3d(14px,0,0)}
+  to{transform:none}}
+#app.tela-entra .tk-fab,#app.tela-entra .fin-resumo-mais{
+  animation:fab-compensa-fwd .38s var(--saida) both!important}
+#app.tela-entra[data-dir="back"] .tk-fab,
+#app.tela-entra[data-dir="back"] .fin-resumo-mais{
+  animation-name:fab-compensa-back!important}
+
+/* --- toque no acesso rápido: encolhe uma vez só (o botão);
+       o ícone só gira, sem segundo scale por cima --- */
+.acesso-rapido:active .icone-tres-pontos{transform:none}
+.tk-fab:active .icone-tres-pontos,
+.fin-resumo-mais:active .icone-tres-pontos{transform:rotate(90deg)}
+
+@media (prefers-reduced-motion:reduce){
+  #folha,#folha.on,.seletor-painel,#seletor-overlay.on .seletor-painel,
+  #drawer,#drawer.on,#scrim,#scrim.on,#folha-scrim,.seletor-scrim,
+  #drawer .subitens{transition:none}
+  #folha-conteudo.conteudo-entra>*,.seletor-opcao,
+  #app.tela-entra .tk-fab,#app.tela-entra .fin-resumo-mais{animation:none!important}
+}
+
+/* v131 integração: véu do acesso rápido sem blur próprio —
+   nunca dois backdrop-filter de tela cheia ao mesmo tempo */
+.fin-rapido-veu{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
