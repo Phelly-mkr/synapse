@@ -2677,7 +2677,8 @@ html,body,#app{overscroll-behavior:none}
 #app.home.sem-entrada .home-widget{animation:none}
 .home-widget.tamanho-inteiro{grid-column:1/-1}
 .widget-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px}
-.widget-area{font-size:10px;letter-spacing:.34em;color:#5c5c5c;font-weight:600;text-transform:uppercase}
+.widget-area{font-size:10px;letter-spacing:.34em;color:#5c5c5c;font-weight:600;text-transform:uppercase;display:flex;align-items:center;gap:9px}
+.widget-area.atrasada{color:#ff4d4d}
 .widget-cab .bloco-abrir{color:#3d3d3d;padding:2px 0 2px 10px}
 .widget-titulo{font-size:18px;font-weight:500;margin-top:20px;overflow-wrap:anywhere}
 .widget-sub{display:block;font-size:13.5px;color:#8a8a8a;margin-top:5px;line-height:1.5}
@@ -2706,7 +2707,7 @@ html,body,#app{overscroll-behavior:none}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .widget-tarefa-hora{font-size:13.5px;color:#8a8a8a;flex:none}
 /* Agora e próximas: título grande da Home anterior, contido no quadro */
-.widget-agora .home-proxima{margin-top:18px}
+.widget-agora .home-proxima{margin-top:6px}
 .widget-agora .home-tarefa-titulo{font-size:34px;line-height:1.15;margin-top:12px;overflow-wrap:anywhere}
 .widget-agora .home-quando{margin-top:12px}
 .widget-depois{margin-top:26px}

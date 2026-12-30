@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:117 */
+/* SYNAPSE_VERSAO:118 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -695,7 +695,7 @@ const WIDGETS_HOME = {
   saldo:      { area: "Finanças · Saldo",    nome: "Saldo",      grupo: "Finanças",          desc: "Agora e previsto",      tamanho: "inteiro", rota: "financas/resumo" },
   objetivo:   { area: "Objetivo",            nome: "Objetivo",   grupo: "Finanças",          desc: "Guardado e meta",       tamanho: "meio",    rota: "financas/objetivos" },
   transacoes: { area: "Finanças · Transações", nome: "Transações", grupo: "Finanças",        desc: "Últimas do mês",        tamanho: "inteiro", rota: "financas/transacoes" },
-  agora:      { area: "Rotina · Agora",      nome: "Agora",      grupo: "Rotina",            desc: "Agora e próximas tarefas", tamanho: "inteiro", rota: "rotina/tarefas" },
+  agora:      { area: "Próxima tarefa",      nome: "Agora",      grupo: "Rotina",            desc: "Agora e próximas tarefas", tamanho: "inteiro", rota: "rotina/tarefas" },
   hoje:       { area: "Rotina · Hoje",       nome: "Hoje",       grupo: "Rotina",            desc: "Tarefas do dia",        tamanho: "inteiro", rota: "rotina/tarefas" },
   habito:     { area: "Hábito",              nome: "Hábito",     grupo: "Rotina",            desc: "Sequência e meta",      tamanho: "meio",    rota: "rotina/habitos" },
   calendario: { area: "Calendário",          nome: "Dia",        grupo: "Calendário",        desc: "Data e compromissos",   tamanho: "meio",    rota: "rotina/calendario" },
@@ -717,12 +717,12 @@ function salvarBlocosHome(lista) {
 }
 let homeEditando = false, homeEscolhendo = false, homeBuscaWidget = "";
 
-function cabecalhoWidget(tipo) {
+function cabecalhoWidget(tipo, rotulo, classeExtra = "") {
   const w = WIDGETS_HOME[tipo];
   const direita = homeEditando
     ? `<button class="widget-alca" data-widget-alca="${tipo}" aria-label="Arrastar ${w.nome} para reorganizar"><i></i><i></i><i></i><i></i><i></i><i></i></button>`
     : (w.rota ? `<button class="bloco-abrir" data-home-rota="${w.rota}" aria-label="Abrir ${w.nome}">${iconeSeta("direita")}</button>` : "");
-  return `<div class="widget-cab"><span class="widget-area">${w.area}</span>${direita}</div>`;
+  return `<div class="widget-cab"><span class="widget-area ${classeExtra}">${rotulo ?? w.area}</span>${direita}</div>`;
 }
 const widgetVazio = txt => `<div class="widget-vazio">${txt}</div>`;
 
@@ -863,15 +863,17 @@ function ocorrenciasAgora() {
 }
 function widgetAgoraHTML() {
   const lista = ocorrenciasAgora();
-  if (!lista.length) return cabecalhoWidget("agora") +
+  /* sem "Rotina · Agora": o estado (Próxima tarefa/Agora/Atrasada)
+     é o único rótulo do widget — pedido dele 30/12 */
+  if (!lista.length) return cabecalhoWidget("agora", "Próxima tarefa") +
     widgetVazio("Nenhuma tarefa com horário.") +
     `<button class="widget-acao" data-home-nova-tarefa>+ Nova tarefa</button>`;
   const [principal, ...depois] = lista;
   const prio = ["alta", "media", "baixa"].includes(principal.t.prioridade)
     ? `<span class="home-prio pri-${principal.t.prioridade}" aria-hidden="true"></span>` : "";
-  return cabecalhoWidget("agora") + `
+  return cabecalhoWidget("agora", `${prio}${principal.estado}`,
+      principal.estado === "Atrasada" ? "atrasada" : "") + `
     <button class="home-proxima" data-home-tarefa="${principal.t.id}">
-      <span class="home-estado ${principal.estado === "Atrasada" ? "atrasada" : ""}">${prio}${principal.estado}</span>
       <span class="big home-tarefa-titulo">${esc(principal.t.titulo)}</span>
       <span class="home-quando">${esc(principal.quando)}</span>
     </button>` +
