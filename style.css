@@ -207,6 +207,13 @@ button:active{transform:scale(.965)}
 .journal-item .quando{margin-top:6px}
 .journal-apagar{flex:none;color:#3a3a3a;font-size:14px;padding:4px 2px 4px 14px}
 .journal-apagar:active{color:#fff}
+/* pensamentos capturados: mesma lista solta do Journal, sem card */
+.pensamento-kick{margin-top:30px}
+.pensamento-lista{margin-top:14px}
+.pensamento-acoes{display:flex;gap:26px;margin-top:10px}
+.pensamento-item>div:first-child{flex:1;min-width:0}
+.pensamento-acoes button{font-size:13.5px;font-weight:500;color:#d8d8d8;padding:6px 0;text-align:left;white-space:nowrap}
+.pensamento-acoes button:active{color:#fff}
 @media (prefers-reduced-motion:reduce){
  #drawer .grupo,#drawer .home-link,#drawer .sub{opacity:1;transform:none}
 }
@@ -3536,3 +3543,12 @@ body.teclado-aberto .seletor-painel{bottom:10px!important}
 /* v131 integração: véu do acesso rápido sem blur próprio —
    nunca dois backdrop-filter de tela cheia ao mesmo tempo */
 .fin-rapido-veu{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+
+/* ===== v132: toast não empurra o conteúdo =====
+   A regra antiga body.toast-on #app{padding-top:72px} vencia por
+   especificidade o topo atual (62px; 66px no Resumo) e descia a
+   página 10px/6px a cada notificação. Toast é overlay no topo:
+   padding igual ao da tela sem toast, em todas as telas. */
+body.toast-on #app{padding-top:calc(62px + env(safe-area-inset-top,0px))}
+body.toast-on #app.fin-resumo-tela{padding-top:calc(66px + env(safe-area-inset-top,0px))}
+body.toast-on #app.home.home-centro{padding-top:0}

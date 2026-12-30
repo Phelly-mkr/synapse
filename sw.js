@@ -1,9 +1,16 @@
-const CACHE = "synapse-v131";
+const CACHE = "synapse-v132";
 const ARQUIVOS = [".","index.html","style.css","app.js","config.js","manifest.webmanifest","icon.svg","assets/fonts.css"];
 
+/* v132 PONTE+LUPA: conjunto atômico por versão.
+   Antes: navegação rede-primeiro gravava index novo no cache velho
+   (inclusive 404/500, sem checar resp.ok) e arquivo cache-primeiro
+   revalidava gravando app.js novo no cache velho — nascia mistura
+   index novo + JS velho. Agora: o conjunto só entra inteiro pelo
+   precache da própria versão (addAll falha inteiro se um arquivo
+   faltar, sem meio-conjunto); em uso, serve só do cache da versão
+   ativa; rede é reserva offline e só cacheia resposta ok.
+   Troca de versão continua pelo fluxo da página (SKIP_WAITING). */
 self.addEventListener("install", e => {
-  /* baixa a versão nova sem trocar no meio do uso:
-     quem manda ativar é a página, depois de avisar (SKIP_WAITING) */
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)));
 });
 
@@ -24,31 +31,19 @@ self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
 
-  /* navegação: rede primeiro (pega versão nova), cache se estiver offline */
-  if (e.request.mode === "navigate") {
-    e.respondWith(
-      fetch(e.request)
-        .then(resp => {
-          const copia = resp.clone();
-          caches.open(CACHE).then(c => c.put("index.html", copia));
-          return resp;
-        })
-        .catch(() => caches.match("index.html", { ignoreSearch: true }))
-    );
-    return;
-  }
-
-  /* arquivos: cache primeiro, atualiza em segundo plano */
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then(cacheado => {
-      const rede = fetch(e.request).then(resp => {
-        if (resp.ok) {
-          const copia = resp.clone();
-          caches.open(CACHE).then(c => c.put(e.request, copia));
-        }
-        return resp;
-      }).catch(() => cacheado);
-      return cacheado || rede;
-    })
+    caches.open(CACHE).then(cache =>
+      cache.match(e.request.mode === "navigate" ? "index.html" : e.request,
+        { ignoreSearch: true }).then(cacheado => {
+        if (cacheado) return cacheado;
+        return fetch(e.request).then(resp => {
+          if (resp.ok) {
+            const copia = resp.clone();
+            cache.put(e.request.mode === "navigate" ? "index.html" : e.request, copia);
+          }
+          return resp;
+        });
+      })
+    )
   );
 });

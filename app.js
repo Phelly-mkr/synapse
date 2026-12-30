@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:131 */
-const VERSAO_INSTALADA = 131;
+/* SYNAPSE_VERSAO:132 */
+const VERSAO_INSTALADA = 132;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -13,21 +13,194 @@ const app = $("#app");
 let entradaHomeFeita = document.documentElement.classList.contains("sem-entrada");
 let entradaHomeJaTocou = false;
 
+/* ===== v132 PONTE+LUPA: nada some em silêncio =====
+   Falha de gravação, dado ilegível, payload inválido, conflito e erro
+   de código viram: (1) registro local diagnosticável SEM segredo
+   (synapse:erros, últimos 50), (2) aviso visível quando é dado dele,
+   (3) cópia preservada (quarentena/snapshot) antes de qualquer
+   sobrescrita. Diagnóstico nunca guarda chave, token nem conteúdo. */
+const COLECOES_SYNAPSE = ["tarefas", "listas-tarefas", "habitos", "journal",
+  "objetivos", "capturas", "home-blocos", "financas"];
+function sanitizarDiagnostico(txt) {
+  return String(txt ?? "")
+    .replace(/chave=[A-Za-z0-9_-]+/gi, "chave=[oculta]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [oculto]")
+    .replace(/[A-Za-z0-9_-]{32,}/g, "[oculto]")
+    .replace(/\s+/g, " ").trim().slice(0, 300);
+}
+function registrarErro(tipo, detalhe) {
+  try {
+    let lista = [];
+    try { lista = JSON.parse(localStorage.getItem("synapse:erros") || "[]"); } catch {}
+    if (!Array.isArray(lista)) lista = [];
+    lista.push({ quando: new Date().toISOString(), tipo: String(tipo).slice(0, 60),
+      detalhe: sanitizarDiagnostico(detalhe),
+      rota: sanitizarDiagnostico((location.hash || "").split("?")[0]),
+      versao: VERSAO_INSTALADA });
+    localStorage.setItem("synapse:erros", JSON.stringify(lista.slice(-50)));
+  } catch { /* sem espaço nem para o registro: nada mais a fazer aqui */ }
+}
+const _avisosFalha = new Map();
+function avisarFalha(msg, sub) {
+  const agora = Date.now();
+  if (agora - (_avisosFalha.get(msg) || 0) < 15000) return;
+  _avisosFalha.set(msg, agora);
+  try { toast(msg, sub || ""); } catch {}
+}
+addEventListener("error", e => registrarErro("codigo",
+  (e.message || "erro") + (e.filename ? " em " + String(e.filename).split("/").pop() + ":" + (e.lineno || "?") : "")));
+addEventListener("unhandledrejection", e => registrarErro("promessa",
+  (e.reason && e.reason.message) || String(e.reason || "rejeição sem detalhe")));
+/* forma esperada de cada coleção: payload fora disso NÃO sobrescreve o local */
+function colecaoValida(k, v) {
+  if (k === "financas")
+    return !!v && typeof v === "object" && !Array.isArray(v) &&
+      ["contas", "transacoes", "categorias", "orcamentos"].every(
+        c => v[c] === undefined || Array.isArray(v[c]));
+  if (k === "home-blocos")
+    return !!v && typeof v === "object" && !Array.isArray(v) && Array.isArray(v.widgets);
+  return Array.isArray(v);
+}
+const _quarentenaAvisada = new Set();
 const _storeCache = new Map();
 const store = {
   get(k, padrao) {
+    let v = null;
+    try { v = localStorage.getItem("synapse:" + k); } catch { return padrao; }
+    if (!v) return padrao;
+    const c = _storeCache.get(k);
+    if (c && c.raw === v) return c.valor;
     try {
-      const v = localStorage.getItem("synapse:" + k);
-      if (!v) return padrao;
-      const c = _storeCache.get(k);
-      if (c && c.raw === v) return c.valor;
       const valor = JSON.parse(v);
       _storeCache.set(k, { raw: v, valor });
       return valor;
-    } catch { return padrao; }
+    } catch {
+      /* ilegível não vira "vazio" calado: cru vai para quarentena
+         (não sobrescreve quarentena anterior diferente) e ele é avisado */
+      const marca = k + ":" + v.length;
+      if (!_quarentenaAvisada.has(marca)) {
+        _quarentenaAvisada.add(marca);
+        try {
+          const q = localStorage.getItem("synapse:quarentena:" + k);
+          if (q !== v) localStorage.setItem("synapse:quarentena:" + k, v);
+        } catch {}
+        registrarErro("dado-local-ilegivel", k);
+        avisarFalha("Um dado guardado neste aparelho estava ilegível.",
+          "Guardei a cópia crua em quarentena; nada foi apagado.");
+      }
+      return padrao;
+    }
   },
-  set(k, v) { try { localStorage.setItem("synapse:" + k, JSON.stringify(v)); } catch {} if (window.__synapseSync) window.__synapseSync(k); }
+  /* retorna true só se gravou de verdade; falha NÃO agenda sync
+     (antes empurrava o valor velho com ts novo e envenenava o servidor) */
+  set(k, v) {
+    let cru;
+    try { cru = JSON.stringify(v); } catch (e) {
+      registrarErro("gravar-local", k + ": " + (e && e.name || "serialização"));
+      avisarFalha("Não consegui guardar neste aparelho.", "O dado não foi sincronizado.");
+      return false;
+    }
+    try { localStorage.setItem("synapse:" + k, cru); }
+    catch (e) {
+      registrarErro("gravar-local", k + ": " + (e && e.name || "quota"));
+      avisarFalha("Não consegui guardar neste aparelho.",
+        "Provável espaço cheio. Nada foi sincronizado por cima do servidor.");
+      return false;
+    }
+    _storeCache.set(k, { raw: cru, valor: v });
+    if (window.__synapseSync) window.__synapseSync(k);
+    return true;
+  }
 };
+/* snapshot local (1 geração + anterior): rede de segurança antes de
+   sobrescrita vinda do servidor, conflito ou restauração */
+function _checksumTexto(txt) {
+  let h = 5381;
+  for (let i = 0; i < txt.length; i++) h = (((h << 5) + h) + txt.charCodeAt(i)) >>> 0;
+  return h.toString(16);
+}
+function _montarSnapshot(motivo) {
+  const dados = {};
+  for (const k of COLECOES_SYNAPSE) {
+    const cru = localStorage.getItem("synapse:" + k);
+    if (cru !== null) dados[k] = cru;
+  }
+  return { quando: Date.now(), motivo: String(motivo).slice(0, 60),
+    versao: VERSAO_INSTALADA, checksum: _checksumTexto(JSON.stringify(dados)), dados };
+}
+function snapshotLocal(motivo) {
+  try {
+    const anterior = localStorage.getItem("synapse:snapshot");
+    const snap = _montarSnapshot(motivo);
+    if (anterior) localStorage.setItem("synapse:snapshot-anterior", anterior);
+    localStorage.setItem("synapse:snapshot", JSON.stringify(snap));
+    return { ok: true, quando: snap.quando, colecoes: Object.keys(snap.dados) };
+  } catch (e) {
+    registrarErro("snapshot", motivo + ": " + (e && e.name || "quota"));
+    return { ok: false };
+  }
+}
+function infoSnapshot() {
+  try {
+    const snap = JSON.parse(localStorage.getItem("synapse:snapshot") || "null");
+    if (!snap || !snap.dados) return null;
+    return { quando: snap.quando, motivo: snap.motivo,
+      colecoes: Object.keys(snap.dados),
+      integro: snap.checksum === _checksumTexto(JSON.stringify(snap.dados)) };
+  } catch { return null; }
+}
+function restaurarSnapshot() {
+  let snap = null;
+  try { snap = JSON.parse(localStorage.getItem("synapse:snapshot") || "null"); } catch {}
+  if (!snap || !snap.dados ||
+      snap.checksum !== _checksumTexto(JSON.stringify(snap.dados))) {
+    registrarErro("restaurar", "snapshot ausente ou checksum não confere");
+    avisarFalha("A cópia local não passou na conferência.", "Nada foi restaurado.");
+    return false;
+  }
+  for (const [k, cru] of Object.entries(snap.dados)) {
+    let valor;
+    try { valor = JSON.parse(cru); } catch { valor = undefined; }
+    if (!COLECOES_SYNAPSE.includes(k) || !colecaoValida(k, valor)) {
+      registrarErro("restaurar", "coleção inválida no snapshot: " + k);
+      avisarFalha("A cópia local tem uma coleção inválida.", "Nada foi restaurado.");
+      return false;
+    }
+  }
+  /* estado atual vira o "anterior" antes de mexer: restaurar também tem volta */
+  try {
+    localStorage.setItem("synapse:snapshot-anterior",
+      JSON.stringify(_montarSnapshot("antes-restaurar")));
+  } catch (e) {
+    registrarErro("restaurar", "sem espaço para guardar o estado atual");
+    avisarFalha("Sem espaço para guardar o estado atual.", "Nada foi restaurado.");
+    return false;
+  }
+  const gravadas = [];
+  try {
+    for (const [k, cru] of Object.entries(snap.dados)) {
+      localStorage.setItem("synapse:" + k, cru);
+      _storeCache.delete(k);
+      gravadas.push(k);
+    }
+  } catch (e) {
+    /* falhou no meio: tenta voltar ao estado anterior inteiro */
+    try {
+      const ant = JSON.parse(localStorage.getItem("synapse:snapshot-anterior"));
+      for (const [k, cru] of Object.entries(ant.dados)) {
+        localStorage.setItem("synapse:" + k, cru); _storeCache.delete(k);
+      }
+    } catch {}
+    registrarErro("restaurar", "falha no meio; volta tentada: " + (e && e.name || ""));
+    avisarFalha("A restauração falhou no meio.", "Tentei voltar ao estado anterior.");
+    return false;
+  }
+  try { finCacheBruto = null; finCacheValor = null; } catch {}
+  /* restaurado manda: ts novo + sujo, senão o próximo puxar desfaz calado */
+  for (const k of gravadas) if (window.__synapseSync) window.__synapseSync(k);
+  registrarErro("restaurar-ok", gravadas.join(","));
+  return true;
+}
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* seta (chevron) em SVG limpo e centrado — nunca glifo de fonte,
@@ -1136,11 +1309,17 @@ function cabecalhoWidget(tipo, rotulo, classeExtra = "") {
 }
 const widgetVazio = txt => `<div class="widget-vazio">${txt}</div>`;
 
+function pensamentos() {
+  const l = store.get("capturas", []);
+  return (Array.isArray(l) ? l : []).filter(e => e && typeof e === "object" && String(e.texto || "").trim());
+}
 function widgetCapturaHTML() {
+  const esperando = pensamentos().length;
   return cabecalhoWidget("captura") + `
     <div class="widget-captura-acoes">
       <button data-tipo="pensamento"><span class="mais">+</span>Pensamento</button>
       <button data-tipo="tarefa"><span class="mais">+</span>Nova tarefa</button>
+      ${esperando ? `<button data-home-pensamentos>Ver pensamentos · ${esperando}</button>` : ""}
     </div>`;
 }
 function curvaSaldoSVG(f) {
@@ -1668,12 +1847,14 @@ function telaHome(opcoes = {}) {
     b.addEventListener("click", () => { location.hash = "#/" + b.dataset.homeRota; }));
   app.querySelectorAll("[data-tipo]").forEach(b =>
     b.addEventListener("click", () => abrirCaptura(b.dataset.tipo)));
+  const verPensamentos = app.querySelector("[data-home-pensamentos]");
+  if (verPensamentos) verPensamentos.addEventListener("click", () => { location.hash = "#/rotina/journal"; });
   app.querySelectorAll("[data-home-tarefa]").forEach(b =>
     b.addEventListener("click", () => abrirDetalheTarefa(b.dataset.homeTarefa, telaHome)));
   app.querySelectorAll("[data-home-concluir]").forEach(b =>
     b.addEventListener("click", () => concluirTarefa(b.dataset.homeConcluir, telaHome, b)));
   app.querySelectorAll("[data-home-nova-tarefa]").forEach(b =>
-    b.addEventListener("click", () => abrirTarefa("", { data: diaChave() }, telaHome)));
+    b.addEventListener("click", () => abrirTarefa("", {}, telaHome)));
   const criarObjetivo = app.querySelector("[data-home-criar-objetivo]");
   if (criarObjetivo) criarObjetivo.addEventListener("click", () => abrirCriarObjetivo(telaHome));
   const novoHabito = app.querySelector("[data-home-novo-habito]");
@@ -1990,6 +2171,9 @@ function ligarItensTarefa(aoMudar) {
       alternarRecolhida(id);
       recolher.classList.toggle("recolhida", !abrindo);
       recolher.setAttribute("aria-expanded", String(abrindo));
+      recolher.setAttribute("aria-label",
+        (recolher.getAttribute("aria-label") || "")
+          .replace(/^(Expandir|Recolher)/, abrindo ? "Recolher" : "Expandir"));
       arvore.classList.toggle("abrindo", abrindo);
       arvore.classList.toggle("fechada", !abrindo);
       if (abrindo) setTimeout(() => arvore.classList.remove("abrindo"), 420);
@@ -2026,13 +2210,24 @@ function concluirTarefa(id, aoMudar, el = null, depois = null) {
     const t = lista.find(x => x.id === id);
     if (!t) return;
     if (!t.feito && t.recorrencia !== "nenhuma") {
+      const ocorrencia = t.data;
       t.data = proximaDataRecorrente(t);
       while (t.data <= diaChave()) t.data = proximaDataRecorrente(t);
       t.checklist = (t.checklist || []).map(c => ({ ...c, feito: false }));
-      descendentesDe(lista, t.id).forEach(d => { d.feito = false; d.feitoEm = ""; d.data = t.data;
-        d.checklist = (d.checklist || []).map(c => ({ ...c, feito: false })); });
+      /* filha com data própria diferente da ocorrência é planejamento
+         dela: não reescrever data, estado nem checklist (modelo final
+         da mãe recorrente segue decisão dele). Só renasce quem era da
+         ocorrência (mesma data) ou passo sem data. */
+      descendentesDe(lista, t.id).forEach(d => {
+        if (d.data && d.data !== ocorrencia) return;
+        d.feito = false; d.feitoEm = "";
+        if (d.data) { d.data = t.data; d.lembreteDisparado = ""; d.lembretesDisparados = []; }
+        d.checklist = (d.checklist || []).map(c => ({ ...c, feito: false }));
+      });
       t.feitoEm = new Date().toISOString();
-      t.lembreteDisparado = ""; t.lembretesDisparados = [];
+      /* disparados preservados: a chave é o instante do disparo, então
+         o lembrete já tocado desta ocorrência não redispara e o da
+         próxima (instante futuro) continua armado */
       salvarTarefas(lista);
       toast("Tarefa concluída.", "Próxima: " + fmtData(t.data) + (t.hora ? " · " + t.hora : ""));
     } else {
@@ -2246,7 +2441,7 @@ function telaTarefas() {
      busca já entram preenchidas, sem selecionar de novo */
   $("#t-nova").addEventListener("click", () => abrirTarefa("", {
     titulo: tarefaBusca.trim(),
-    data: tarefaVista === "amanha" ? somarDias(diaChave(), 1) : tarefaVista === "sem-data" ? "" : diaChave(),
+    data: tarefaVista === "hoje" ? diaChave() : tarefaVista === "amanha" ? somarDias(diaChave(), 1) : "",
     lista: tarefaListaFiltro !== "todas" ? tarefaListaFiltro : "entrada"
   }, telaTarefas));
   ligarItensTarefa(telaTarefas);
@@ -2998,10 +3193,16 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         lista: estado.lista, prioridade: estado.prioridade, pai: estado.pai,
         data: estado.data, hora: estado.hora, fim: estado.fim,
         recorrencia: estado.recorrencia, intervalo: estado.intervalo,
-        lembretes: estado.lembretes, persistente: estado.persistente, lembrete: estado.lembretes.length ? String(estado.lembretes[0]) : "", lembretesDisparados: [],
-        checklist: estado.checklist.map(c => ({ texto: c.texto.trim(), feito: c.feito })).filter(c => c.texto),
-        lembreteDisparado: ""
+        lembretes: estado.lembretes, persistente: estado.persistente, lembrete: estado.lembretes.length ? String(estado.lembretes[0]) : "",
+        checklist: estado.checklist.map(c => ({ texto: c.texto.trim(), feito: c.feito })).filter(c => c.texto)
       };
+      /* editar campo qualquer não pode redisparar lembrete já tocado:
+         disparados só zeram se data, hora ou os lembretes mudarem */
+      const mesmoAgendamento = existente && existente.data === dados.data &&
+        (existente.hora || "") === dados.hora &&
+        JSON.stringify(lembretesTarefa(existente)) === JSON.stringify(dados.lembretes);
+      dados.lembretesDisparados = mesmoAgendamento ? [...(existente.lembretesDisparados || [])] : [];
+      dados.lembreteDisparado = mesmoAgendamento ? (existente.lembreteDisparado || "") : "";
       const lista = tarefas();
       if (dados.pai && (dados.pai === id || descendentesDe(lista, id).some(d => d.id === dados.pai))) dados.pai = "";
       let paiId = id;
@@ -3011,9 +3212,11 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         lista.push(novaTarefaBase({ titulo: tituloSub, pai: paiId, lista: dados.lista, data: dados.data, ordem: Date.now() + i }));
       });
       salvarTarefas(lista);
+      if (dados.lembretes.length) pedirPermissaoNotificacao();
       const ativo = document.activeElement;
       if (ativo && ativo.blur) ativo.blur(); /* teclado desce suave */
-      toast("Tarefa salva.", titulo);
+      toast("Tarefa salva.", dados.lembretes.length && !dados.hora
+        ? "Lembrete precisa de hora pra tocar." : titulo);
       /* vindo do detalhe: volta pro detalhe na mesma folha, sem fechar
          e reabrir (era o bug: fechamento velho apagava e caía na Home) */
       if (aoFechar) aoMudar();
@@ -3028,7 +3231,8 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           const novoId = uid(); mapaIds.set(orig.id, novoId);
           lista.push(novaTarefaBase({ ...orig, id: novoId, pai: paiNovo,
             titulo: orig.id === id ? orig.titulo + " (cópia)" : orig.titulo,
-            feito: false, feitoEm: "", ordem: Date.now() + mapaIds.size,
+            feito: false, feitoEm: "", lembreteDisparado: "", lembretesDisparados: [],
+            ordem: Date.now() + mapaIds.size,
             checklist: (orig.checklist || []).map(c => ({ ...c, feito: false })) }));
           filhasDe(tarefas(), orig.id).forEach(f => copiar(f, novoId));
         };
@@ -3195,6 +3399,9 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
       alternarRecolhida(subId);
       b.classList.toggle("recolhida", !abrindo);
       b.setAttribute("aria-expanded", String(abrindo));
+      b.setAttribute("aria-label",
+        (b.getAttribute("aria-label") || "")
+          .replace(/^(Expandir|Recolher)/, abrindo ? "Recolher" : "Expandir"));
       arvore.classList.toggle("abrindo", abrindo);
       arvore.classList.toggle("fechada", !abrindo);
       if (abrindo) setTimeout(() => arvore.classList.remove("abrindo"), 420);
@@ -3455,6 +3662,20 @@ function melhorSequencia(h) {
 function melhorSequenciaSemCache(h) {
   const dias = Object.keys(h.registros).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && habitoFeitoNoDia(h, d)).sort();
   if (!dias.length) return 0;
+  if (h.freqTipo === "vezes") {
+    /* melhor em semanas (mesma unidade da sequência), não em dias */
+    const metaSemana = Math.min(7, Math.max(1, Number(h.vezesSemana) || 1));
+    const semanaAtual = inicioSemana(diaChave());
+    let melhor = 0, atual = 0, ini = inicioSemana(dias[0]);
+    for (let i = 0; i < 520 && ini <= semanaAtual; i++) {
+      const feitos = Array.from({ length: 7 }, (_, j) => somarDias(ini, j))
+        .filter(d => habitoFeitoNoDia(h, d)).length;
+      if (feitos >= metaSemana) { atual++; melhor = Math.max(melhor, atual); }
+      else if (ini < semanaAtual) atual = 0; /* semana atual aberta não quebra */
+      ini = somarDias(ini, 7);
+    }
+    return melhor;
+  }
   let melhor = 0, atual = 0, d = dias[0];
   const hoje = diaChave();
   for (let i = 0; i < 3650 && d <= hoje; i++) {
@@ -3465,6 +3686,29 @@ function melhorSequenciaSemCache(h) {
     d = somarDias(d, 1);
   }
   return melhor;
+}
+/* consistência honesta: feitos sobre dias devidos nos últimos 28
+   dias (hoje pendente não conta contra; "vezes" mede contra a meta
+   de 4 semanas) */
+function consistencia28(h) {
+  const hoje = diaChave();
+  let feitos = 0, devidos = 0;
+  for (let i = 27; i >= 0; i--) {
+    const d = somarDias(hoje, -i);
+    if (habitoFeitoNoDia(h, d)) feitos++;
+    if (h.freqTipo !== "vezes" && habitoAgendado(h, d) &&
+        (d < hoje || habitoFeitoNoDia(h, d))) devidos++;
+  }
+  if (h.freqTipo === "vezes")
+    devidos = Math.min(28, Math.max(1, Number(h.vezesSemana) || 1) * 4);
+  return { feitos, devidos };
+}
+function resumoHabitoTexto(h) {
+  const total = Object.keys(h.registros).filter(d => habitoFeitoNoDia(h, d)).length;
+  const c = consistencia28(h);
+  return `${sequencia(h)} ${h.freqTipo === "vezes" ? "semanas" : "dias"} seguidos · melhor ${melhorSequencia(h)}` +
+    (c.devidos ? ` · últimos 28 dias ${c.feitos}/${c.devidos}` : "") +
+    ` · ${total} dias feitos no total.`;
 }
 function rotuloFrequencia(h) {
   if (h.freqTipo === "diaria") return "todo dia";
@@ -3566,7 +3810,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
     ${dockCabecalho("#30d158", existente ? "Editar hábito" : "Hábito")}
     <div class="dock-titulo-linha dock-so-max"><h2>${existente ? esc(h.nome) : "Novo hábito"}</h2></div>
     ${existente ? `
-    <p class="texto" id="h-resumo">${sequencia(h)} ${h.freqTipo === "vezes" ? "semanas" : "dias"} seguidos · melhor ${melhorSequencia(h)} · ${totalFeitos} dias feitos no total.</p>
+    <p class="texto" id="h-resumo">${resumoHabitoTexto(h)}</p>
     <div class="historico" aria-label="Últimos 28 dias, tocar pra corrigir">
       ${ultimos28.map(d => `<button data-dia="${d}" title="${esc(fmtData(d))}"
         class="${habitoFeitoNoDia(h, d) ? "feito" : ""} ${habitoAgendado(h, d) ? "" : "fora"} ${d === diaChave() ? "hoje" : ""}"
@@ -3733,7 +3977,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
           const resumo = $("#h-resumo");
           if (resumo) {
             const total = Object.keys(atual.registros).filter(d => habitoFeitoNoDia(atual, d)).length;
-            resumo.textContent = `${sequencia(atual)} ${atual.freqTipo === "vezes" ? "semanas" : "dias"} seguidos · melhor ${melhorSequencia(atual)} · ${total} dias feitos no total.`;
+            resumo.textContent = resumoHabitoTexto(atual);
             const dock = $("#h-dock-historico-valor");
             if (dock) dock.textContent = total + " dias feitos";
           }
@@ -3806,7 +4050,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
       const resumo = $("#h-resumo");
       if (resumo) {
         const total = Object.keys(atual.registros).filter(x => habitoFeitoNoDia(atual, x)).length;
-        resumo.textContent = `${sequencia(atual)} ${atual.freqTipo === "vezes" ? "semanas" : "dias"} seguidos · melhor ${melhorSequencia(atual)} · ${total} dias feitos no total.`;
+        resumo.textContent = resumoHabitoTexto(atual);
         const dock = $("#h-dock-historico-valor");
         if (dock) dock.textContent = total + " dias feitos";
       }
@@ -3820,13 +4064,17 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         dias: [...folhaConteudo.querySelectorAll("[data-dia-semana].on")].map(b => Number(b.dataset.diaSemana)),
         vezesSemana: vezesH, metaQtd: metaH,
         unidade: $("#h-unidade").value.trim(),
-        lembretes: lembretesH, lembrete: lembretesH[0] || "", lembretesDisparados: []
+        lembretes: lembretesH, lembrete: lembretesH[0] || "",
+        lembretesDisparados: existente
+          ? (existente.lembretesDisparados || []).filter(x => lembretesH.includes(String(x).slice(11, 16)))
+          : []
       };
       if (dados.freqTipo === "dias" && !dados.dias.length) { toast("Selecione pelo menos um dia."); return; }
       const l = habitos();
       if (existente) Object.assign(l.find(x => x.id === id), dados);
       else l.push(Object.assign(h, dados));
       salvarHabitos(l);
+      if (lembretesH.length) pedirPermissaoNotificacao();
       fecharFolha(); toast("Hábito salvo.", nome); aposFecharFolha(aoMudar);
     });
     if (existente) {
@@ -3847,6 +4095,26 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
 
 /* lembretes: no APK, alarme nativo do Android (toca com app fechado);
    no navegador, notificação do sistema se ele permitir */
+/* permissão pedida no primeiro uso que precisa dela (salvar com
+   lembrete), sem recriar botão Lembretes na página (v128) */
+function pedirPermissaoNotificacao() {
+  if (window.SynapseAndroid) return; /* no APK quem toca é o alarme nativo */
+  if ("Notification" in window && Notification.permission === "default") {
+    try { Notification.requestPermission(); } catch {}
+  }
+}
+/* ocorrências de uma tarefa entre duas datas (recorrente entra por
+   cada ocorrência, não só pela armazenada) */
+function ocorrenciasEntre(t, de, ate) {
+  const saida = [];
+  if (!t.data || !t.hora) return saida;
+  let chave = de < t.data ? t.data : de;
+  for (let i = 0; i < 400 && chave <= ate; i++) {
+    if (ocorreEm(t, chave)) saida.push(chave);
+    chave = somarDias(chave, 1);
+  }
+  return saida;
+}
 function avisar(titulo, sub) {
   toast(titulo, sub);
   /* no APK quem toca é o alarme nativo agendado; notificar aqui duplicaria */
@@ -3860,10 +4128,17 @@ function agendarAlarmesNativos() {
   const agora = Date.now(), limite = agora + 14 * 24 * 3600000, itens = [];
   tarefas().forEach(t => {
     if (t.feito || !t.data || !t.hora) return;
-    lembretesTarefa(t).forEach(m => {
-      const disparar = new Date(`${t.data}T${t.hora}:00`).getTime() - m * 60000;
-      if (disparar > agora && disparar < limite)
-        itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(t.data) + " · " + t.hora, tipo: "tarefa", itemId: t.id, persistente: !!t.persistente });
+    const lems = lembretesTarefa(t);
+    if (!lems.length) return;
+    /* recorrente agenda as ocorrências dos próximos 14 dias (mais o
+       alcance do lembrete mais cedo), não só a ocorrência guardada */
+    const alcance = Math.ceil(Math.max(...lems) / 1440);
+    ocorrenciasEntre(t, diaChave(), somarDias(diaChave(), 14 + alcance)).forEach(chave => {
+      lems.forEach(m => {
+        const disparar = new Date(`${chave}T${t.hora}:00`).getTime() - m * 60000;
+        if (disparar > agora && disparar < limite)
+          itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(chave) + " · " + t.hora, tipo: "tarefa", itemId: t.id, persistente: !!t.persistente });
+      });
     });
   });
   const listaHabitos = habitos();
@@ -3888,14 +4163,19 @@ function conferirLembretes() {
   lista.forEach(t => {
     if (t.feito || !t.data || !t.hora) return;
     if (!Array.isArray(t.lembretesDisparados)) t.lembretesDisparados = t.lembreteDisparado ? [t.lembreteDisparado] : [];
-    const quando = new Date(`${t.data}T${t.hora}:00`);
-    lembretesTarefa(t).forEach(m => {
-      const disparar = new Date(quando.getTime() - m * 60000);
-      const chave = disparar.toISOString();
-      if (agora >= disparar && agora - disparar < 12 * 3600000 && !t.lembretesDisparados.includes(chave)) {
-        t.lembretesDisparados.push(chave); t.lembreteDisparado = chave; mudou = true;
-        avisar(t.titulo, fmtData(t.data) + " · " + t.hora);
-      }
+    const lems = lembretesTarefa(t);
+    if (!lems.length) return;
+    const alcance = Math.ceil(Math.max(...lems) / 1440);
+    ocorrenciasEntre(t, somarDias(diaChave(), -1), somarDias(diaChave(), alcance)).forEach(dataOcc => {
+      const quando = new Date(`${dataOcc}T${t.hora}:00`);
+      lems.forEach(m => {
+        const disparar = new Date(quando.getTime() - m * 60000);
+        const chave = disparar.toISOString();
+        if (agora >= disparar && agora - disparar < 12 * 3600000 && !t.lembretesDisparados.includes(chave)) {
+          t.lembretesDisparados.push(chave); t.lembreteDisparado = chave; mudou = true;
+          avisar(t.titulo, fmtData(dataOcc) + " · " + t.hora);
+        }
+      });
     });
   });
   if (mudou) salvarTarefas(lista);
@@ -3945,9 +4225,24 @@ function telaJournal(opcoes = {}) {
   const scrollAntes = app.scrollTop;
   app.className = "";
   const entradas = journal();
+  const capturados = pensamentos();
   app.innerHTML = `
     <div class="kick">Rotina</div>
     <h1 class="big titulo">Journal.</h1>
+    ${capturados.length ? `
+    <div class="kick pensamento-kick">Pensamentos · ${capturados.length}</div>
+    <div class="lista pensamento-lista">${capturados.map((e, idx) => `
+      <div class="item journal-item pensamento-item" style="--i:${Math.min(idx, 6)}">
+        <div>
+          <div class="texto-entrada">${esc(e.texto)}</div>
+          <div class="quando">${esc(e.quando || "")}</div>
+          <div class="pensamento-acoes">
+            <button data-pensamento-tarefa="${idx}">Virar tarefa</button>
+            <button data-pensamento-entrada="${idx}">Virar entrada</button>
+          </div>
+        </div>
+        <button class="journal-apagar" data-pensamento-apagar="${idx}" aria-label="Apagar pensamento">✕</button>
+      </div>`).join("")}</div>` : ""}
     ${entradas.length ? `<div class="lista${opcoes.semCascata ? "" : " journal-entra"}">${entradas.map((e, idx) => `
       <div class="item journal-item${opcoes.novo && idx === 0 ? " novo" : ""}" style="--i:${Math.min(idx, 6)}">
         <div>
@@ -3970,6 +4265,47 @@ function telaJournal(opcoes = {}) {
           aposFecharSubPopup(() => {
             const item = el.closest(".journal-item");
             colapsarElemento(item, () => telaJournal({ semCascata: true }));
+          });
+        });
+    }));
+  /* pensamento capturado tem destino: revisar aqui e promover sem
+     duplicar — vira tarefa (sem data, na Entrada) ou entrada do
+     Journal, e sai da lista de pensamentos */
+  const tirarPensamento = idx => {
+    const lista = pensamentos();
+    const [item] = lista.splice(idx, 1);
+    store.set("capturas", lista);
+    return item;
+  };
+  app.querySelectorAll("[data-pensamento-tarefa]").forEach(el =>
+    el.addEventListener("click", () => {
+      const item = tirarPensamento(Number(el.dataset.pensamentoTarefa));
+      if (!item) return;
+      const lista = tarefas();
+      lista.push(novaTarefaBase({ titulo: String(item.texto).trim() }));
+      salvarTarefas(lista);
+      toast("Tarefa criada.", "Sem data, na Entrada.");
+      telaJournal({ semCascata: true });
+    }));
+  app.querySelectorAll("[data-pensamento-entrada]").forEach(el =>
+    el.addEventListener("click", () => {
+      const item = tirarPensamento(Number(el.dataset.pensamentoEntrada));
+      if (!item) return;
+      const lista = journal();
+      lista.unshift({ texto: String(item.texto).trim(), quando: item.quando || "" });
+      store.set("journal", lista);
+      toast("Entrada salva.");
+      telaJournal({ semCascata: true, novo: true });
+    }));
+  app.querySelectorAll("[data-pensamento-apagar]").forEach(el =>
+    el.addEventListener("click", () => {
+      const item = pensamentos()[Number(el.dataset.pensamentoApagar)];
+      abrirConfirmarSub("Apagar pensamento",
+        item ? String(item.texto).slice(0, 90) : "", "Apagar", () => {
+          tirarPensamento(Number(el.dataset.pensamentoApagar));
+          aposFecharSubPopup(() => {
+            const linha = el.closest(".pensamento-item");
+            colapsarElemento(linha, () => telaJournal({ semCascata: true }));
           });
         });
     }));
@@ -4004,9 +4340,18 @@ const parseValor = txt => { const t = String(txt).trim(); return parseFloat(t.in
 function objetivos() {
   const l = store.get("objetivos", []);
   const lista = (Array.isArray(l) ? l : []).filter(o => o && typeof o === "object")
-    .map(o => ({ id: o.id || uid(), nome: String(o.nome ?? ""), meta: Number(o.meta) || 0,
-      guardado: Number(o.guardado) || 0,
-      dataAlvo: /^\d{4}-\d{2}-\d{2}$/.test(o.dataAlvo || "") ? o.dataAlvo : "" }));
+    .map(o => {
+      const out = { ...o, id: o.id || uid(), nome: String(o.nome ?? ""),
+        meta: Number(o.meta) || 0, guardado: Number(o.guardado) || 0,
+        dataAlvo: /^\d{4}-\d{2}-\d{2}$/.test(o.dataAlvo || "") ? o.dataAlvo : "" };
+      if (o.dataAlvo && !out.dataAlvo)
+        preservarInvalido(out, "dataAlvo", o.dataAlvo, "objetivos", out.id);
+      if (o.meta !== undefined && !Number.isFinite(Number(o.meta)))
+        preservarInvalido(out, "meta", o.meta, "objetivos", out.id);
+      if (o.guardado !== undefined && !Number.isFinite(Number(o.guardado)))
+        preservarInvalido(out, "guardado", o.guardado, "objetivos", out.id);
+      return out;
+    });
   /* guardado derivado: se há movimentos guardar/resgatar, eles mandam;
      o campo salvo é só legado de objetivo sem movimento */
   try {
@@ -4518,6 +4863,60 @@ const finHoraValida = v => /^\d{2}:\d{2}$/.test(v || "") ? v : "";
    conta) e efetivação (mexeu no saldo). Saldo só muda na efetivação. */
 const finDataEfetivacao = t => finDataValida(t.dataEfetivacao) || t.data;
 const finJaEfetivou = t => t.status !== "pendente" && finDataEfetivacao(t) <= diaChave();
+/* somar meses com âncora de dia: 31/01 -> 28/02 -> 31/03 (nunca pula
+   o mês nem perde o dia original da série) */
+function finDataSomarMeses(data, meses, diaAncora) {
+  const [a, m, d] = data.split("-").map(Number);
+  const alvo = new Date(a, m - 1 + meses, 1);
+  const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+  const dia = Math.min(diaAncora || d, ultimo);
+  return alvo.getFullYear() + "-" + String(alvo.getMonth() + 1).padStart(2, "0") +
+    "-" + String(dia).padStart(2, "0");
+}
+/* divisão multicategorias rateada entre parcelas: cada parcela fecha
+   no seu valor e a soma por categoria fecha no total (centavos pelo
+   acumulado, sem resto perdido) */
+function finRatearDivisao(divisao, valorParcela, valorTotal, indice, vezes) {
+  if (!Array.isArray(divisao) || !divisao.length || !(valorTotal > 0)) return [];
+  const cent = v => Math.round(v * 100);
+  const totalCent = cent(valorTotal);
+  const parcelaCent = i => Math.floor(totalCent / vezes) + (i < totalCent % vezes ? 1 : 0);
+  let antes = 0; for (let i = 0; i < indice; i++) antes += parcelaCent(i);
+  const depois = antes + cent(valorParcela);
+  return divisao.map(d => {
+    const alvo = cent(d.valor);
+    const cum = x => Math.round(alvo * x / totalCent);
+    return { categoriaId: d.categoriaId, valor: (cum(depois) - cum(antes)) / 100 };
+  }).filter(d => d.valor > 0);
+}
+/* reembolso válido: receita ligada a uma despesa que ainda existe.
+   Ele abate a despesa original — não é receita nova. Sem original
+   (apagado), volta a contar como receita, sem sumir do saldo. */
+function finOriginalReembolso(f, t) {
+  if (!t || t.tipo !== "receita" || !t.reembolsoDeId) return null;
+  const original = finAgg(f).transPorId.get(t.reembolsoDeId);
+  return original && original.tipo === "despesa" ? original : null;
+}
+const finEhReembolso = (f, t) => !!finOriginalReembolso(f, t);
+/* linhas da divisão do original proporcionais ao valor reembolsado */
+function finDivisaoReembolso(original, valor) {
+  if (Array.isArray(original.categoriasDivisao) && original.categoriasDivisao.length &&
+      original.valor > 0)
+    return original.categoriasDivisao.map(d => ({ categoriaId: d.categoriaId,
+      valor: Math.round(d.valor * valor / original.valor * 100) / 100 }))
+      .filter(d => d.valor > 0);
+  return original.categoriaId ? [{ categoriaId: original.categoriaId, valor }] : [];
+}
+/* valor assinado p/ orçamento: despesa soma, reembolso abate na
+   categoria da despesa original */
+function finValorAssinadoNasCategorias(f, t, ids) {
+  if (t.tipo === "despesa") return ids ? finValorNasCategorias(t, ids) : t.valor;
+  const original = finOriginalReembolso(f, t);
+  if (!original) return 0;
+  if (!ids) return -t.valor;
+  return -finDivisaoReembolso(original, t.valor)
+    .filter(d => ids.has(d.categoriaId)).reduce((x, d) => x + d.valor, 0);
+}
 /* quanto desta transação pertence a um conjunto de categorias,
    respeitando a divisão multicategorias quando ela existe */
 function finValorNasCategorias(t, ids) {
@@ -4545,6 +4944,28 @@ function financas() {
   if (bruto) { finCacheBruto = bruto; finCacheValor = valor; }
   return valor;
 }
+/* v132: normalização não corrige em silêncio. Campo desconhecido é
+   preservado (spread do original primeiro); valor inválido ganha
+   fallback só para a tela, mas o original fica salvo em
+   <campo>OriginalInvalido e o fato entra no registro de erros. */
+const _correcoesRegistradas = new Set();
+function registrarCorrecao(colecao, id, campo) {
+  const chave = colecao + ":" + id + ":" + campo;
+  if (_correcoesRegistradas.has(chave)) return;
+  _correcoesRegistradas.add(chave);
+  registrarErro("normalizacao", colecao + " campo " + campo +
+    " inválido; original preservado (id " + String(id).slice(0, 20) + ")");
+}
+function preservarInvalido(obj, campo, original, colecao, id) {
+  obj[campo + "OriginalInvalido"] = original;
+  registrarCorrecao(colecao, id, campo);
+  return obj;
+}
+const alertaPctValido = v => {
+  const n = Number(v);
+  return (v === undefined || v === null || v === "" || !Number.isFinite(n))
+    ? 80 : Math.min(100, Math.max(0, n)); /* 0 é escolha válida, não vira 80 */
+};
 function finNormalizar(f) {
   const base = { contas: [], transacoes: [], categorias: [], orcamentos: [], investimentos: [],
     filtrosSalvos: [], planejamento: { alertaPct: 80 },
@@ -4556,8 +4977,13 @@ function finNormalizar(f) {
       mostrarVencimento: true, apenasVariaveis: false } };
   if (!f || typeof f !== "object") return base;
   const arr = k => (Array.isArray(f[k]) ? f[k].filter(x => x && typeof x === "object") : []);
+  for (const k of ["contas", "transacoes", "categorias", "orcamentos",
+      "investimentos", "filtrosSalvos"])
+    if (f[k] !== undefined && !Array.isArray(f[k]))
+      registrarCorrecao("financas", "-", k + " não é lista");
   return {
-    contas: arr("contas").map(c => ({ id: c.id || uid(), nome: String(c.nome ?? ""),
+    ...f,
+    contas: arr("contas").map(c => ({ ...c, id: c.id || uid(), nome: String(c.nome ?? ""),
       tipo: String(c.tipo || "Corrente"), logo: String(c.logo || ""),
       agencia: String(c.agencia || "").trim(),
       numeroConta: String(c.numeroConta || "").trim(),
@@ -4567,16 +4993,16 @@ function finNormalizar(f) {
       saldoBanco: (c.saldoBanco === null || c.saldoBanco === undefined || c.saldoBanco === "")
         ? null : Number(c.saldoBanco),
       conferidoEm: String(c.conferidoEm || "") })),
-    investimentos: arr("investimentos").map(i => ({ id: i.id || uid(),
+    investimentos: arr("investimentos").map(i => ({ ...i, id: i.id || uid(),
       contaId: String(i.contaId || ""),
       valorAtual: Number(i.valorAtual) || 0 })),
     transacoes: arr("transacoes").map(t => {
       const data = finDataValida(t.data) || diaChave();
-      const status = t.status === "pendente" ? "pendente" : "efetivada";
+      const status = ["pendente", "efetivada"].includes(t.status) ? t.status : "pendente";
       const encargos = Math.abs(Number(t.encargos) || 0);
       const desconto = Math.abs(Number(t.desconto) || 0);
       const valor = Math.abs(Number(t.valor) || 0);
-      return { id: t.id || uid(),
+      const out = { ...t, id: t.id || uid(),
       tipo: ["receita", "transferencia"].includes(t.tipo) ? t.tipo : "despesa",
       /* descrição é o título: a loja. Nome real do Pix vai em descricaoPix. */
       descricao: String(t.descricao ?? ""), valor,
@@ -4587,14 +5013,14 @@ function finNormalizar(f) {
       observacoes: String(t.observacoes || ""),
       itens: (Array.isArray(t.itens) ? t.itens : [])
         .filter(i => i && typeof i === "object" && String(i.nome || "").trim())
-        .map(i => ({ nome: String(i.nome), quantidade: Number(i.quantidade) || 1,
+        .map(i => ({ ...i, nome: String(i.nome), quantidade: Number(i.quantidade) || 1,
           unidade: String(i.unidade || ""), valor: Math.abs(Number(i.valor) || 0),
           categoriaId: String(i.categoriaId || ""),
           precoUnitario: Math.abs(Number(i.precoUnitario) || 0) })),
       comprovante: (t.comprovante && typeof t.comprovante === "object" &&
           typeof t.comprovante.dados === "string" &&
           t.comprovante.dados.startsWith("data:"))
-        ? { nome: String(t.comprovante.nome || "comprovante"),
+        ? { ...t.comprovante, nome: String(t.comprovante.nome || "comprovante"),
             tipo: String(t.comprovante.tipo || ""), dados: t.comprovante.dados }
         : null,
       data, hora: finHoraValida(t.hora),
@@ -4609,7 +5035,7 @@ function finNormalizar(f) {
       categoriaId: String(t.categoriaId || ""),
       categoriasDivisao: (Array.isArray(t.categoriasDivisao) ? t.categoriasDivisao : [])
         .filter(d => d && typeof d === "object" && d.categoriaId && Number(d.valor) > 0)
-        .map(d => ({ categoriaId: String(d.categoriaId),
+        .map(d => ({ ...d, categoriaId: String(d.categoriaId),
           valor: Math.abs(Number(d.valor) || 0) })),
       status,
       tags: Array.isArray(t.tags) ? t.tags.map(String).filter(Boolean) : [],
@@ -4618,14 +5044,32 @@ function finNormalizar(f) {
       serieTipo: ["fixa", "repetida", "parcelada"].includes(t.serieTipo) ? t.serieTipo : "",
       parcelaAtual: Math.max(0, parseInt(t.parcelaAtual, 10) || 0),
       parcelaTotal: Math.max(0, parseInt(t.parcelaTotal, 10) || 0),
+      serieDiaAncora: Math.min(31, Math.max(0, parseInt(t.serieDiaAncora, 10) || 0)),
       reembolsoDeId: String(t.reembolsoDeId || ""),
       objetivoId: String(t.objetivoId || ""),
       objetivoMovimento: ["guardar", "resgatar"].includes(t.objetivoMovimento)
         ? t.objetivoMovimento : "",
       cupom: (t.cupom && typeof t.cupom === "object") ? t.cupom : null };
+      if (!finDataValida(t.data) && t.data !== undefined)
+        preservarInvalido(out, "data", t.data, "transacoes", out.id);
+      if (!["receita", "despesa", "transferencia"].includes(t.tipo) && t.tipo !== undefined)
+        preservarInvalido(out, "tipo", t.tipo, "transacoes", out.id);
+      if (!["pendente", "efetivada"].includes(t.status) && t.status !== undefined)
+        preservarInvalido(out, "status", t.status, "transacoes", out.id);
+      if (t.valor !== undefined && (!Number.isFinite(Number(t.valor)) || Number(t.valor) < 0))
+        preservarInvalido(out, "valor", t.valor, "transacoes", out.id);
+      if (t.comprovante && !out.comprovante)
+        preservarInvalido(out, "comprovante", t.comprovante, "transacoes", out.id);
+      if (finDataValida(t.data)) delete out.dataOriginalInvalido;
+      if (["receita", "despesa", "transferencia"].includes(t.tipo)) delete out.tipoOriginalInvalido;
+      if (["pendente", "efetivada"].includes(t.status)) delete out.statusOriginalInvalido;
+      if (Number.isFinite(Number(t.valor)) && Number(t.valor) >= 0) delete out.valorOriginalInvalido;
+      if (t.id && !/^[A-Za-z0-9_-]+$/.test(String(t.id)))
+        registrarCorrecao("transacoes", out.id, "id fora do padrão");
+      return out;
     }),
     categorias: (() => {
-      const lista = arr("categorias").map(c => ({ id: c.id || uid(),
+      const lista = arr("categorias").map(c => ({ ...c, id: c.id || uid(),
         nome: String(c.nome ?? ""),
         tipo: c.tipo === "receita" ? "receita" : "despesa",
         paiId: String(c.paiId || ""),
@@ -4642,7 +5086,7 @@ function finNormalizar(f) {
       }
       return lista;
     })(),
-    orcamentos: arr("orcamentos").map(o => ({ id: o.id || uid(),
+    orcamentos: arr("orcamentos").map(o => ({ ...o, id: o.id || uid(),
       tipo: o.tipo === "evento" ? "evento" : "mensal",
       nome: String(o.nome || ""),
       categoriaId: String(o.categoriaId || ""),
@@ -4650,20 +5094,22 @@ function finNormalizar(f) {
       tag: String(o.tag || ""),
       inicio: finDataValida(o.inicio), fim: finDataValida(o.fim),
       limite: Math.abs(Number(o.limite) || 0),
-      alertaPct: Math.min(100, Math.abs(Number(o.alertaPct) || 80)) || 80,
+      alertaPct: alertaPctValido(o.alertaPct),
       deduzirPrevisto: !!o.deduzirPrevisto })),
-    filtrosSalvos: arr("filtrosSalvos").map(x => ({ id: x.id || uid(),
+    filtrosSalvos: arr("filtrosSalvos").map(x => ({ ...x, id: x.id || uid(),
       nome: String(x.nome || "Filtro"), filtro: String(x.filtro || "todas"),
       termo: String(x.termo || ""), contaId: String(x.contaId || ""),
       global: !!x.global })),
     /* sem orçamento envelope (pedido dele): só o alerta padrão */
     planejamento: {
-      alertaPct: Math.min(100, Math.abs(Number(f.planejamento?.alertaPct) || 80)) || 80
+      ...(f.planejamento && typeof f.planejamento === "object" ? f.planejamento : {}),
+      alertaPct: alertaPctValido(f.planejamento?.alertaPct)
     },
     configResumo: (() => {
       const c = (f.configResumo && typeof f.configResumo === "object") ? f.configResumo : {};
       const bool = (k, padrao) => typeof c[k] === "boolean" ? c[k] : padrao;
       return {
+        ...c,
         privadoSegurar: bool("privadoSegurar", true),
         privadoAtivo: bool("privadoAtivo", false),
         mostrarPorcentagem: bool("mostrarPorcentagem", false),
@@ -4731,7 +5177,8 @@ function finAgg(f) {
     porCategoria: new Map(), fixoVariavel: new Map(),
     idsResumo: new Set(f.contas.filter(finContaNoResumo).map(c => c.id)),
     contaPorId: new Map(f.contas.map(c => [c.id, c])),
-    catPorId: new Map(f.categorias.map(c => [c.id, c]))
+    catPorId: new Map(f.categorias.map(c => [c.id, c])),
+    transPorId: new Map(f.transacoes.map(t => [t.id, t]))
   };
   const soma = (mapa, chave, v) => mapa.set(chave, (mapa.get(chave) || 0) + v);
   for (const t of f.transacoes) {
@@ -4759,27 +5206,39 @@ function finAgg(f) {
     agg.porMes.get(mes).push(t);
     if (t.status === "pendente") agg.pendentes.push(t);
     if (t.tipo !== "transferencia") {
+      /* reembolso ligado a despesa existente abate a despesa (não
+         infla receita); o saldo já somou o dinheiro de volta acima */
+      const originalReembolso = t.tipo === "receita" && t.reembolsoDeId
+        ? agg.transPorId.get(t.reembolsoDeId) : null;
+      const ehReembolso = !!(originalReembolso && originalReembolso.tipo === "despesa");
       for (const incluir of [false, true]) {
         if (!incluir && t.status === "pendente") continue;
         const chave = mes + "|" + (incluir ? 1 : 0);
         let tot = agg.totaisMes.get(chave);
         if (!tot) agg.totaisMes.set(chave, tot = { receita: 0, despesa: 0 });
-        if (t.tipo === "receita") tot.receita += t.valor;
+        if (ehReembolso) tot.despesa -= t.valor;
+        else if (t.tipo === "receita") tot.receita += t.valor;
         else tot.despesa += t.valor;
       }
       if (t.status !== "pendente") {
-        /* gasto/receita por categoria direta (divisão reparte) */
-        const chaveMes = mes + "|" + t.tipo;
+        /* gasto/receita por categoria direta (divisão reparte);
+           reembolso abate na categoria/divisão da despesa original */
+        const chaveMes = mes + "|" + (ehReembolso ? "despesa" : t.tipo);
         let mapa = agg.gastoCatMes.get(chaveMes);
         if (!mapa) agg.gastoCatMes.set(chaveMes, mapa = new Map());
-        if (Array.isArray(t.categoriasDivisao) && t.categoriasDivisao.length)
+        if (ehReembolso) {
+          for (const d of finDivisaoReembolso(originalReembolso, t.valor))
+            soma(mapa, d.categoriaId, -d.valor);
+        } else if (Array.isArray(t.categoriasDivisao) && t.categoriasDivisao.length)
           for (const d of t.categoriasDivisao) soma(mapa, d.categoriaId, d.valor);
         else if (t.categoriaId) soma(mapa, t.categoriaId, t.valor);
-        if (t.tipo === "despesa") {
+        if (t.tipo === "despesa" || ehReembolso) {
+          const base = ehReembolso ? originalReembolso : t;
+          const sinalFV = ehReembolso ? -t.valor : t.valor;
           let fv = agg.fixoVariavel.get(mes);
           if (!fv) agg.fixoVariavel.set(mes, fv = { fixo: 0, variavel: 0 });
-          if (t.recorrente || t.serieTipo === "fixa") fv.fixo += t.valor;
-          else fv.variavel += t.valor;
+          if (base.recorrente || base.serieTipo === "fixa") fv.fixo += sinalFV;
+          else fv.variavel += sinalFV;
         }
       }
     }
@@ -4813,9 +5272,11 @@ function finSnapshotNumeros(raiz = app) {
   const mapa = new Map();
   if (!raiz || !raiz.querySelectorAll) return mapa;
   raiz.querySelectorAll("[data-fin-num]").forEach(el =>
-    mapa.set(el.dataset.finNum, Number(el.dataset.valor)));
+    mapa.set(el.dataset.finNum,
+      Number(el.dataset.atual ?? el.dataset.valor)));
   const saldo = raiz.querySelector("[data-fin-saldo]");
-  if (saldo) mapa.set("saldo-agora", Number(saldo.dataset.finSaldo));
+  if (saldo) mapa.set("saldo-agora",
+    Number(saldo.dataset.atual ?? saldo.dataset.finSaldo));
   return mapa;
 }
 function finContarNumeros(antes, raiz = app) {
@@ -4828,11 +5289,17 @@ function finContarNumeros(antes, raiz = app) {
         Math.abs(novo - velho) < 0.005) return;
     if (el._finConta) cancelAnimationFrame(el._finConta);
     const formato = el.dataset.formato || "brl";
-    const t0 = performance.now(), dur = 400;
+    el.textContent = finFormatarNum(velho, formato);
+    el.dataset.atual = velho;
+    let t0 = null; const dur = 400;
     const passo = agora => {
-      const t = Math.min(1, (agora - t0) / dur);
+      if (t0 === null) t0 = agora;
+      const t = Math.max(0, Math.min(1, (agora - t0) / dur));
       const e = 1 - Math.pow(1 - t, 3);
-      el.textContent = finFormatarNum(velho + (novo - velho) * e, formato);
+      const v = velho + (novo - velho) * e;
+      el.textContent = finFormatarNum(v, formato);
+      el.dataset.atual = v;
+      if (t >= 1) delete el.dataset.atual;
       el._finConta = t < 1 ? requestAnimationFrame(passo) : 0;
     };
     el._finConta = requestAnimationFrame(passo);
@@ -4849,12 +5316,20 @@ function finContarSaldoGrande(antes) {
   const centavos = el.querySelector(".fin-saldo-centavos");
   const moeda = el.querySelector(".fin-saldo-moeda");
   if (!inteiro || !centavos) return;
+  { const [i0, c0] = brl(Math.abs(velho)).split(",");
+    inteiro.textContent = i0; centavos.textContent = "," + c0;
+    if (moeda) moeda.textContent = (velho < 0 ? "−" : "") + "R$";
+    el.classList.toggle("negativo", velho < 0);
+    el.dataset.atual = velho; }
   if (el._finConta) cancelAnimationFrame(el._finConta);
-  const t0 = performance.now(), dur = 400;
+  let t0 = null; const dur = 400;
   const passo = agora => {
-    const t = Math.min(1, (agora - t0) / dur);
+    if (t0 === null) t0 = agora;
+    const t = Math.max(0, Math.min(1, (agora - t0) / dur));
     const e = 1 - Math.pow(1 - t, 3);
     const v = velho + (novo - velho) * e;
+    el.dataset.atual = v;
+    if (t >= 1) delete el.dataset.atual;
     const [i, c] = brl(Math.abs(v)).split(",");
     inteiro.textContent = i; centavos.textContent = "," + c;
     if (moeda) moeda.textContent = (v < 0 ? "−" : "") + "R$";
@@ -4894,7 +5369,9 @@ function finTotais(lista, incluirPendentes = false) {
   for (const t of lista) {
     if (t.tipo === "transferencia") continue;
     if (!incluirPendentes && t.status === "pendente") continue;
-    (t.tipo === "receita" ? receita += t.valor : despesa += t.valor);
+    if (t.tipo === "receita" && t.reembolsoDeId) despesa -= t.valor;
+    else if (t.tipo === "receita") receita += t.valor;
+    else despesa += t.valor;
   }
   return { receita, despesa, balanco: receita - despesa };
 }
@@ -4915,9 +5392,15 @@ function finSaldoPrevistoMes(f, mes) {
   if (agg.previstoMes.has(chave)) return agg.previstoMes.get(chave);
   const fimMes = mes + "-31";
   const idsResumo = agg.idsResumo;
-  let previsto = finSaldoTotal(f) + finPendentes(f)
-    .filter(t => cfg.acumularFuturo ? t.data <= fimMes : t.data.slice(0, 7) === mes)
-    .reduce((s, t) => {
+  /* pendente pelo vencimento + efetivada com efetivação futura (ela
+     ainda não está no saldo; sem isto sumia dos dois números) */
+  const candidatas = f.transacoes
+    .filter(t => t.status === "pendente" ||
+      finDataEfetivacao(t) > agg.hoje)
+    .map(t => [t, t.status === "pendente" ? t.data : finDataEfetivacao(t)]);
+  let previsto = finSaldoTotal(f) + candidatas
+    .filter(([, ref]) => cfg.acumularFuturo ? ref <= fimMes : ref.slice(0, 7) === mes)
+    .reduce((s, [t]) => {
       if (t.tipo === "transferencia") {
         if (idsResumo.has(t.contaId) && !idsResumo.has(t.contaDestinoId)) return s - t.valor;
         if (idsResumo.has(t.contaDestinoId) && !idsResumo.has(t.contaId)) return s + t.valor;
@@ -4927,14 +5410,18 @@ function finSaldoPrevistoMes(f, mes) {
       return s + (t.tipo === "receita" ? t.valor : -t.valor);
     }, 0);
   if (cfg.orcamentosNoPrevisto && cfg.deduzOrcamentosMarcados) {
-    previsto -= f.orcamentos.filter(o => o.deduzirPrevisto && o.tipo !== "evento")
-      .reduce((s, o) => {
-        const ids = finIdsCategoriaComSubs(f, o.categoriaId);
-        const pend = finTransMes(f, mes)
-          .filter(t => t.tipo === "despesa" && t.status === "pendente")
-          .reduce((x, t) => x + finValorNasCategorias(t, ids), 0);
-        return s + Math.max(0, o.limite - finGastoCategoria(f, o.categoriaId, mes) - pend);
-      }, 0);
+    /* restante já desconta gasto efetivado E pendente da categoria;
+       orçamento duplicado/sobreposto (pai + sub) não deduz de novo */
+    const cobertas = new Set();
+    for (const o of f.orcamentos.filter(o => o.deduzirPrevisto && o.tipo !== "evento")) {
+      const ids = finIdsCategoriaComSubs(f, o.categoriaId);
+      if ([...ids].some(id => cobertas.has(id))) continue;
+      ids.forEach(id => cobertas.add(id));
+      const pend = finTransMes(f, mes)
+        .filter(t => t.status === "pendente")
+        .reduce((x, t) => x + finValorAssinadoNasCategorias(f, t, ids), 0);
+      previsto -= Math.max(0, o.limite - finGastoCategoria(f, o.categoriaId, mes) - pend);
+    }
   }
   agg.previstoMes.set(chave, previsto);
   return previsto;
@@ -5159,23 +5646,61 @@ function finPatrimonio(f) {
   return { saldo, objetivos: objetivosTotal, investimentos,
     total: saldo + objetivosTotal + investimentos };
 }
+/* série fixa não acaba: mantém 12 meses de janela à frente de hoje.
+   Só estende série viva (com pendente) e completa (nenhuma ocorrência
+   apagada no fim) — apagar futuras/esta última é decisão dele e não
+   ressuscita. Roda antes da efetivação automática pra série esquecida
+   com pendentes vencidas se renovar antes de efetivar. */
+function finEstenderSeriesFixas(f) {
+  const horizonte = finDataSomarMeses(diaChave(), 12);
+  const series = new Map();
+  for (const t of f.transacoes)
+    if (t.serieId && t.serieTipo === "fixa") {
+      if (!series.has(t.serieId)) series.set(t.serieId, []);
+      series.get(t.serieId).push(t);
+    }
+  let geradas = 0;
+  for (const ocorrencias of series.values()) {
+    ocorrencias.sort((a, b) => a.parcelaAtual - b.parcelaAtual);
+    const ultima = ocorrencias[ocorrencias.length - 1];
+    if (!ultima || ultima.parcelaAtual < ultima.parcelaTotal) continue;
+    if (!ocorrencias.some(t => t.status === "pendente")) continue;
+    const ancora = ocorrencias.find(t => t.serieDiaAncora)?.serieDiaAncora ||
+      Number(ocorrencias[0].data.slice(8, 10));
+    let atual = ultima, indice = ultima.parcelaAtual;
+    while (atual.data < horizonte && geradas < 240) {
+      indice++;
+      const venc = finDataSomarMeses(ultima.data, indice - ultima.parcelaAtual, ancora);
+      const nova = { ...ultima, id: uid(), data: venc, dataVencimento: venc,
+        dataLancamento: venc, dataEfetivacao: "", horaEfetivacao: "",
+        status: "pendente", itens: [], comprovante: null, cupom: null,
+        reembolsoDeId: "", parcelaAtual: indice, serieDiaAncora: ancora };
+      f.transacoes.push(nova); ocorrencias.push(nova);
+      atual = nova; geradas++;
+    }
+    if (indice > ultima.parcelaTotal)
+      for (const t of ocorrencias) t.parcelaTotal = indice;
+  }
+  return geradas;
+}
 /* efetivação automática: pendente automática vencida efetiva sozinha
    na data do vencimento. Manual espera ele marcar pago/recebido. */
 function finEfetivarAutomaticas() {
   let f; try { f = financas(); } catch (e) { return; }
-  const hoje = diaChave(); let mudou = 0;
+  const hoje = diaChave(); let mudou = finEstenderSeriesFixas(f), efetivadas = 0;
   for (const t of f.transacoes) {
     if (t.status === "pendente" && t.efetivacaoAutomatica !== false &&
         t.dataVencimento <= hoje && !t.objetivoId) {
       t.status = "efetivada";
       t.dataEfetivacao = t.dataVencimento;
-      mudou++;
+      mudou++; efetivadas++;
     }
   }
   if (mudou) {
     salvarFinancas(f);
-    toast(mudou === 1 ? "Transação efetivada." : mudou + " transações efetivadas.",
-      "Vencimento chegou e a efetivação era automática.");
+    if (efetivadas)
+      toast(efetivadas === 1 ? "Transação efetivada." : efetivadas + " transações efetivadas.",
+        "Vencimento chegou e a efetivação era automática.");
     if ((location.hash || "").startsWith("#/financas")) redesenharRota();
   }
 }
@@ -5264,6 +5789,7 @@ function ligarFinMesNav(aoMudar) {
         app.querySelectorAll(":scope > *:not(.acesso-rapido)" +
           ":not(.fin-resumo-mais):not(.kick):not(.titulo)" +
           ":not(.fin-resumo-titulo):not(.fin-resumo-topo)" +
+          ":not(.fin-saldo-bloco)" +
           ":not(.fin-mes-nav)").forEach(el => el.animate(
           [{ opacity: 0.35, transform: `translate3d(${dir * 22}px,0,0)` },
            { opacity: 1, transform: "none" }],
@@ -5678,15 +6204,25 @@ function telaFinResumo() {
       </button>
     <section class="fin-contas-resumo fin-cascata">
       <h2>Contas</h2>
-      ${finContasAtivas(f).length
-        ? finContasAtivas(f).map((c, i) => `
+      ${(() => { const doResumo = f.contas.filter(finContaNoResumo);
+        const semConta = finAgg(f).semContaEfet;
+        const linhas = doResumo.map((c, i) => `
           <button class="fin-conta-resumo" style="--i:${i}" data-fin-conta-resumo="${c.id}">
             ${finLogoHTML(c)}
             <span class="fin-conta-nome">${esc(c.nome)}</span>
             <strong>${cfg.privadoAtivo ? mascara(finSaldoConta(f, c)) : finNumHTML("conta-" + c.id, finSaldoConta(f, c), "brl-neg")}</strong>
-          </button>`).join("")
-        : `<div class="fin-resumo-vazio fin-cascata-item" style="--i:0">${f.contas.length
-            ? "Nenhuma conta ativa." : "Nenhuma conta cadastrada."}</div>`}
+          </button>`);
+        /* transação sem conta entra no saldo: aparece pra soma fechar */
+        if (Math.abs(semConta) > 0.004) linhas.push(`
+          <button class="fin-conta-resumo" style="--i:${linhas.length}" disabled>
+            <span class="fin-logo fin-logo-letra" aria-hidden="true">?</span>
+            <span class="fin-conta-nome">Sem conta</span>
+            <strong>${cfg.privadoAtivo ? mascara(semConta) : finNumHTML("conta-sem-conta", semConta, "brl-neg")}</strong>
+          </button>`);
+        return linhas.length ? linhas.join("")
+          : `<div class="fin-resumo-vazio fin-cascata-item" style="--i:0">${f.contas.length
+              ? "Nenhuma conta no Resumo." : "Nenhuma conta cadastrada."}</div>`;
+      })()}
     </section>
     <section class="fin-transacoes-resumo fin-cascata">
       <h2>Transações</h2>
@@ -6038,7 +6574,7 @@ function telaFinContas() {
       </button>`;
   app.innerHTML = `
     ${finTopo("Contas.", ativas.length
-      ? "Saldo total R$ " + brl(finSaldoTotal(f)) + "."
+      ? "Saldo do Resumo R$ " + brl(finSaldoTotal(f)) + "."
       : "")}
     ${(() => { const pat = finPatrimonio(f);
       return `<div class="fin-patrimonio">
@@ -6240,8 +6776,15 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
       finRedesenharAposFechar(aoMudar);
     });
     const apagar = $("#fc-apagar");
-    if (apagar) apagar.addEventListener("click", () => abrirConfirmarApagarFin(
-      "Apagar conta.", conta.nome + " sai da lista. As transações dela ficam sem conta.",
+    if (apagar) apagar.addEventListener("click", () => {
+      const atualUso = financas();
+      const emUso = atualUso.transacoes
+        .filter(t => t.contaId === id || t.contaDestinoId === id).length +
+        (atualUso.investimentos || []).filter(i => i.contaId === id).length;
+      if (emUso) { toast("Conta em uso não apaga.",
+        emUso + " transação(ões) apontam pra ela. Arquive pra tirar do uso sem perder o histórico."); return; }
+      abrirConfirmarApagarFin(
+      "Apagar conta.", conta.nome + " sai da lista.",
       () => {
         const atual = financas();
         atual.contas = atual.contas.filter(c => c.id !== id);
@@ -6252,7 +6795,8 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
         salvarFinancas(atual);
         toast("Conta apagada.");
         finRedesenharAposFechar(aoMudar);
-      }));
+      });
+    });
   }, null, { classe: "dock-area" });
 }
 
@@ -6818,8 +7362,8 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           aria-label="Ler cupom pelo QR Code"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/></svg></button>
       </div>
       <div class="ft-dock-chips ft-dock-chips-novos">
-        <button type="button" class="ft-chip ft-chip-novo" id="ft-chip-efetivacao"></button>
-        <button type="button" class="ft-chip ft-chip-novo" id="ft-chip-recorrencia"></button>
+        <button type="button" class="ft-chip ft-chip-novo" id="ft-chip-efetivacao">Efetivação automática</button>
+        <button type="button" class="ft-chip ft-chip-novo" id="ft-chip-recorrencia">Não repete</button>
         <button type="button" class="ft-chip ft-chip-novo" id="ft-chip-detalhes">Detalhes</button>
       </div>
       <div class="ft-dock-dica" id="ft-dock-dica" hidden></div>
@@ -6980,7 +7524,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           <button data-valor="futuras">Futuras</button>
           <button data-valor="todas">Todas</button>
         </div>
-        <p class="fin-sub">Vale pra salvar e pra apagar.</p></div>` : ""}
+        <p class="fin-sub">Vale pra salvar e pra apagar. Efetivada passada nunca muda nem apaga em série${trans.serieTipo === "parcelada" ? "; o valor de cada parcela fica como está" : ""}.</p></div>` : ""}
       ${trans ? "" : `<div class="fin-completo"><label>Recorrência</label>
         <div class="capsulas fin-capsulas" id="ft-recorrencia">
           <button data-valor="nao" class="on">Não repete</button>
@@ -7092,26 +7636,34 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
       if (horaCampo) horaCampo.value = hora;
       $("#ft-chip-qr").hidden = tipo !== "despesa";
       const chipEfet = $("#ft-chip-efetivacao");
-      /* v123: efetivação só aparece pendente/manual; no padrão mora
-         no status e em Detalhes */
-      chipEfet.hidden = status !== "pendente" && efetivacaoAutomatica;
+      /* v132: chip sempre alcançável no dock (antes nascia hidden
+         no padrão = 0x0, sem toque pra mudar a efetivação) */
+      chipEfet.hidden = false;
       chipEfet.textContent = efetivacaoAutomatica
-        ? "Efetiva no vencimento" : "Efetivação manual";
+        ? "Efetivação automática" : "Efetivação manual";
+      chipEfet.setAttribute("aria-label",
+        chipEfet.textContent + ". Toque para mudar status e efetivação");
       chipEfet.classList.toggle("on", !efetivacaoAutomatica);
       const chipRec = $("#ft-chip-recorrencia");
       if (trans && trans.serieId) {
+        chipRec.hidden = false;
         chipRec.textContent = "Série " + trans.parcelaAtual + "/" + trans.parcelaTotal;
+        chipRec.setAttribute("aria-label",
+          chipRec.textContent + ". Toque para editar a série");
         chipRec.classList.add("on");
       } else if (trans) {
+        /* editar avulsa não vira série: sem função, sem chip morto */
         chipRec.hidden = true;
       } else {
-        /* v123: "Não repete" não polui; recorrência mora em Detalhes */
-        chipRec.hidden = recorrencia === "nao";
+        /* v132: "Não repete" alcançável no dock (antes hidden = 0x0) */
+        chipRec.hidden = false;
         const vezes = $("#ft-vezes") ? (parseInt($("#ft-vezes").value, 10) || 12) : 12;
         chipRec.textContent = recorrencia === "fixa" ? "Fixa mensal"
           : recorrencia === "parcelada" ? "Parcelada " + vezes + "x"
           : recorrencia === "repetida" ? "Repetida " + vezes + "x" : "Não repete";
         chipRec.classList.toggle("on", recorrencia !== "nao");
+        chipRec.setAttribute("aria-label",
+          "Recorrência: " + chipRec.textContent + ". Toque para mudar");
       }
       const nItens = ($("#ft-itens") ? $("#ft-itens").value : "")
         .split("\n").filter(l => l.trim()).length;
@@ -7520,8 +8072,10 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
             (trans.serieTipo === "parcelada" ? "Parcelada" : "Série") +
             " · parcela " + trans.parcelaAtual + " de " + trans.parcelaTotal + ".") +
             subRotuloHTML("Salvar e apagar valem pra") +
-            subGrupoHTML([["esta", "Só esta"], ["futuras", "Esta e as futuras"],
-              ["todas", "Série inteira"]], escopoSerie, "sub-escopo") +
+            subGrupoHTML([["esta", "Só esta"],
+              ["futuras", "Esta e as futuras não efetivadas"],
+              ["todas", "Todas as não efetivadas"]], escopoSerie, "sub-escopo") +
+            subNotaHTML("Efetivada passada não muda nem apaga em série.") +
             subProntoHTML();
           caixa.onclick = e => {
             const op = e.target.closest("[data-sub-escopo]");
@@ -7591,7 +8145,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
               ? vezes + "x de R$ " + brl(Math.round(total / vezes * 100) / 100) + " · total R$ " + brl(total)
               : recorrencia === "repetida"
               ? vezes + "x de R$ " + brl(total) + " · repete o valor inteiro"
-              : "Repete o valor todo mês, sem fim escondido na tela completa.";
+              : "Repete o valor todo mês. Janela de 12 meses à frente, renovada sozinha — não acaba em silêncio.";
           };
           if (animarAltura) finAnimarAltura(caixa, aplicar);
           else aplicar();
@@ -7979,6 +8533,32 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           categoriasDivisao = [...porCat].map(([cid, v]) =>
             ({ categoriaId: cid, valor: Math.round(v * 100) / 100 }));
       }
+      const reembolsoDeId = tipo === "receita" && $("#ft-reembolso")
+        ? $("#ft-reembolso").value : "";
+      if (reembolsoDeId) {
+        const original = atual.transacoes.find(t => t.id === reembolsoDeId);
+        if (!original || original.tipo !== "despesa") {
+          toast("Despesa do reembolso não existe mais.",
+            "Escolha outra ou salve como receita comum."); return;
+        }
+        const jaReembolsado = atual.transacoes
+          .filter(t => t.reembolsoDeId === reembolsoDeId && t.id !== id)
+          .reduce((x, t) => x + t.valor, 0);
+        if (jaReembolsado + valor > original.valor + 0.005) {
+          toast("Reembolso maior que a despesa.",
+            "Original R$ " + brl(original.valor) + ", já reembolsado R$ " +
+            brl(jaReembolsado) + ". O que passar disso é receita comum."); return;
+        }
+      }
+      if (trans && tipo === "despesa") {
+        const ligado = atual.transacoes
+          .filter(t => t.reembolsoDeId === id)
+          .reduce((x, t) => x + t.valor, 0);
+        if (ligado > valor + 0.005) {
+          toast("Reembolso ligado maior que o novo valor.",
+            "Já foram reembolsados R$ " + brl(ligado) + " desta despesa."); return;
+        }
+      }
       const agora = new Date();
       const horaAgora = String(agora.getHours()).padStart(2, "0") + ":" +
         String(agora.getMinutes()).padStart(2, "0");
@@ -7996,13 +8576,14 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
         efetivacaoAutomatica,
         status, contaId, contaDestinoId, categoriaId, categoriasDivisao,
         tags: $("#ft-tags").value.split(",").map(x => x.trim()).filter(Boolean),
-        reembolsoDeId: tipo === "receita" && $("#ft-reembolso") ? $("#ft-reembolso").value : "",
+        reembolsoDeId,
         recorrente: trans ? trans.recorrente : recorrencia !== "nao",
         cupom: tipo === "despesa" ? cupom : null };
       if (trans) {
         /* série: esta / futuras / todas */
         const alvos = trans.serieId && escopoSerie !== "esta"
           ? atual.transacoes.filter(x => x.serieId === trans.serieId &&
+              !finJaEfetivou(x) &&
               (escopoSerie === "todas" || x.parcelaAtual >= trans.parcelaAtual))
           : atual.transacoes.filter(x => x.id === id);
         for (const t of alvos) {
@@ -8013,7 +8594,14 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
             status: t.status,
             dataEfetivacao: t.status === "efetivada"
               ? (t.dataEfetivacao || t.data) : "",
-            itens: t.itens, comprovante: t.comprovante });
+            itens: t.itens, comprovante: t.comprovante, cupom: t.cupom,
+            reembolsoDeId: t.reembolsoDeId,
+            /* parcelada: valor/divisão de cada parcela já fecham no
+               total — editar em série não reescreve a divisão */
+            ...(trans.serieTipo === "parcelada" ? {
+              valor: t.valor, valorBase: t.valorBase,
+              encargos: t.encargos, desconto: t.desconto,
+              categoriasDivisao: t.categoriasDivisao } : {}) });
         }
       } else if (recorrencia === "nao") {
         atual.transacoes.push({ id: uid(), ...dados,
@@ -8028,12 +8616,14 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
         const [a, m, d] = data.split("-").map(Number);
         const centavosTotal = Math.round(valor * 100);
         for (let i = 0; i < vezes; i++) {
-          const dt = new Date(a, m - 1, d);
-          if (periodo === "meses") dt.setMonth(dt.getMonth() + i);
-          else if (periodo === "anos") dt.setFullYear(dt.getFullYear() + i);
-          else if (periodo === "semanas") dt.setDate(dt.getDate() + i * 7);
-          else dt.setDate(dt.getDate() + i);
-          const venc = diaChave(dt);
+          let venc;
+          if (periodo === "meses") venc = finDataSomarMeses(data, i, d);
+          else if (periodo === "anos") venc = finDataSomarMeses(data, i * 12, d);
+          else {
+            const dt = new Date(a, m - 1, d);
+            dt.setDate(dt.getDate() + (periodo === "semanas" ? i * 7 : i));
+            venc = diaChave(dt);
+          }
           const valorParcela = recorrencia === "parcelada"
             ? (Math.floor(centavosTotal / vezes) +
                (i < centavosTotal % vezes ? 1 : 0)) / 100
@@ -8042,14 +8632,22 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           atual.transacoes.push({ id: uid(), ...dados,
             valor: valorParcela,
             valorBase: recorrencia === "parcelada" ? valorParcela : valorBase,
-            encargos: i === 0 ? encargos : 0, desconto: i === 0 ? desconto : 0,
-            categoriasDivisao: i === 0 ? categoriasDivisao : [],
+            /* fixa/repetida repetem o valor inteiro: encargo/desconto
+               repetem junto pra base + encargos − desconto fechar.
+               Parcelada já dividiu o total com eles dentro. */
+            encargos: recorrencia === "parcelada" ? 0 : encargos,
+            desconto: recorrencia === "parcelada" ? 0 : desconto,
+            categoriasDivisao: recorrencia === "parcelada"
+              ? finRatearDivisao(categoriasDivisao, valorParcela, valor, i, vezes)
+              : categoriasDivisao,
             itens: i === 0 ? dados.itens : [],
             comprovante: i === 0 ? comprovante : null,
+            cupom: i === 0 ? cupom : null,
             data: venc, dataVencimento: venc,
+            dataLancamento: i === 0 ? dataLancamento : venc,
             dataEfetivacao: statusParcela === "efetivada" ? venc : "",
             status: statusParcela,
-            serieId, serieTipo: recorrencia,
+            serieId, serieTipo: recorrencia, serieDiaAncora: d,
             parcelaAtual: i + 1, parcelaTotal: vezes });
         }
       }
@@ -8064,14 +8662,21 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
     if (apagar) apagar.addEventListener("click", () => abrirConfirmarApagarFin(
       trans.serieId && escopoSerie !== "esta" ? "Apagar série." : "Apagar transação.",
       (trans.descricao || "Transação") + " · R$ " + brl(trans.valor) +
-        (trans.serieId && escopoSerie === "futuras" ? " · esta e as futuras."
-          : trans.serieId && escopoSerie === "todas" ? " · série inteira." : "."),
+        (trans.serieId && escopoSerie === "futuras"
+          ? " · esta e as futuras não efetivadas (efetivada passada fica)."
+          : trans.serieId && escopoSerie === "todas"
+            ? " · todas as não efetivadas da série (efetivada passada fica)." : ".") +
+        (() => { const n = financas().transacoes
+            .filter(t => t.reembolsoDeId === id).length;
+          return n ? " " + n + " reembolso(s) ligado(s) fica(m) sem original e volta(m) a contar como receita." : ""; })(),
       () => {
         const atual = financas();
         atual.transacoes = atual.transacoes.filter(t => {
-          if (trans.serieId && escopoSerie === "todas") return t.serieId !== trans.serieId;
+          if (trans.serieId && escopoSerie === "todas")
+            return !(t.serieId === trans.serieId && !finJaEfetivou(t));
           if (trans.serieId && escopoSerie === "futuras")
-            return !(t.serieId === trans.serieId && t.parcelaAtual >= trans.parcelaAtual);
+            return !(t.serieId === trans.serieId && !finJaEfetivou(t) &&
+              t.parcelaAtual >= trans.parcelaAtual);
           return t.id !== id;
         });
         salvarFinancas(atual);
@@ -8114,10 +8719,10 @@ function finOrcamentoGasto(f, o, mes) {
   if (o.tipo === "evento") {
     const ids = o.categoriaId ? finIdsCategoriaComSubs(f, o.categoriaId) : null;
     gasto = f.transacoes
-      .filter(t => t.tipo === "despesa" && t.status !== "pendente" &&
+      .filter(t => t.status !== "pendente" &&
         (!o.inicio || t.data >= o.inicio) && (!o.fim || t.data <= o.fim) &&
         (!o.tag || (t.tags || []).includes(o.tag)))
-      .reduce((x, t) => x + (ids ? finValorNasCategorias(t, ids) : t.valor), 0);
+      .reduce((x, t) => x + finValorAssinadoNasCategorias(f, t, ids), 0);
   } else gasto = finGastoCategoria(f, o.categoriaId, mes);
   agg.orcGasto.set(chave, gasto);
   return gasto;
@@ -8129,22 +8734,23 @@ function finOrcamentoPendentes(f, o, mes) {
   if (agg.orcPend.has(chave)) return agg.orcPend.get(chave);
   const ids = o.categoriaId ? finIdsCategoriaComSubs(f, o.categoriaId) : null;
   const pend = finPendentes(f)
-    .filter(t => t.tipo === "despesa" &&
-      (o.tipo === "evento"
+    .filter(t => (o.tipo === "evento"
         ? (!o.inicio || t.data >= o.inicio) && (!o.fim || t.data <= o.fim)
         : t.data.slice(0, 7) === mes) &&
       (!o.tag || (t.tags || []).includes(o.tag)))
-    .reduce((x, t) => x + (ids ? finValorNasCategorias(t, ids) : t.valor), 0);
+    .reduce((x, t) => x + finValorAssinadoNasCategorias(f, t, ids), 0);
   agg.orcPend.set(chave, pend);
   return pend;
 }
 function finOrcamentoHTML(f, o, mes, idx, mostrarPorcentagem = true) {
   const gasto = finOrcamentoGasto(f, o, mes);
-  const pct = o.limite > 0 ? Math.min(100, Math.round(gasto / o.limite * 100)) : 0;
-  const restante = o.limite - gasto;
+  const pend = finOrcamentoPendentes(f, o, mes);
+  /* restante honesto: pendente já compromete o teto */
+  const comprometido = gasto + pend;
+  const pct = o.limite > 0 ? Math.min(100, Math.round(comprometido / o.limite * 100)) : 0;
+  const restante = o.limite - comprometido;
   const estourou = restante < 0;
   const alerta = !estourou && pct >= (o.alertaPct || f.planejamento.alertaPct || 80);
-  const pend = finOrcamentoPendentes(f, o, mes);
   const nome = o.tipo === "evento"
     ? (o.nome || "Evento")
     : (finCategoriaNome(f, o.categoriaId) || "Categoria");
@@ -8161,7 +8767,7 @@ function finOrcamentoHTML(f, o, mes, idx, mostrarPorcentagem = true) {
     </span>
     <span class="quando">${finNumHTML("orc-gasto-" + o.id, gasto)} de R$ ${brl(o.limite)} ·
       ${estourou ? "passou " + finNumHTML("orc-restante-" + o.id, -restante) : "restam " + finNumHTML("orc-restante-" + o.id, restante)}${pend
-        ? " · +R$ " + brl(pend) + " pendente" : ""}${periodo}</span>
+        ? " · R$ " + brl(pend) + " pendente já descontado" : ""}${periodo}</span>
     <span class="fin-trilho"><span class="fin-barra ${estourou ? "estourou" : alerta ? "alerta" : ""}"
       data-fin-barra="orc-${o.id}" data-p="${pct / 100}" style="--p:${pct / 100}"></span></span>
   </button>`;
@@ -8618,7 +9224,17 @@ function finPorCategoria(f, mes, tipo) {
     mapa.set(k, atual);
   };
   for (const t of finTransMes(f, mes)) {
-    if (t.tipo !== tipo || t.status === "pendente") continue;
+    if (t.status === "pendente") continue;
+    const original = finOriginalReembolso(f, t);
+    if (original) {
+      if (tipo === "despesa")
+        for (const d of finDivisaoReembolso(original, t.valor)) {
+          const cat = agg.catPorId.get(d.categoriaId);
+          somar(cat && cat.paiId ? agg.catPorId.get(cat.paiId) : cat, -d.valor);
+        }
+      continue;
+    }
+    if (t.tipo !== tipo) continue;
     if ((t.categoriasDivisao || []).length) {
       for (const d of t.categoriasDivisao) {
         const cat = agg.catPorId.get(d.categoriaId);
@@ -8629,7 +9245,8 @@ function finPorCategoria(f, mes, tipo) {
       somar(cat && cat.paiId ? agg.catPorId.get(cat.paiId) : cat, t.valor);
     }
   }
-  const lista = [...mapa.values()].sort((a, b) => b.total - a.total);
+  const lista = [...mapa.values()].filter(i => i.total > 0)
+    .sort((a, b) => b.total - a.total);
   agg.porCategoria.set(chave, lista);
   return lista;
 }
@@ -8654,7 +9271,8 @@ function finSaudeFinanceira(f, mes) {
   const taxa = tot.receita > 0 ? Math.max(0, tot.balanco) / tot.receita : 0;
   const poupancaPts = Math.round(Math.min(1, taxa / 0.2) * 30);
   const mensais = f.orcamentos.filter(o => o.tipo !== "evento");
-  const dentro = mensais.filter(o => finOrcamentoGasto(f, o, mes) <= o.limite).length;
+  const dentro = mensais.filter(o =>
+    finOrcamentoGasto(f, o, mes) + finOrcamentoPendentes(f, o, mes) <= o.limite).length;
   const orcamentoPts = mensais.length ? Math.round(dentro / mensais.length * 20) : 20;
   const vencidas = f.transacoes.filter(t => t.status === "pendente" &&
     t.dataVencimento < diaChave()).length;
@@ -8677,7 +9295,8 @@ function telaFinRelatorios() {
   const mes = finMesFoco();
   const tot = finTotaisMes(f, mes);
   const anterior = finTotaisMes(f, finSomarMes(mes, -1));
-  const maiorDespesa = finTransMes(f, mes).filter(t => t.tipo === "despesa")
+  const maiorDespesa = finTransMes(f, mes)
+    .filter(t => t.tipo === "despesa" && t.status !== "pendente")
     .sort((a, b) => b.valor - a.valor)[0];
   const variacao = anterior.despesa > 0
     ? Math.round((tot.despesa - anterior.despesa) / anterior.despesa * 100) : null;
@@ -8812,8 +9431,10 @@ function abrirCaptura(tipoInicial = "pensamento") {
   let tipo = tipoInicial;
   /* v123: captura na página de tarefas herda lista/vista dela */
   const naTarefas = typeof rotaAtual === "function" && rotaAtual() === "rotina/tarefas";
-  let capturaData = naTarefas && tarefaVista === "amanha" ? somarDias(diaChave(), 1)
-    : naTarefas && tarefaVista === "sem-data" ? "" : diaChave();
+  /* sem data falsa: só herda data de vista que é data (Hoje/Amanhã);
+     Home, Todas, Atrasadas e Concluídas nascem sem data, na Entrada */
+  let capturaData = naTarefas && tarefaVista === "hoje" ? diaChave()
+    : naTarefas && tarefaVista === "amanha" ? somarDias(diaChave(), 1) : "";
   let capturaLista = naTarefas && tarefaListaFiltro !== "todas" ? tarefaListaFiltro : "entrada";
   const rotulos = { pensamento: "Pensamento", tarefa: "Nova tarefa" };
   const placeholders = {
@@ -8891,7 +9512,7 @@ function abrirCaptura(tipoInicial = "pensamento") {
         String(agora.getHours()).padStart(2, "0") + ":" + String(agora.getMinutes()).padStart(2, "0") });
       store.set("capturas", lista);
       fecharFolha();
-      toast("Pensamento salvo.");
+      toast("Pensamento salvo.", "Guardado no Journal, em Pensamentos.");
       if (rotaAtual() === "home") aposFecharFolha(telaHome);
     });
   }, null, { classe: "dock-area dock-captura" });
@@ -8952,6 +9573,12 @@ function telaAtualizacoes() {
     <div class="atu-acoes">
       <button class="atu-botao forte" id="atu-verificar">Verificar atualizações</button>
       <button class="atu-botao" id="atu-atualizar" hidden>Atualizar agora</button>
+    </div>
+    <div class="atu-status" id="diag-status" role="status" aria-live="polite"></div>
+    <div class="atu-acoes">
+      <button class="atu-botao" id="diag-snapshot">Guardar cópia local</button>
+      <button class="atu-botao" id="diag-restaurar">Restaurar cópia local</button>
+      <button class="atu-botao" id="diag-copiar">Copiar diagnóstico</button>
     </div>`;
   const status = $("#atu-status"), trilho = $("#atu-trilho"), barra = $("#atu-barra");
   const btnVerificar = $("#atu-verificar"), btnAtualizar = $("#atu-atualizar");
@@ -9110,6 +9737,62 @@ function telaAtualizacoes() {
 
   btnVerificar.addEventListener("click", verificar);
   btnAtualizar.addEventListener("click", atualizar);
+  /* v132: estado do sync, cópia local e erros — visível, sem segredo */
+  const diagEl = $("#diag-status");
+  const fmtQuando = ts => ts ? new Date(ts).toLocaleString("pt-BR") : "nunca";
+  function desenharDiag() {
+    let st = {};
+    try { st = JSON.parse(localStorage.getItem("synapse:sync-status") || "{}"); } catch {}
+    let erros = [];
+    try { erros = JSON.parse(localStorage.getItem("synapse:erros") || "[]"); } catch {}
+    const snap = infoSnapshot();
+    const linhas = [
+      "Sincronização: " + (st.pendentes && st.pendentes.length
+        ? "pendente (" + st.pendentes.join(", ") + ")" : "em dia") +
+        " · último ok " + fmtQuando(st.ultimoOkEm),
+      st.ultimoErro ? "Último erro de sync: " + st.ultimoErro : "",
+      snap ? "Cópia local: " + fmtQuando(snap.quando) + " (" + snap.motivo + ")" +
+        (snap.integro ? "" : " — NÃO passou na conferência") : "Cópia local: nenhuma ainda",
+      erros.length ? "Erros registrados: " + erros.length + " · último: " +
+        erros[erros.length - 1].tipo + " — " + erros[erros.length - 1].detalhe : "Erros registrados: nenhum"
+    ].filter(Boolean);
+    diagEl.innerHTML = linhas.map(l => esc(l)).join("<br>");
+  }
+  desenharDiag();
+  $("#diag-snapshot").addEventListener("click", () => {
+    const r = snapshotLocal("manual");
+    toast(r.ok ? "Cópia local guardada." : "Não consegui guardar a cópia.",
+      r.ok ? "" : "Provável espaço cheio neste aparelho.");
+    desenharDiag();
+  });
+  let restaurarArmado = false;
+  $("#diag-restaurar").addEventListener("click", e => {
+    if (!restaurarArmado) {
+      restaurarArmado = true;
+      e.currentTarget.textContent = "Toque de novo para restaurar";
+      setTimeout(() => { restaurarArmado = false;
+        const b = $("#diag-restaurar"); if (b) b.textContent = "Restaurar cópia local"; }, 6000);
+      return;
+    }
+    restaurarArmado = false;
+    if (restaurarSnapshot()) { toast("Cópia local restaurada.", "Ela volta a sincronizar."); redesenharRota(); }
+    desenharDiag();
+  });
+  $("#diag-copiar").addEventListener("click", async () => {
+    let st = {}, erros = [];
+    try { st = JSON.parse(localStorage.getItem("synapse:sync-status") || "{}"); } catch {}
+    try { erros = JSON.parse(localStorage.getItem("synapse:erros") || "[]"); } catch {}
+    const snap = infoSnapshot();
+    const texto = sanitizarDiagnostico(
+      "Synapse v" + VERSAO_INSTALADA + " · sync pendente: " +
+      ((st.pendentes || []).join(",") || "nenhum") + " · último ok: " +
+      fmtQuando(st.ultimoOkEm) + " · cópia local: " +
+      (snap ? fmtQuando(snap.quando) + " íntegra=" + snap.integro : "nenhuma") +
+      " · erros: " + erros.slice(-10).map(e2 =>
+        e2.quando + " " + e2.tipo + " " + e2.detalhe).join(" | "));
+    try { await navigator.clipboard.writeText(texto); toast("Diagnóstico copiado."); }
+    catch { toast("Não consegui copiar.", "O diagnóstico continua visível aqui."); }
+  });
 }
 
 function rotaAtual() {
@@ -9210,91 +9893,254 @@ addEventListener("hashchange", render);
 render();
 
 
-/* ===== sincronização Supabase silenciosa =====
-   Sem botão, sem tela de acesso. Pela chave pessoal:
-   ela chega uma única vez pelo fragmento do link privado (#chave=...),
-   fica guardada só neste aparelho e sai da URL na hora. Fragmento não
-   é enviado ao servidor. Depois disso nunca pede nada.
-   No banco só existe o HASH da chave (tabela synapse_colecoes, sem
-   leitura direta pela chave pública): quem abre o link público sem a
-   chave pessoal não lê nem escreve nada de ninguém. A Suky usa a mesma
-   chave pessoal, guardada fora do repo, pra ler/alterar as coleções. */
+/* ===== sincronização Supabase (v132: sem perda silenciosa) =====
+   Sem botão, sem tela de acesso. Pela chave pessoal: chega uma vez
+   pelo fragmento do link privado (#chave=...), fica só neste aparelho
+   e sai da URL na hora. Link com chave DIFERENTE da guardada é
+   ignorado e avisado (antes trocava a conta em silêncio).
+   Regras desta versão: só empurra coleção suja (edição persistida em
+   sync-meta, sobrevive a fechar o app); timeout de 15 s; payload do
+   servidor validado antes de sobrescrever; snapshot local antes de
+   aplicar remoto; conflito (edição local não empurrada × remoto mais
+   novo) preserva a cópia e avisa; meta só avança do que gravou;
+   empurrão é conferido no servidor (a RPC retorna void: recusa por
+   ts era invisível). Estado visível em Configurações > Atualizações. */
 (function(){
   const CFG = window.SYNAPSE_CONFIG || {};
-  const URLB = (CFG.supabaseUrl||"").replace(/\/$/,""), ANON = CFG.supabaseAnonKey||"";
-  const CHAVES = ["tarefas","listas-tarefas","habitos","journal","objetivos","capturas","home-blocos","financas"];
-  let empurrando=false, timer=null, ultimoOk=false;
+  const URLB = (CFG.supabaseUrl||"").replace(/\/$/, ""), ANON = CFG.supabaseAnonKey||"";
+  const CHAVES = COLECOES_SYNAPSE;
+  let empurrando=false, puxando=false, timer=null, tentativas=0;
+  const sujosMemoria = new Set(); /* reserva se salvar o meta falhar */
+  const hostOk = (()=>{ try {
+    const h = new URL(URLB).hostname;
+    return h.endsWith(".supabase.co") || h === "localhost" || h === "127.0.0.1";
+  } catch { return false; } })();
+  if (URLB && !hostOk)
+    registrarErro("sync-config", "host do servidor fora do esperado; sync desligado");
 
-  /* captura da chave pessoal do link privado, uma vez só */
   (function capturarChave(){
     const m = /[#&]chave=([A-Za-z0-9_-]{32,})/.exec(location.hash||"");
     if(!m) return;
-    try{ localStorage.setItem("synapse:chave-pessoal", JSON.stringify(m[1])); }catch{}
+    const existente = store.get("chave-pessoal", null);
+    if (existente && existente !== m[1]) {
+      registrarErro("chave-link", "link com chave diferente ignorado");
+      avisarFalha("Este link traz outra chave.", "Mantive a chave já guardada neste aparelho.");
+    } else if (!existente) {
+      try { localStorage.setItem("synapse:chave-pessoal", JSON.stringify(m[1])); }
+      catch { registrarErro("chave-link", "não consegui guardar a chave do link");
+        avisarFalha("Não consegui guardar a chave deste link."); }
+    }
     try{ history.replaceState(null,"",location.pathname+location.search+"#/home"); }catch{}
   })();
   const chavePessoal=()=>store.get("chave-pessoal",null);
-  const meta=()=>store.get("sync-meta",{});
-  function salvarMeta(m){ try{localStorage.setItem("synapse:sync-meta",JSON.stringify(m));}catch{} }
-  function cabecalhos(){ return {"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"}; }
-  async function rpc(nome,corpo){
-    const r=await fetch(URLB+"/rest/v1/rpc/"+nome,{method:"POST",headers:cabecalhos(),body:JSON.stringify(corpo)});
-    if(!r.ok) throw new Error(nome+" "+r.status);
-    const t=await r.text(); return t?JSON.parse(t):null;
+  /* meta local: {colecao:{ts,sujo}}; formato antigo {colecao:ts} é lido igual */
+  function meta(){
+    let bruto = {};
+    try { bruto = JSON.parse(localStorage.getItem("synapse:sync-meta")||"{}") || {}; } catch {}
+    const m = {};
+    for (const k of CHAVES) {
+      const v = bruto[k];
+      if (typeof v === "number") m[k] = { ts: v, sujo: false };
+      else if (v && typeof v === "object")
+        m[k] = { ts: Number(v.ts)||0, sujo: !!v.sujo };
+    }
+    return m;
   }
+  function salvarMeta(m){
+    try { localStorage.setItem("synapse:sync-meta", JSON.stringify(m)); return true; }
+    catch { registrarErro("sync-meta", "não consegui gravar o estado do sync"); return false; }
+  }
+  function gravarStatus(parcial){
+    let st = {};
+    try { st = JSON.parse(localStorage.getItem("synapse:sync-status")||"{}"); } catch {}
+    st = { ...st, ...parcial, quando: Date.now() };
+    window.__synapseSyncStatus = st;
+    try { localStorage.setItem("synapse:sync-status", JSON.stringify(st)); } catch {}
+  }
+  const pendentes = m => CHAVES.filter(k => (m[k] && m[k].sujo) || sujosMemoria.has(k));
+  let ultimoAvisoSync = 0;
+  function avisarSync(msg, sub){
+    if (Date.now() - ultimoAvisoSync < 10*60*1000) return;
+    ultimoAvisoSync = Date.now();
+    avisarFalha(msg, sub);
+  }
+  function cabecalhos(){ return {"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"}; }
+  async function rpc(nome, corpo, opcoes){
+    const corpoTxt = JSON.stringify(corpo);
+    const ctrl = ("AbortController" in window) ? new AbortController() : null;
+    const limite = ctrl ? setTimeout(()=>ctrl.abort(), 15000) : null;
+    try {
+      const r = await fetch(URLB+"/rest/v1/rpc/"+nome, { method:"POST",
+        headers:cabecalhos(), body:corpoTxt,
+        signal: ctrl ? ctrl.signal : undefined,
+        /* keepalive tem teto de ~64 KB: coleção grande vai normal
+           (o sujo persistido garante o empurrão na próxima abertura) */
+        keepalive: !!(opcoes && opcoes.keepalive && corpoTxt.length < 60000) });
+      if(!r.ok) throw new Error(nome+" "+r.status);
+      const t = await r.text(); return t ? JSON.parse(t) : null;
+    } finally { if (limite) clearTimeout(limite); }
+  }
+  const podeSync = () => !!(ANON && hostOk && chavePessoal());
+
   async function puxar(){
-    const chave=chavePessoal(); if(!ANON||!chave) return;
-    try{
-      const linhas=await rpc("synapse_puxar",{p_chave:chave})||[];
-      const m=meta(); let mudou=false;
-      for(const l of linhas){
-        if(!CHAVES.includes(l.colecao)) continue;
-        if((l.ts||0)>(m[l.colecao]||0)){
-          try{localStorage.setItem("synapse:"+l.colecao,JSON.stringify(l.dados));}catch{}
-          m[l.colecao]=l.ts; mudou=true;
+    if (puxando || !podeSync()) return;
+    puxando = true;
+    try {
+      const linhas = await rpc("synapse_puxar", { p_chave: chavePessoal() });
+      if (!Array.isArray(linhas)) throw new Error("resposta inesperada do servidor");
+      const m = meta(); let mudou=false, problema=false;
+      const aplicaveis = [];
+      for (const l of linhas) {
+        if (!l || !CHAVES.includes(l.colecao)) continue;
+        const ts = Number(l.ts)||0;
+        if (ts <= ((m[l.colecao] && m[l.colecao].ts)||0)) continue;
+        if (!colecaoValida(l.colecao, l.dados)) {
+          problema = true;
+          registrarErro("sync-payload", l.colecao + " veio inválida do servidor; local mantido");
+          continue; /* meta não avança: tenta de novo e não apaga o bom */
         }
+        aplicaveis.push({ colecao: l.colecao, dados: l.dados, ts });
       }
-      salvarMeta(m); ultimoOk=true;
-      /* Home agrega as coleções: redesenha direto, sem replay da entrada.
-         Se a animação de abertura ainda toca, espera ela terminar. */
-      if(mudou){
-        /* folha aberta ou fechando: não apaga o contexto dele.
-           O dado já está salvo; redesenha quando a folha fechar. */
-        if(folhaAberta || !folha.hidden){ syncRenderPendente = true; }
-        else if(rotaAtual() === "home"){
+      if (aplicaveis.length) {
+        const snap = snapshotLocal("antes-puxar");
+        for (const a of aplicaveis) {
+          const tinhaEdicaoLocal = !!(m[a.colecao] && m[a.colecao].sujo) || sujosMemoria.has(a.colecao);
+          if (tinhaEdicaoLocal && !snap.ok) {
+            problema = true;
+            registrarErro("sync-conflito", a.colecao + ": sem cópia local, remoto não aplicado");
+            avisarSync("Não apliquei a versão do servidor.",
+              "Sua edição local de " + a.colecao + " foi mantida.");
+            continue;
+          }
+          try { localStorage.setItem("synapse:"+a.colecao, JSON.stringify(a.dados)); }
+          catch (e) {
+            problema = true;
+            registrarErro("sync-puxar", a.colecao + ": gravar local falhou (" + (e && e.name || "quota") + ")");
+            avisarSync("Não consegui guardar o que veio do servidor.", "Provável espaço cheio.");
+            continue; /* meta não avança do que não gravou */
+          }
+          _storeCache.delete(a.colecao);
+          if (a.colecao === "financas") { try { finCacheBruto=null; finCacheValor=null; } catch {} }
+          if (tinhaEdicaoLocal) {
+            registrarErro("sync-conflito", a.colecao + ": remoto mais novo; edição local na cópia local");
+            avisarSync("O servidor tinha versão mais nova de " + a.colecao + ".",
+              "Sua edição local ficou guardada na cópia local (Configurações).");
+          }
+          m[a.colecao] = { ts: a.ts, sujo: false };
+          sujosMemoria.delete(a.colecao);
+          mudou = true;
+        }
+        salvarMeta(m);
+      }
+      gravarStatus({ pendentes: pendentes(meta()),
+        ...(problema ? { ultimoErro: "payload/gravação em " + new Date().toLocaleTimeString("pt-BR") }
+                     : { ultimoOkEm: Date.now(), ultimoErro: "" }) });
+      if (mudou) {
+        if (folhaAberta || !folha.hidden) { syncRenderPendente = true; }
+        else if (rotaAtual() === "home") {
           const espera = entradaHomeFeita ? 0 : 1800;
           setTimeout(()=>{ if(!folhaAberta && folha.hidden && rotaAtual() === "home") telaHome(); }, espera);
         } else redesenharRota();
       }
-    }catch{ ultimoOk=false; }
+    } catch (e) {
+      registrarErro("sync-puxar", (e && e.name === "AbortError") ? "tempo esgotado (15 s)" : (e && e.message));
+      gravarStatus({ pendentes: pendentes(meta()), ultimoErro: "puxar falhou " + new Date().toLocaleTimeString("pt-BR") });
+    } finally { puxando = false; }
   }
-  async function empurrar(){
-    const chave=chavePessoal();
-    if(empurrando||!ANON||!chave) return;
-    empurrando=true;
-    try{
-      const m=meta(); let falhou=false;
-      for(const colecao of CHAVES){
-        const valor=store.get(colecao,null); if(valor===null) continue;
-        const ts=m[colecao]||Date.now(); m[colecao]=ts;
-        /* falha numa coleção (ex.: "financas" antes do SQL liberar)
-           não trava as outras: tenta de novo depois, dado local intacto */
-        try{ await rpc("synapse_empurrar",{p_chave:chave,p_colecao:colecao,p_dados:valor,p_ts:ts}); }
-        catch{ falhou=true; }
+
+  async function empurrar(opcoes){
+    if (empurrando || !podeSync()) return;
+    const m = meta();
+    const alvos = CHAVES.filter(k => (m[k] && m[k].sujo) || sujosMemoria.has(k) ||
+      (!m[k] && store.get(k, null) !== null));
+    if (!alvos.length) { gravarStatus({ pendentes: [] }); return; }
+    empurrando = true;
+    const empurrados = {}; let falhou = false;
+    try {
+      for (const colecao of alvos) {
+        const valor = store.get(colecao, null);
+        if (valor === null) { /* sem dado local: nada a empurrar, sem apagar o servidor */
+          const mm = meta(); if (mm[colecao]) { mm[colecao].sujo=false; salvarMeta(mm); }
+          sujosMemoria.delete(colecao); continue;
+        }
+        if (!colecaoValida(colecao, valor)) {
+          falhou = true;
+          registrarErro("sync-empurrar", colecao + " local inválida; não empurrada");
+          continue;
+        }
+        const ts = (m[colecao] && m[colecao].ts) || Date.now();
+        /* grava o meta antes: sem isso, coleção sem meta era
+           re-empurrada em todo ciclo e o sujo nunca limpava */
+        { const mm = meta(); mm[colecao] = { ts, sujo: true }; salvarMeta(mm); }
+        try {
+          await rpc("synapse_empurrar",
+            { p_chave: chavePessoal(), p_colecao: colecao, p_dados: valor, p_ts: ts }, opcoes);
+          empurrados[colecao] = ts;
+          /* só limpa o sujo se ninguém editou durante o voo */
+          const mm = meta();
+          if (mm[colecao] && mm[colecao].ts === ts) {
+            mm[colecao].sujo = false; salvarMeta(mm); sujosMemoria.delete(colecao);
+          }
+        } catch (e) {
+          falhou = true;
+          registrarErro("sync-empurrar", colecao + ": " +
+            ((e && e.name === "AbortError") ? "tempo esgotado (15 s)" : (e && e.message)));
+        }
       }
-      salvarMeta(m); ultimoOk=!falhou;
-      if(falhou){ clearTimeout(timer); timer=setTimeout(empurrar,15000); }
-    }catch{ ultimoOk=false; clearTimeout(timer); timer=setTimeout(empurrar,15000); }
-    finally{ empurrando=false; }
+      /* conferência: a RPC não confirma; lê de volta o ts guardado */
+      if (Object.keys(empurrados).length && !(opcoes && opcoes.keepalive)) {
+        try {
+          const linhas = await rpc("synapse_puxar", { p_chave: chavePessoal() }) || [];
+          for (const [colecao, ts] of Object.entries(empurrados)) {
+            const linha = linhas.find(l => l && l.colecao === colecao);
+            const tsServidor = linha ? (Number(linha.ts)||0) : 0;
+            if (tsServidor > ts) { await puxar(); } /* outro aparelho escreveu depois */
+            else if (tsServidor < ts) {
+              falhou = true;
+              const mm = meta();
+              if (mm[colecao]) { mm[colecao].sujo = true; salvarMeta(mm); }
+              sujosMemoria.add(colecao);
+              registrarErro("sync-sem-confirmacao",
+                colecao + ": servidor não confirmou o empurrão; edição mantida como pendente");
+              avisarSync("O servidor não confirmou a sincronização de " + colecao + ".",
+                "Sua edição continua guardada e pendente aqui.");
+            }
+          }
+        } catch (e) {
+          registrarErro("sync-conferir", (e && e.message) || "falha ao conferir");
+        }
+      }
+      if (falhou) {
+        tentativas++;
+        gravarStatus({ pendentes: pendentes(meta()),
+          ultimoErro: "empurrar falhou " + new Date().toLocaleTimeString("pt-BR") });
+        avisarSync("Sincronização pendente.", "Sua edição está guardada neste aparelho e tenta de novo sozinha.");
+        clearTimeout(timer);
+        timer = setTimeout(()=>empurrar(), Math.min(15000 * Math.pow(2, tentativas-1), 120000));
+      } else {
+        tentativas = 0;
+        gravarStatus({ pendentes: pendentes(meta()), ultimoOkEm: Date.now(), ultimoErro: "" });
+      }
+    } finally { empurrando = false; }
   }
-  window.__synapseSync=function(k){
-    if(!CHAVES.includes(k)) return;
-    const m=meta(); m[k]=Date.now(); salvarMeta(m);
-    clearTimeout(timer); timer=setTimeout(empurrar,800);
+
+  window.__synapseSync = function(k){
+    if (!CHAVES.includes(k)) return;
+    const m = meta();
+    const ts = Math.max(Date.now(), ((m[k] && m[k].ts)||0) + 1); /* relógio para trás não regride */
+    m[k] = { ts, sujo: true };
+    if (!salvarMeta(m)) sujosMemoria.add(k);
+    gravarStatus({ pendentes: pendentes(m) });
+    clearTimeout(timer); timer = setTimeout(()=>empurrar(), 800);
   };
-  puxar().then(empurrar);
-  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) puxar().then(empurrar); });
-  addEventListener("online",()=>{ puxar().then(empurrar); });
-  setInterval(puxar,60000);
+  const ciclo = () => puxar().then(()=>empurrar());
+  ciclo();
+  document.addEventListener("visibilitychange", ()=>{
+    if (document.hidden) empurrar({ keepalive: true }); else ciclo();
+  });
+  addEventListener("pagehide", ()=>empurrar({ keepalive: true }));
+  addEventListener("online", ciclo);
+  setInterval(ciclo, 60000);
 })();
 
 /* atualização automática do PWA:
