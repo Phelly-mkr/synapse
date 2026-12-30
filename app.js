@@ -1,5 +1,5 @@
 "use strict";
-/* SYNAPSE_VERSAO:126 */
+/* SYNAPSE_VERSAO:129 */
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -661,16 +661,7 @@ function abrirCalendarioSub(titulo, atualISO, aoEscolher, opcoes = {}) {
 }
 
 
-/* rodapé: data e hora discretas */
-function relogio() {
-  const agora = new Date();
-  const dias = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
-  const meses = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  $("#foot-date").textContent = `${dias[agora.getDay()]} · ${agora.getDate()} ${meses[agora.getMonth()]}`;
-  $("#foot-time").textContent =
-    String(agora.getHours()).padStart(2, "0") + ":" + String(agora.getMinutes()).padStart(2, "0");
-}
-relogio(); setInterval(relogio, 20000);
+/* v128: sem rodapé em lugar nenhum (ordem dele 30/12 16:29) */
 
 /* menu lateral que vai e volta, expandido: Home, Rotina, Finanças */
 const drawer = $("#drawer"), scrim = $("#scrim");
@@ -1703,6 +1694,46 @@ function concluirTarefa(id, aoMudar, el = null, depois = null) {
   }, 480);
 }
 
+/* v129: filtro das tarefas num subpop-up só — vista (Hoje, Amanhã,
+   Atrasadas, Todas, Sem data, Concluídas) com contagem de cada uma e
+   o mostrar/ocultar concluídas junto. Escolher fecha e a página
+   redesenha já filtrada; o botão mostra a vista atual. */
+function abrirFiltroTarefas(vistas, contagens) {
+  abrirSubPopup("Filtrar", caixa => {
+    const desenhar = () => {
+      caixa.innerHTML = `
+        ${subRotuloHTML("Mostrar")}
+        <div class="sub-grupo tk-filtro-grupo">${vistas.map(([id, r]) =>
+          `<button type="button" class="sub-opcao ${tarefaVista === id ? "on" : ""}"
+            data-filtro-vista="${id}">${r}${contagens[id] ? ` <span class="tk-filtro-num">${contagens[id]}</span>` : ""}</button>`).join("")}
+        </div>
+        ${tarefaVista !== "concluidas" ? `
+        ${subRotuloHTML("Concluídas na lista")}
+        <div class="sub-grupo">
+          <button type="button" class="sub-opcao ${!mostrarConcluidas ? "on" : ""}" data-filtro-conc="ocultar">Ocultar</button>
+          <button type="button" class="sub-opcao ${mostrarConcluidas ? "on" : ""}" data-filtro-conc="mostrar">Mostrar</button>
+        </div>` : ""}
+        ${subProntoHTML()}`;
+    };
+    caixa.onclick = e => {
+      const v = e.target.closest("[data-filtro-vista]");
+      if (v) {
+        tarefaVista = v.dataset.filtroVista;
+        animarListaTarefas = true;
+        vibrar("leve"); fecharSubPopup(); telaTarefas(); return;
+      }
+      const c = e.target.closest("[data-filtro-conc]");
+      if (c) {
+        mostrarConcluidas = c.dataset.filtroConc === "mostrar";
+        animarListaTarefas = true;
+        vibrar("leve"); desenhar(); telaTarefas(); return;
+      }
+      if (e.target.closest("[data-sub-pronto]")) { vibrar("leve"); fecharSubPopup(); }
+    };
+    desenhar();
+  });
+}
+
 function telaTarefas() {
   const scrollAntes = app.scrollTop;
   app.className = "";
@@ -1710,20 +1741,38 @@ function telaTarefas() {
   const arvore = arvoreTarefasHTML(todas);
   const hoje = diaChave();
   const atrasadas = todas.filter(t => !t.feito && t.data && t.data < hoje).length;
-  const vistas = [["hoje", "Hoje"], ["amanha", "Amanhã"], ["atrasadas", "Atrasadas" + (atrasadas ? ` (${atrasadas})` : "")],
+  /* v129: Hoje/Amanhã/etc. saem da página e moram num botão de
+     filtro (ordem dele 30/12 16:33) — página de tarefas mais limpa */
+  const amanha = somarDias(hoje, 1);
+  const contagens = {
+    hoje: todas.filter(t => !t.feito && ocorreEm(t, hoje)).length,
+    amanha: todas.filter(t => !t.feito && ocorreEm(t, amanha)).length,
+    atrasadas,
+    todas: todas.filter(t => !t.feito).length,
+    "sem-data": todas.filter(t => !t.feito && !t.data).length,
+    concluidas: todas.filter(t => t.feito).length
+  };
+  const vistas = [["hoje", "Hoje"], ["amanha", "Amanhã"], ["atrasadas", "Atrasadas"],
     ["todas", "Todas"], ["sem-data", "Sem data"], ["concluidas", "Concluídas"]];
-  const pendentesHoje = todas.filter(t => !t.feito && ocorreEm(t, hoje)).length;
+  const vistaAtual = vistas.find(([id]) => id === tarefaVista) || vistas[0];
+  const pendentesHoje = contagens.hoje;
   app.innerHTML = `
     <div class="tk-topo">
       <h1 class="tk-titulo">Tarefas</h1>
       ${pendentesHoje ? `<span class="tk-contagem">${pendentesHoje} hoje</span>` : ""}
     </div>
-    <div class="busca-caixa tk-busca">
-      <span class="busca-icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span>
-      <input id="t-busca" class="busca" type="search" autocomplete="off" placeholder="Buscar" value="${esc(tarefaBusca)}" aria-label="Buscar tarefa, lista ou nota">
+    <div class="tk-busca-linha">
+      <div class="busca-caixa tk-busca">
+        <span class="busca-icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span>
+        <input id="t-busca" class="busca" type="search" autocomplete="off" placeholder="Buscar" value="${esc(tarefaBusca)}" aria-label="Buscar tarefa, lista ou nota">
+      </div>
+      <button id="t-filtro" class="tk-filtro" aria-label="Filtrar tarefas, mostrando ${vistaAtual[1]}">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6.2 7.2V19l-3.6 2v-8.8L4 5z"/></svg>
+        <span>${vistaAtual[1]}</span>
+        ${atrasadas && tarefaVista !== "atrasadas" ? `<span class="tk-filtro-badge" aria-label="${atrasadas} atrasadas">${atrasadas}</span>` : ""}
+        <svg class="tk-filtro-seta" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
     </div>
-    <div class="tabs vistas tk-vistas">${vistas.map(([id, r]) =>
-      `<button data-vista="${id}" class="${tarefaVista === id ? "on" : ""}">${r}</button>`).join("")}</div>
     <div class="tabs listas-filtro tk-listas">
       <button data-lista="todas" class="${tarefaListaFiltro === "todas" ? "on" : ""}">Todas</button>
       ${listasTarefas().map(l => `<button data-lista="${l.id}" class="${tarefaListaFiltro === l.id ? "on" : ""}">${esc(l.nome)}</button>`).join("")}
@@ -1731,11 +1780,6 @@ function telaTarefas() {
     </div>
     ${arvore.total ? `<div class="lista tarefas-lista tk-lista${animarListaTarefas ? " lista-entra" : ""}">${arvore.html}</div>`
       : `<div class="tk-vazio"><div class="tk-vazio-circulo">✓</div><p>${tarefaBusca ? "Nenhum resultado." : "Nada por aqui."}</p><span>${tarefaBusca ? "Tente outra busca." : "Toque nos três pontos para criar."}</span></div>`}
-    <div class="tk-secundarias">
-      <button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button>
-      ${tarefaVista !== "concluidas" ? `<button id="t-concluidas">${mostrarConcluidas ? "Ocultar concluídas" : "Concluídas"}</button>` : ""}
-      ${"Notification" in window && Notification.permission === "default" ? `<button id="t-avisos">Lembretes</button>` : ""}
-    </div>
     <button class="tk-fab acesso-rapido" id="t-nova" aria-label="Nova tarefa">${iconeTresPontos()}</button>`;
   const busca = $("#t-busca");
   let buscaTimer = 0;
@@ -1750,7 +1794,7 @@ function telaTarefas() {
     }, 110);
   });
   animarListaTarefas = false;
-  app.querySelectorAll("[data-vista]").forEach(b => b.addEventListener("click", () => { tarefaVista = b.dataset.vista; animarListaTarefas = true; telaTarefas(); }));
+  $("#t-filtro").addEventListener("click", () => abrirFiltroTarefas(vistas, contagens));
   app.querySelectorAll("[data-lista]").forEach(b => b.addEventListener("click", () => { tarefaListaFiltro = b.dataset.lista; animarListaTarefas = true; telaTarefas(); }));
   $("#t-listas").addEventListener("click", abrirListas);
   /* v123: pop-up conversa com a página — lista selecionada, vista e
@@ -1760,13 +1804,8 @@ function telaTarefas() {
     data: tarefaVista === "amanha" ? somarDias(diaChave(), 1) : tarefaVista === "sem-data" ? "" : diaChave(),
     lista: tarefaListaFiltro !== "todas" ? tarefaListaFiltro : "entrada"
   }, telaTarefas));
-  const conc = $("#t-concluidas");
-  if (conc) conc.addEventListener("click", () => { mostrarConcluidas = !mostrarConcluidas; telaTarefas(); });
-  const avisos = $("#t-avisos");
-  if (avisos) avisos.addEventListener("click", () => Notification.requestPermission().then(() => telaTarefas()));
   ligarItensTarefa(telaTarefas);
   app.scrollTop = scrollAntes;
-  $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
 
 function abrirListas() {
@@ -2537,8 +2576,7 @@ function telaCalendario() {
       <button data-cal="semana" class="${calModo === "semana" ? "on" : ""}">Semana</button>
       <button data-cal="mes" class="${calModo === "mes" ? "on" : ""}">Mês</button>
     </div>
-    <div class="cal">${corpo}</div>
-    <div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
+    <div class="cal">${corpo}</div>`;
   app.querySelectorAll("[data-cal]").forEach(b => b.addEventListener("click", () => { calModo = b.dataset.cal; telaCalendario(); }));
   app.querySelectorAll("[data-nova-dia]").forEach(b => b.addEventListener("click", () =>
     abrirTarefa("", { data: b.dataset.novaDia,
@@ -2555,7 +2593,6 @@ function telaCalendario() {
   if (mesDepois) mesDepois.addEventListener("click", () => { calMesOffset++; telaCalendario(); });
   if (mesHoje) mesHoje.addEventListener("click", () => { calMesOffset = 0; calDiaSelecionado = diaChave(); telaCalendario(); });
   ligarItensTarefa(telaCalendario);
-  $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
 
 /* hábitos completos: frequência, meta, sequência honesta, histórico */
@@ -2655,8 +2692,7 @@ function telaHabitos() {
       </div>`;
     }).join("")}</div>`
     : `<div class="vazio">Nenhum hábito cadastrado.</div>`}
-    <button class="tk-fab acesso-rapido" id="h-adicionar" aria-label="Novo hábito">${iconeTresPontos()}</button>
-    <div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
+    <button class="tk-fab acesso-rapido" id="h-adicionar" aria-label="Novo hábito">${iconeTresPontos()}</button>`;
   const mexer = (id, fn) => {
     const l = habitos(); const h = l.find(x => x.id === id); if (!h) return;
     fn(h); salvarHabitos(l); telaHabitos();
@@ -2669,7 +2705,6 @@ function telaHabitos() {
     mexer(b.dataset.habitoMais, h => { h.registros[hoje] = (h.registros[hoje] || 0) + 1; })));
   app.querySelectorAll("[data-habito-abrir]").forEach(b => b.addEventListener("click", () => abrirHabito(b.dataset.habitoAbrir)));
   $("#h-adicionar").addEventListener("click", () => abrirHabito(""));
-  $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
 function abrirHabito(id = "", aoMudar = telaHabitos) {
   const existente = id ? habitos().find(h => h.id === id) : null;
@@ -3042,8 +3077,7 @@ function telaJournal() {
         <button class="journal-apagar" data-idx="${idx}" aria-label="Apagar entrada">✕</button>
       </div>`).join("")}</div>`
     : `<div class="vazio">Nenhuma entrada.</div>`}
-    <button class="salvar" id="j-escrever">Nova entrada</button>
-    <div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
+    <button class="salvar" id="j-escrever">Nova entrada</button>`;
   app.querySelectorAll(".journal-apagar").forEach(el =>
     el.addEventListener("click", () => {
       const entrada = journal()[Number(el.dataset.idx)];
@@ -3056,7 +3090,6 @@ function telaJournal() {
         });
     }));
   $("#j-escrever").addEventListener("click", abrirEscreverJournal);
-  $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
 function abrirEscreverJournal(aoMudar = telaJournal) {
   abrirFolha(`
@@ -3140,14 +3173,12 @@ function telaObjetivos() {
       </div>`;
     }).join("")}</div>`
     : `<div class="vazio">Nenhum objetivo cadastrado.</div>`}
-    <button class="salvar" id="o-criar">+&nbsp; Criar objetivo</button>
-    <div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
+    <button class="salvar" id="o-criar">+&nbsp; Criar objetivo</button>`;
   app.querySelectorAll(".objetivo-adicionar").forEach(el =>
     el.addEventListener("click", () => abrirAdicionarValor(el.dataset.id)));
   app.querySelectorAll(".objetivo-apagar").forEach(el =>
     el.addEventListener("click", () => abrirApagarObjetivo(el.dataset.id)));
   $("#o-criar").addEventListener("click", abrirCriarObjetivo);
-  $("#voltar-home").addEventListener("click", () => { location.hash = "#/home"; });
 }
 
 function objetivoContasHTML(f, selecionada = "") {
@@ -4144,11 +4175,7 @@ function ligarFinTransacoes(f, aoMudar) {
       abrirFormTransacao(el.dataset.finTransacao, aoMudar);
     }));
 }
-const finVoltarHome = `<div class="acoes"><button id="voltar-home">${iconeSeta("esquerda")}<span>Home</span></button></div>`;
-function ligarVoltarHome() {
-  const b = $("#voltar-home");
-  if (b) b.addEventListener("click", () => { location.hash = "#/home"; });
-}
+const finVoltarHome = ""; /* v128: voltar pra Home é pelo menu de cima */
 
 /* ---------- Resumo ---------- */
 async function finAtualizarMercado() {
@@ -4733,7 +4760,6 @@ function telaFinContas() {
   app.querySelectorAll("[data-fin-conta]").forEach(el =>
     el.addEventListener("click", () => abrirFormConta(el.dataset.finConta, telaFinContas)));
   $("#fin-criar-conta").addEventListener("click", () => abrirFormConta("", telaFinContas));
-  ligarVoltarHome();
 }
 function abrirFormConta(id, aoMudar = telaFinContas) {
   const f = financas();
@@ -5151,7 +5177,6 @@ function telaFinTransacoes() {
       campo.focus(); campo.setSelectionRange(pos, pos);
     }, 350);
   });
-  ligarVoltarHome();
 }
 /* Acesso rápido de Finanças: três pontos; as opções nascem do botão,
    subindo em cascata acima dele, sem folha nem pop-up solto. Receita
@@ -6512,7 +6537,6 @@ function telaFinOrcamentos() {
   app.querySelectorAll("[data-fin-orcamento]").forEach(el =>
     el.addEventListener("click", () => abrirFormOrcamento(el.dataset.finOrcamento)));
   $("#fin-criar-orcamento").addEventListener("click", () => abrirFormOrcamento(""));
-  ligarVoltarHome();
 }
 function abrirFormOrcamento(id) {
   const f = financas();
@@ -6742,7 +6766,6 @@ function telaFinCategorias() {
     abrirFormCategoria("", finCatTipo, "", telaFinCategorias));
   const sug = $("#fin-categorias-sugeridas");
   if (sug) sug.addEventListener("click", criarCategoriasSugeridas);
-  ligarVoltarHome();
 }
 function criarCategoriasSugeridas() {
   /* só nasce se ele tocar: nada semeado sozinho */
@@ -7024,7 +7047,6 @@ function telaFinRelatorios() {
       </div></div>` : ""}
     ${finVoltarHome}`;
   ligarFinMesNav(telaFinRelatorios);
-  ligarVoltarHome();
 }
 function telaFinGraficos() {
   app.className = "";
@@ -7094,7 +7116,6 @@ function telaFinGraficos() {
       ${finBarrasCategoriaHTML(finPorCategoria(f, mes, "receita"), "receita")}</div>
     ${finVoltarHome}`;
   ligarFinMesNav(telaFinGraficos);
-  ligarVoltarHome();
 }
 function abrirConfirmarApagarFin(titulo, texto, aoConfirmar) {
   abrirConfirmarSub(titulo.replace(/\.$/, ""), texto, "Apagar", () => {
