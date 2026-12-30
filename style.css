@@ -3132,3 +3132,36 @@ body:has(.tk-fab) #foot,body:has(.fin-resumo-mais) #foot{padding-right:var(--mar
 .tk-filtro-num{opacity:.55;font-variant-numeric:tabular-nums;margin-left:2px}
 .tk-filtro-grupo .sub-opcao{white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.tk-filtro,.tk-filtro-seta{transition:none}}
+
+/* ===== Configurações > Atualizações — 30/12 (v130) ===== */
+#drawer .config-link{position:absolute;left:40px;bottom:calc(30px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:9px;font-family:Manrope,sans-serif;font-size:12px;font-weight:500;letter-spacing:.16em;text-transform:uppercase;color:#4a4a4a;padding:12px 0;opacity:0;transform:translateX(-14px);transition:opacity .35s var(--suave),transform .42s var(--suave),color .2s}
+#drawer.on .config-link{opacity:1;transform:none;transition-delay:.22s}
+#drawer .config-link:active,#drawer .config-link.atual{color:#a8a8a8}
+.config-lista{margin-top:38px}
+.config-item{width:100%;text-align:left;align-items:center;padding:20px 0}
+.config-item .item-texto{display:flex;flex-direction:column;gap:4px}
+.config-item .nome{font-size:19px;font-weight:300;color:#fff}
+.config-chev{color:#3a3a3a;display:flex}
+.config-chev .icone-seta{width:20px;height:20px}
+.config-item:active .config-chev{color:#fff}
+.atu-versao{margin-top:44px}
+.atu-numero{font-size:96px;line-height:1;color:#fff}
+.atu-rotulo{margin-top:10px;font-size:10.5px;letter-spacing:.34em;font-weight:600;text-transform:uppercase;color:#5c5c5c}
+.atu-status{margin-top:40px;font-size:16px;font-weight:300;line-height:1.65;color:#a8a8a8;max-width:32ch;min-height:53px}
+.atu-status.atu-troca{animation:atu-troca .38s var(--suave) both}
+@keyframes atu-troca{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.atu-trilho{margin-top:22px;height:1.5px;background:#262626;overflow:hidden}
+.atu-barra{height:100%;background:#fff;transform-origin:left;transform:scaleX(0);transition:transform .5s var(--suave)}
+.atu-barra.atu-indeterminada{animation:atu-varre 1.15s var(--suave) infinite}
+@keyframes atu-varre{0%{transform:translateX(-100%) scaleX(.45)}100%{transform:translateX(240%) scaleX(.45)}}
+.atu-acoes{margin-top:44px;display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+.atu-botao{border:1px solid #2a2a2a;border-radius:18px;padding:16px 30px;font-size:11px;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:#d8d8d8;transition:transform .25s var(--suave),opacity .25s,background-color .25s,color .25s}
+.atu-botao.forte{background:#fff;color:#000;border-color:#fff}
+.atu-botao:active{transform:scale(.97)}
+.atu-botao:disabled{opacity:.35}
+.atu-botao[hidden]{display:none}
+.atu-botao.atu-surge{animation:atu-troca .42s var(--suave) both}
+@media (prefers-reduced-motion:reduce){
+ #drawer .config-link{opacity:1;transform:none}
+ .atu-barra.atu-indeterminada{animation:none;transform:scaleX(.45)}
+}

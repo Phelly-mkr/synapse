@@ -1,5 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:129 */
+/* SYNAPSE_VERSAO:130 */
+const VERSAO_INSTALADA = 130;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -686,7 +687,8 @@ function abrirMenu() {
     b.classList.toggle("atual", b.dataset.go === atual));
   /* abre expandida a área onde ele está; na Home, Rotina */
   const area = atual.split("/")[0];
-  expandirGrupo(area === "financas" ? "financas" : "rotina", true);
+  if (area === "configuracoes") expandirGrupo("", false);
+  else expandirGrupo(area === "financas" ? "financas" : "rotina", true);
 }
 function fecharMenu() {
   drawer.classList.remove("on"); drawer.setAttribute("aria-hidden", "true");
@@ -7218,6 +7220,151 @@ document.addEventListener("pointerdown", e => {
     vibrar(e.target.closest("[data-valor-tecla],[data-horario-tecla]") ? "tecla" : "leve");
 }, { passive: true });
 
+
+/* ===== Configurações > Atualizações — 30/12 (v130)
+   Ordem dele (16:40): configuração discreta no fim do menu, dentro
+   só Atualizações; página pra verificar e clicar em atualizar.
+   Verificar lê a versão do servidor publicado (GitHub Pages) com
+   cache-busting — é o que mostra se o Pages ainda serve versão
+   velha. Atualizar: no APK novo chama a ponte nativa
+   (SynapseAndroid.atualizarConteudo, baixa e recarrega); no
+   navegador/PWA usa o service worker. No APK antigo, sem ponte,
+   avisa o caminho manual em vez de fingir que atualizou. */
+const REMOTO_ATUALIZACAO = "https://phelly-mkr.github.io/synapse/";
+function telaConfiguracoes() {
+  app.className = "";
+  app.innerHTML = `
+    <div class="kick">Synapse</div>
+    <h1 class="big titulo">Configurações.</h1>
+    <div class="lista config-lista">
+      <button class="item config-item" id="cfg-atualizacoes">
+        <span class="item-texto"><span class="nome">Atualizações</span>
+        <span class="quando">Versão instalada ${VERSAO_INSTALADA}</span></span>
+        <span class="config-chev" aria-hidden="true">${iconeSeta("direita")}</span>
+      </button>
+    </div>`;
+  $("#cfg-atualizacoes").addEventListener("click", () => {
+    vibrar("leve"); location.hash = "#/configuracoes/atualizacoes";
+  });
+}
+function telaAtualizacoes() {
+  app.className = "";
+  app.innerHTML = `
+    <div class="kick">Configurações</div>
+    <h1 class="big titulo">Atualizações.</h1>
+    <div class="atu-versao">
+      <div class="atu-numero big">${VERSAO_INSTALADA}</div>
+      <div class="atu-rotulo">versão instalada</div>
+    </div>
+    <div class="atu-status" id="atu-status" role="status" aria-live="polite">
+      Toque em verificar para conferir se há versão nova.
+    </div>
+    <div class="atu-trilho" id="atu-trilho" hidden><div class="atu-barra" id="atu-barra"></div></div>
+    <div class="atu-acoes">
+      <button class="atu-botao forte" id="atu-verificar">Verificar atualizações</button>
+      <button class="atu-botao" id="atu-atualizar" hidden>Atualizar agora</button>
+    </div>`;
+  const status = $("#atu-status"), trilho = $("#atu-trilho"), barra = $("#atu-barra");
+  const btnVerificar = $("#atu-verificar"), btnAtualizar = $("#atu-atualizar");
+  let versaoServidor = null, ocupado = false;
+  const dizer = (texto, progresso) => {
+    status.classList.remove("atu-troca"); void status.offsetWidth;
+    status.textContent = texto; status.classList.add("atu-troca");
+    if (progresso === undefined) { trilho.hidden = true; return; }
+    trilho.hidden = false;
+    barra.classList.toggle("atu-indeterminada", progresso === null);
+    barra.style.transform = progresso === null ? "" : `scaleX(${progresso})`;
+  };
+  const travar = v => { ocupado = v; btnVerificar.disabled = v; btnAtualizar.disabled = v; };
+
+  async function verificar() {
+    if (ocupado) return;
+    travar(true); btnAtualizar.hidden = true; versaoServidor = null;
+    dizer("Verificando…", null);
+    try {
+      const r = await fetch(REMOTO_ATUALIZACAO + "app.js?verificar=" + Date.now(),
+        { cache: "no-store" });
+      if (!r.ok) throw new Error("http " + r.status);
+      const texto = await r.text();
+      const m = /SYNAPSE_VERSAO:(\d+)/.exec(texto);
+      if (!m) throw new Error("sem versao");
+      versaoServidor = Number(m[1]);
+      if (versaoServidor > VERSAO_INSTALADA) {
+        dizer(`Versão ${versaoServidor} disponível. Você está na ${VERSAO_INSTALADA}.`);
+        btnAtualizar.hidden = false;
+        btnAtualizar.classList.remove("atu-surge"); void btnAtualizar.offsetWidth;
+        btnAtualizar.classList.add("atu-surge");
+        vibrar("medio");
+      } else if (versaoServidor === VERSAO_INSTALADA) {
+        dizer("Você já está na versão mais recente.");
+      } else {
+        dizer(`O servidor ainda está servindo a versão ${versaoServidor}. ` +
+          "A publicação ainda não chegou lá — tente verificar de novo em alguns minutos.");
+      }
+    } catch {
+      dizer("Não consegui verificar. Confira a internet e tente de novo.");
+      vibrar("erro");
+    } finally { travar(false); }
+  }
+
+  async function atualizar() {
+    if (ocupado || !versaoServidor || versaoServidor <= VERSAO_INSTALADA) return;
+    travar(true);
+    dizer("Baixando a versão " + versaoServidor + "…", null);
+    /* APK com ponte nativa: baixa pra dentro do aparelho e recarrega */
+    if (window.SynapseAndroid && SynapseAndroid.atualizarConteudo) {
+      const aoEvento = e => {
+        const estado = e.detail && e.detail.estado;
+        if (estado === "atualizado") {
+          dizer("Atualizado. Recarregando…", 1); vibrar("sucesso");
+          removeEventListener("synapse-atualizacao", aoEvento);
+        } else if (estado === "sem-mudanca") {
+          dizer("O servidor ainda não entregou a versão nova. Verifique de novo em alguns minutos.");
+          removeEventListener("synapse-atualizacao", aoEvento); travar(false);
+        } else if (estado === "erro") {
+          dizer("Não consegui baixar. Confira a internet e tente de novo.");
+          vibrar("erro");
+          removeEventListener("synapse-atualizacao", aoEvento); travar(false);
+        }
+      };
+      addEventListener("synapse-atualizacao", aoEvento);
+      try { SynapseAndroid.atualizarConteudo(); }
+      catch { removeEventListener("synapse-atualizacao", aoEvento);
+        dizer("Não consegui iniciar a atualização."); travar(false); }
+      return;
+    }
+    /* navegador/PWA: service worker baixa e troca */
+    if ("serviceWorker" in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update();
+          const espera = reg.waiting || reg.installing;
+          if (espera) {
+            dizer("Instalando a versão " + versaoServidor + "…", null);
+            navigator.serviceWorker.addEventListener("controllerchange",
+              () => location.reload(), { once: true });
+            const mandar = w => w && w.postMessage({ tipo: "SKIP_WAITING" });
+            if (reg.waiting) mandar(reg.waiting);
+            else espera.addEventListener("statechange", () => {
+              if (espera.state === "installed") mandar(reg.waiting || espera);
+            });
+            return;
+          }
+        }
+      } catch {}
+    }
+    /* APK antigo, sem ponte: não fingir — caminho manual honesto */
+    dizer("Neste aparelho a atualização entra ao fechar o Synapse de verdade " +
+      "(forçar parada) e abrir de novo com internet. A versão " +
+      versaoServidor + " já está no servidor.");
+    travar(false);
+  }
+
+  btnVerificar.addEventListener("click", verificar);
+  btnAtualizar.addEventListener("click", atualizar);
+}
+
 function rotaAtual() {
   const rota = (location.hash.replace("#/", "") || "home").split("?")[0];
   if (rota === "rotina") return "rotina/tarefas";
@@ -7244,7 +7391,9 @@ function redesenharRota() {
     "financas/objetivos": telaObjetivos,
     "financas/relatorios": telaFinRelatorios,
     "financas/graficos": telaFinGraficos,
-    "financas/categorias": telaFinCategorias
+    "financas/categorias": telaFinCategorias,
+    configuracoes: telaConfiguracoes,
+    "configuracoes/atualizacoes": telaAtualizacoes
   }[rota] || telaHome)();
 }
 let primeiraRender = true, renderToken = 0, rotaAnterior = "";
@@ -7266,7 +7415,9 @@ function render() {
       "financas/objetivos": telaObjetivos,
       "financas/relatorios": telaFinRelatorios,
       "financas/graficos": telaFinGraficos,
-      "financas/categorias": telaFinCategorias
+      "financas/categorias": telaFinCategorias,
+      configuracoes: telaConfiguracoes,
+      "configuracoes/atualizacoes": telaAtualizacoes
     }[rota] || telaHome)();
     app.scrollTop = 0;
     app.classList.remove("saindo");
@@ -7278,7 +7429,8 @@ function render() {
   /* direção do deslize: avançar entra da direita, voltar da esquerda */
   const ORDEM = ["home", "rotina/tarefas", "rotina/calendario", "rotina/habitos", "rotina/journal",
     "financas/resumo", "financas/contas", "financas/transacoes", "financas/orcamentos",
-    "financas/objetivos", "financas/relatorios", "financas/graficos", "financas/categorias"];
+    "financas/objetivos", "financas/relatorios", "financas/graficos", "financas/categorias",
+    "configuracoes", "configuracoes/atualizacoes"];
   const dir = ORDEM.indexOf(rota) >= ORDEM.indexOf(rotaAnterior) ? "fwd" : "back";
   primeiraRender = false;
   rotaAnterior = rota;
