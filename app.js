@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:137 */
-const VERSAO_INSTALADA = 137;
+/* SYNAPSE_VERSAO:138 */
+const VERSAO_INSTALADA = 138;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -2172,7 +2172,7 @@ function widgetHabitoHTML() {
     ${h.metaQtd > 1 || h.unidade
       ? `<button class="widget-acao" data-home-habito-mais="${esc(h.id)}">+${fmtQtd(passoHabito(h))}${h.unidade ? " " + esc(h.unidade) : ""}</button>`
       : `<button class="widget-acao" data-home-habito-marcar="${esc(h.id)}">${feito ? "Desmarcar" : "+ Marcar"}</button>`}
-    ${extras.map(x => `<div class="widget-habito-extra"><span>${esc(x.nome)}</span><button data-home-habito-marcar="${esc(x.id)}" aria-label="Marcar ${esc(x.nome)} hoje">${habitoFeitoNoDia(x, hoje) ? "✓ feito" : habitoPulado(x, hoje) ? "pulado" : "+ marcar"}</button></div>`).join("")}`;
+    ${extras.map(x => `<div class="widget-habito-extra"><span>${esc(x.nome)}</span><button data-home-habito-marcar="${esc(x.id)}" aria-label="Marcar ${esc(x.nome)} hoje">${habitoPulado(x, hoje) ? "pulado" : (x.metaQtd > 1 || x.unidade) ? "+" + fmtQtd(passoHabito(x)) + (x.unidade ? " " + esc(x.unidade) : "") + " · " + fmtQtd(x.registros[hoje] || 0) + "/" + fmtQtd(x.metaQtd) : habitoFeitoNoDia(x, hoje) ? "✓ feito" : "+ marcar"}</button></div>`).join("")}`;
 }
 function widgetCalendarioHTML() {
   const agora = new Date();
@@ -2499,7 +2499,8 @@ function telaHome(opcoes = {}) {
       if (!h) return;
       const seqAntes = sequencia(h);
       const feitoAntes = habitoFeitoNoDia(h, hoje);
-      alternarHabitoHoje(h);
+      if (h.metaQtd > 1 || h.unidade) somarHabitoDia(h, hoje, passoHabito(h));
+      else alternarHabitoHoje(h);
       salvarHabitos(lista); vibrar("sucesso");
       /* atualiza só o widget vivo: sequência conta, texto troca, sem redesenho */
       const seqDepois = sequencia(h);
@@ -2511,7 +2512,9 @@ function telaHome(opcoes = {}) {
       const sub = secao.querySelector("[data-home-habito-sub]");
       if (sub) sub.textContent = (feito ? "feito hoje" : "pendente hoje") +
         (seqDepois > 1 ? ` · ${seqDepois} ${h.freqTipo === "vezes" ? "semanas" : "dias"} seguidos` : "");
-      b.textContent = feito ? "Desmarcar hoje" : "+ Marcar hoje";
+      b.textContent = (h.metaQtd > 1 || h.unidade)
+        ? `+${fmtQtd(passoHabito(h))}${h.unidade ? " " + h.unidade : ""}`
+        : feito ? "Desmarcar hoje" : "+ Marcar hoje";
       pulso(secao.querySelector("[data-home-seq]"));
       assinaturaHomeAtual = assinaturaHome();
     }));
@@ -2804,7 +2807,7 @@ function metaTarefaHTML(t, todas, opcoes = {}) {
   const partes = [];
   if (opcoes.maeRef && t.pai) {
     const mae = todas.find(x => x.id === t.pai);
-    if (mae) partes.push(`<span class="meta-item">em ${esc(mae.titulo)}</span>`);
+    if (mae) partes.push(`<span class="meta-item meta-mae">em ${esc(mae.titulo)}</span>`);
   }
   const hoje = diaChave();
   if (t.data && t.data !== hoje) partes.push(`<span class="meta-item${!t.feito && t.data < hoje ? " meta-atrasada" : ""}">${esc(fmtData(t.data))}</span>`);
@@ -4690,6 +4693,10 @@ function telaCalendario(opcoes = {}) {
 }
 
 /* hábitos completos: frequência, meta, sequência honesta, histórico */
+const numHabito = v => {
+  const n = Number(String(v == null ? "" : v).replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : 0;
+};
 function habitos() {
   const lista = store.get("habitos", []);
   return (Array.isArray(lista) ? lista : []).filter(h => h && typeof h === "object").map(h => {
@@ -4702,9 +4709,14 @@ function habitos() {
     norm.dias = (Array.isArray(norm.dias) ? norm.dias : [1,2,3,4,5,6,0])
       .map(Number).filter(d => d >= 0 && d <= 6);
     if (!["diaria","dias","vezes"].includes(norm.freqTipo)) norm.freqTipo = "diaria";
-    norm.metaQtd = Math.max(0, Number(norm.metaQtd) || 1);
+    norm.metaQtd = numHabito(norm.metaQtd) || 1;
+    norm.passoQtd = numHabito(norm.passoQtd);
+    for (const dia of Object.keys(registros)) {
+      const n = numHabito(registros[dia]);
+      if (n > 0) registros[dia] = n; else delete registros[dia];
+    }
     norm.vezesSemana = Math.min(7, Math.max(1, Number(norm.vezesSemana) || 3));
-    norm.nome = String(norm.nome || ""); norm.unidade = String(norm.unidade || "");
+    norm.nome = String(norm.nome || ""); norm.unidade = String(norm.unidade || "").trim();
     norm.lembretes = lembretesHabito(norm);
     norm.lembrete = norm.lembretes[0] || "";
     if (!Array.isArray(norm.lembretesDisparados)) norm.lembretesDisparados = [];
@@ -4762,13 +4774,14 @@ function passoSugerido(meta) {
     Math.abs(Math.log(c / alvo)) < Math.abs(Math.log(melhor / alvo)) ? c : melhor);
 }
 function passoHabito(h) {
-  const p = Number(h && h.passoQtd);
+  const p = numHabito(h && h.passoQtd);
   return p > 0 ? p : passoSugerido(h ? h.metaQtd : 1);
 }
 function somarHabitoDia(h, chave, delta) {
   if (!Array.isArray(h.pulados)) h.pulados = [];
   h.pulados = h.pulados.filter(d => d !== chave);
-  h.registros[chave] = Math.max(0, Math.round(((h.registros[chave] || 0) + delta) * 1000) / 1000);
+  h.registros[chave] = Math.max(0,
+    Math.round((numHabito(h.registros[chave]) + (Number(delta) || 0)) * 1000) / 1000);
   if (!h.registros[chave]) delete h.registros[chave];
 }
 /* teclado próprio de quantidade (molde do teclado de valor, sem R$):
@@ -4777,6 +4790,7 @@ function somarHabitoDia(h, chave, delta) {
    nada é normalizado nem convertido. */
 function abrirTecladoQuantidade(op) {
   let texto = op.valor ? fmtQtd(op.valor) : "";
+  let intocado = !!op.valor;
   let unidade = op.unidade || "";
   let modo = op.modo || ""; /* "" | "somar" | "total" */
   abrirSubPopup(op.titulo, caixa => {
@@ -4813,8 +4827,12 @@ function abrirTecladoQuantidade(op) {
       const tecla = e.target.closest("[data-qtd-tecla]");
       if (tecla) {
         const k = tecla.dataset.qtdTecla;
-        if (k === "⌫") texto = texto.slice(0, -1);
-        else if (k === ",") { if (!texto.includes(",")) texto = (texto || "0") + ","; }
+        if (k === "⌫") { intocado = false; texto = texto.slice(0, -1); }
+        else if (k === ",") {
+          if (intocado) { texto = "0,"; intocado = false; }
+          else if (!texto.includes(",")) texto = (texto || "0") + ",";
+        }
+        else if (intocado) { texto = k; intocado = false; }
         else texto = (texto === "0" ? "" : texto) + k;
         const visor = caixa.querySelector("[data-qtd-visor]");
         if (visor) { visor.textContent = texto || "0"; pulso(visor); }
@@ -4824,6 +4842,7 @@ function abrirTecladoQuantidade(op) {
       if (chip) {
         const base = modo === "total" ? 0 : (parseFloat(texto.replace(/\./g, "").replace(",", ".")) || 0);
         texto = fmtQtd(base + Number(chip.dataset.qtdChip));
+        intocado = false;
         desenhar(); vibrar("leve"); return;
       }
       const m = e.target.closest("[data-qtd-modo]");
@@ -4833,7 +4852,7 @@ function abrirTecladoQuantidade(op) {
       const extra = e.target.closest("[data-qtd-extra]");
       if (extra) { fecharSubPopup(); op.aoExtra && op.aoExtra(extra.dataset.qtdExtra); return; }
       if (e.target.closest("[data-qtd-ok]")) {
-        const valor = parseFloat(texto.replace(/\./g, "").replace(",", ".")) || 0;
+        const valor = numHabito(texto.replace(/\./g, ""));
         fecharSubPopup();
         op.aoConfirmar(valor, unidade.trim(), modo);
       }
@@ -4861,7 +4880,8 @@ function abrirRegistroHabito(h, chave, aoMudar, historico = false) {
       if (modo === "total") {
         if (!Array.isArray(atual.pulados)) atual.pulados = [];
         atual.pulados = atual.pulados.filter(d => d !== chave);
-        if (valor > 0) atual.registros[chave] = valor; else delete atual.registros[chave];
+        const total = numHabito(valor);
+        if (total > 0) atual.registros[chave] = total; else delete atual.registros[chave];
       } else somarHabitoDia(atual, chave, valor);
       salvarHabitos(l); vibrar("sucesso"); if (aoMudar) aoMudar();
     }
@@ -5005,7 +5025,7 @@ function telaHabitos() {
         <button class="habito-pular" data-habito-pular="${esc(h.id)}" aria-label="${habitoPulado(h, hoje) ? "Desfazer pulo de" : "Pular"} ${esc(h.nome)} hoje">${habitoPulado(h, hoje) ? "pulado" : "pular"}</button>
       </div>`;
     }).join("")}</div>`
-    : `<div class="vazio">Hábitos · 0</div>`}`;
+    : `<div class="vazio vazio-composto"><span class="vazio-simbolo" aria-hidden="true">✓</span><strong>Nenhum hábito.</strong></div>`}`;
   app.scrollTop = scrollAntes;
   const atualizarItem = (botao, h, seqAntes, qtdAntes) => {
     const item = botao.closest(".habito-item");
@@ -5039,7 +5059,8 @@ function telaHabitos() {
     atualizarItem(botao, h, seqAntes, qtdAntes);
   };
   app.querySelectorAll("[data-habito-marcar]").forEach(b => b.addEventListener("click", () =>
-    mexer(b, b.dataset.habitoMarcar, h => alternarHabitoHoje(h))));
+    mexer(b, b.dataset.habitoMarcar, h => (h.metaQtd > 1 || h.unidade)
+      ? somarHabitoDia(h, hoje, passoHabito(h)) : alternarHabitoHoje(h))));
   app.querySelectorAll("[data-habito-pular]").forEach(b => b.addEventListener("click", () => {
     const l = habitos(); const h = l.find(x => x.id === b.dataset.habitoPular); if (!h) return;
     if (!Array.isArray(h.pulados)) h.pulados = [];
@@ -5098,7 +5119,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         <button type="button" data-h-step="vezes|1" aria-label="Aumentar">+</button></div></div>
       <button type="button" class="dock-linha h-meta-linha" id="h-meta"><span>Meta</span><strong id="h-meta-valor"></strong></button>
       <button type="button" class="dock-linha h-passo-linha" id="h-passo"><span>Passo</span><strong id="h-passo-valor"></strong></button>
-      <div class="h-unidade-bloco"><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" aria-label="Unidade" value="${esc(h.unidade)}"></div>
+      <div class="h-unidade-bloco"><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" aria-label="Unidade personalizada" value="${esc(h.unidade)}"></div>
       <div class="h-lembretes-bloco"><label>Lembretes</label>
         <div id="h-lembretes"></div>
         <div id="h-horario">${horarioHTML(horaNova)}</div>
@@ -5163,7 +5184,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
       titulo: "Meta", valor: metaH, unidade: unidadeH, editarUnidade: true,
       unidadesUsadas: habitos().map(x => x.unidade).filter(Boolean),
       aoConfirmar: (valor, unidade) => {
-        metaH = Math.max(0, valor); unidadeH = unidade;
+        metaH = numHabito(valor); unidadeH = unidade;
         if (!passoEditado) passoH = passoSugerido(metaH);
         vibrar("leve"); sincronizarMetaH();
       }
@@ -5171,7 +5192,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
     $("#h-passo").addEventListener("click", () => abrirTecladoQuantidade({
       titulo: "Passo", valor: passoH, unidade: unidadeH,
       aoConfirmar: valor => {
-        if (valor > 0) { passoH = valor; passoEditado = true; }
+        if (numHabito(valor) > 0) { passoH = numHabito(valor); passoEditado = true; }
         vibrar("leve"); sincronizarMetaH();
       }
     }));
@@ -5364,7 +5385,8 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
       const dados = {
         nome, freqTipo: $("#h-freq").value,
         dias: [...folhaConteudo.querySelectorAll("[data-dia-semana].on")].map(b => Number(b.dataset.diaSemana)),
-        vezesSemana: vezesH, metaQtd: metaH > 0 ? metaH : 1, passoQtd: passoH,
+        vezesSemana: vezesH, metaQtd: metaH > 0 ? metaH : 1,
+        passoQtd: passoEditado ? passoH : 0,
         unidade: unidadeH.trim(),
         lembretes: lembretesH, lembrete: lembretesH[0] || "",
         lembretesDisparados: existente
@@ -5665,8 +5687,7 @@ function telaJournal(opcoes = {}) {
         </button>
         <button class="journal-apagar" data-journal-apagar="${esc(e.id)}" aria-label="Apagar entrada">${iconeFechar()}</button>
       </div>`).join("")}</div>`
-    : `<div class="vazio">${q ? "Nenhuma entrada com essa busca." : "Nenhuma entrada."}</div>`}
-    <button class="salvar" id="j-escrever">Nova entrada</button>`;
+    : `<div class="vazio vazio-composto"><span class="vazio-simbolo" aria-hidden="true">✎</span><strong>${q ? "Nenhuma entrada com essa busca." : "Nenhuma entrada."}</strong></div>`}`;
   app.scrollTop = scrollAntes;
   let buscaTimer = 0;
   $("#j-busca").addEventListener("input", e => {
@@ -5745,7 +5766,8 @@ function telaJournal(opcoes = {}) {
           });
         });
     }));
-  $("#j-escrever").addEventListener("click", () => abrirEscreverJournal());
+  definirFab({ id: "j-nova-entrada", rotulo: "Nova entrada", classe: "tk-fab",
+    acao: () => abrirEscreverJournal() });
 }
 function abrirEscreverJournal(aoMudar = telaJournal, entrada = null) {
   abrirFolha(`
@@ -5845,8 +5867,9 @@ function telaObjetivos() {
       <div class="item objetivo-item" style="--i:${idx}">
         <button type="button" class="objetivo-topo objetivo-abrir" data-id="${esc(o.id)}"
           aria-label="Detalhe de ${esc(o.nome)}">
+          ${finSimboloHTML(o)}
           <span class="objetivo-texto">
-            <span class="nome">${finSimboloHTML(o)}<span>${esc(o.nome)}${o.estado !== "ativo" ? " · " + o.estado : ""}</span></span>
+            <span class="nome">${esc(o.nome)}${o.estado !== "ativo" ? " · " + o.estado : ""}</span>
             <span class="quando">R$ ${brl(o.guardado)} de R$ ${brl(o.meta)}${falta > 0 ? ` · faltam R$ ${brl(falta)}` : " · meta atingida"}${(() => {
               if (!o.dataAlvo || falta <= 0) return "";
               const meses = Math.max(1, Math.ceil(
@@ -5876,8 +5899,7 @@ function telaObjetivos() {
         ${finSimboloHTML({ nome: "Objetivo", cor: FIN_CORES[1], simbolo: "alvo" },
           "objetivo-vazio-simbolo")}
         <div class="objetivo-vazio-texto">Nenhum objetivo ainda.</div>
-      </div>`}
-    <button class="salvar" id="o-criar">+&nbsp; Criar objetivo</button>`;
+      </div>`}`;
   app.querySelectorAll(".objetivo-adicionar:not(.objetivo-de-novo):not(.objetivo-detalhe)")
     .forEach(el => el.addEventListener("click", () =>
       abrirAdicionarValor(el.dataset.id)));
@@ -5887,7 +5909,8 @@ function telaObjetivos() {
         Number(el.dataset.valor) || 0)));
   app.querySelectorAll(".objetivo-abrir, .objetivo-detalhe").forEach(el =>
     el.addEventListener("click", () => abrirDetalheObjetivo(el.dataset.id)));
-  $("#o-criar").addEventListener("click", () => abrirCriarObjetivo());
+  definirFab({ id: "o-criar", rotulo: "Criar objetivo", classe: "tk-fab",
+    acao: () => abrirCriarObjetivo() });
 }
 /* detalhe do objetivo: histórico, marcos, ritmo e ações em linhas */
 function abrirDetalheObjetivo(id) {
@@ -8027,7 +8050,7 @@ const finValorHTML = (v, tipo, chave = "") => finPrivadoAtivo
 
 function finTopo(titulo, sub = "") {
   return `<div class="kick">Finanças</div>
-    <h1 class="big titulo">${titulo}</h1>
+    <h1 class="big titulo${titulo.length > 11 ? " titulo-longo" : ""}">${titulo}</h1>
     ${sub ? `<p class="fin-sub">${sub}</p>` : ""}`;
 }
 function finMesNavHTML() {
@@ -8156,7 +8179,7 @@ function finTransacaoItemHTML(f, t, idx, mascarar = false, opcoes = {}) {
     ? t.categoriasDivisao.length + " categorias" : "";
   const parcela = t.parcelaTotal > 1
     ? (t.serieTipo === "parcelada" ? "parcela " : "") + t.parcelaAtual + "/" + t.parcelaTotal : "";
-  const detalhe = [finDataBR(t.data), t.hora || "",
+  const segmentos = [[finDataBR(t.data), t.hora || ""].filter(Boolean).join(" · "),
     t.descricaoPix ? "Pix · " + t.descricaoPix : "",
     t.objetivoId ? "Objetivo" : t.tipo === "transferencia" ? "Transferência"
       : divisao || finCategoriaNome(f, t.categoriaId) || "Sem categoria",
@@ -8164,21 +8187,23 @@ function finTransacaoItemHTML(f, t, idx, mascarar = false, opcoes = {}) {
     t.comprovante ? "comprovante" : "",
     t.reembolsoDeId ? "reembolso" : "",
     t.status === "pendente" ? relogioPendente : "",
-    ...(t.tags || []).map(x => "#" + x)]
-    .filter(Boolean).map(x => x === relogioPendente ? x : esc(x)).join(" · ");
+    ...(t.tags || []).map(x => "#" + x)].filter(Boolean);
+  const detalhe = segmentos.map(x => x === relogioPendente ? x
+    : `<span class="meta-seg">${esc(x)}</span>`).join('<span class="meta-sep" aria-hidden="true"> · </span>');
   const rotulo = t.tipo === "transferencia" ? "Transferência"
     : t.tipo === "receita" ? "Receita" : "Despesa";
   const lote = opcoes.lote
     ? `<span class="fin-lote-check ${opcoes.selecionada ? "on" : ""}" aria-hidden="true">${opcoes.selecionada ? "✓" : ""}</span>` : "";
-  return `<button class="item fin-item ${opcoes.selecionada ? "fin-item-sel" : ""}" style="--i:${idx}" data-fin-transacao="${esc(t.id)}"
+  return `<button class="item fin-item fin-item-grade ${opcoes.lote ? "com-lote" : ""} ${opcoes.selecionada ? "fin-item-sel" : ""}" style="--i:${idx}" data-fin-transacao="${esc(t.id)}"
       ${opcoes.lote ? `aria-pressed="${!!opcoes.selecionada}"` : ""}>
-    ${lote}${t.tipo === "transferencia" ? "" : finSimboloHTML(cat)}
-    <span class="fin-item-texto"><span class="nome">${esc(t.descricao || rotulo)}</span>
-    <span class="quando">${detalhe}</span>${finCupomSelosHTML(t)}</span>
+    ${lote}${t.tipo === "transferencia"
+      ? `<span class="fin-simbolo-vazio" aria-hidden="true"></span>` : finSimboloHTML(cat)}
+    <span class="fin-item-texto"><span class="nome">${esc(t.descricao || rotulo)}</span></span>
     ${mascarar ? `<span class="fin-valor">R$ •••</span>`
       : t.tipo === "transferencia"
       ? `<span class="fin-valor transferencia" data-fin-num="trans-${t.id}" data-valor="${t.valor}" data-formato="brl">R$ ${brl(t.valor)}</span>`
       : finValorHTML(t.tipo === "receita" ? t.valor : -t.valor, t.tipo, "trans-" + t.id)}
+    <span class="quando">${detalhe}</span>${finCupomSelosHTML(t)}
   </button>`;
 }
 function ligarFinTransacoes(f, aoMudar, raiz = app, aoLote = null) {
@@ -8339,12 +8364,12 @@ function finGraficoLinhaHTML(f, mes, grande = false) {
     min = centro - amplitudeMinima * 0.62;
     max = centro + amplitudeMinima * 0.38;
   } else {
-    max += amplitude * 0.32;
-    min -= amplitude * 0.08;
+    max += amplitude * 0.03;
+    min -= amplitude * 0.03;
   }
   const W = 386, H = grande ? 210 : 132, pad = grande ? 8 : 4;
   const x = i => pad + i * (W - pad * 2) / Math.max(1, pontos.length - 1);
-  const y = v => 10 + (1 - (v - min) / (max - min)) * (H - 26);
+  const y = v => 3 + (1 - (v - min) / (max - min)) * (H - 9);
   const ptsBrutos = pontos.map((d, i) => [x(i), y(d.saldo)]);
   const sigma = grande ? 1.5 : 1.55;
   const pts = ptsBrutos.map((pt, i) => {
@@ -8478,7 +8503,8 @@ function telaFinResumo() {
         if (Math.abs(semConta) > 0.004) linhas.push(`
           <button class="fin-conta-resumo" style="--i:${linhas.length}" id="fin-sem-conta">
             <span class="fin-logo fin-logo-letra" aria-hidden="true">?</span>
-            <span class="fin-conta-nome">Sem conta</span>
+            <span class="fin-conta-texto"><span class="fin-conta-nome">Sem conta</span>
+            <span class="fin-conta-tipo">Fora de conta</span></span>
             <strong>${cfg.privadoAtivo ? mascara(semConta) : finNumHTML("conta-sem-conta", semConta, "brl-neg")}</strong>
           </button>`);
         return linhas.length ? linhas.join("")
@@ -8776,7 +8802,7 @@ function telaFinContas() {
   const ativas = finContasAtivas(f);
   const arquivadas = f.contas.filter(c => c.arquivada);
   const itemConta = (c, i) => `
-      <button class="item fin-item ${c.arquivada ? "fin-conta-arquivada" : ""}" style="--i:${i}" data-fin-conta="${esc(c.id)}">
+      <button class="item fin-item fin-item-grade fin-conta-item ${c.arquivada ? "fin-conta-arquivada" : ""}" style="--i:${i}" data-fin-conta="${esc(c.id)}">
         ${finLogoHTML(c)}
         <span class="fin-item-texto"><span class="nome">${esc(c.nome)}</span>
         <span class="fin-conta-tipo">${esc(c.tipo)}${c.agencia || c.numeroConta
@@ -8801,12 +8827,11 @@ function telaFinContas() {
       <span class="fin-numero-chev" aria-hidden="true">›</span>
     </button>
     ${ativas.length ? `<div class="lista fin-cascata">${ativas.map(itemConta).join("")}</div>`
-    : `<div class="vazio fin-cascata-item" style="--i:0">${f.contas.length
-        ? "Nenhuma conta ativa." : "Nenhuma conta cadastrada."}</div>`}
+    : `<div class="vazio vazio-composto fin-cascata-item" style="--i:0"><span class="vazio-simbolo" aria-hidden="true">◉</span><strong>${f.contas.length
+        ? "Nenhuma conta ativa." : "Nenhuma conta cadastrada."}</strong></div>`}
     ${arquivadas.length ? `<div class="fin-secao fin-arquivadas">
       <div class="fin-secao-topo"><span>Arquivadas</span></div>
       <div class="lista fin-cascata">${arquivadas.map(itemConta).join("")}</div></div>` : ""}
-    <button class="salvar" id="fin-criar-conta">+&nbsp; Criar conta</button>
     ${finVoltarHome}`;
   $("#fin-contas-saldo").addEventListener("click", () => {
     const atual = financas(), pat = finPatrimonio(atual);
@@ -8819,7 +8844,8 @@ function telaFinContas() {
   });
   app.querySelectorAll("[data-fin-conta]").forEach(el =>
     el.addEventListener("click", () => abrirFormConta(el.dataset.finConta, telaFinContas)));
-  $("#fin-criar-conta").addEventListener("click", () => abrirFormConta("", telaFinContas));
+  definirFab({ id: "fin-criar-conta", rotulo: "Criar conta", classe: "tk-fab",
+    acao: () => abrirFormConta("", telaFinContas) });
 }
 function abrirFormConta(id, aoMudar = telaFinContas) {
   const f = financas();
@@ -11968,7 +11994,7 @@ function finOrcamentoHTML(f, o, mes, idx, mostrarPorcentagem = true) {
   const catOrc = f.categorias.find(c => c.id === o.categoriaId);
   return `<button class="fin-orcamento" style="--i:${idx}" data-fin-orcamento="${esc(o.id)}">
     <span class="fin-orcamento-topo">
-      <span class="nome">${catOrc ? finSimboloHTML(catOrc) : ""}${esc(nome)}</span>
+      ${catOrc ? finSimboloHTML(catOrc) : `<span class="fin-simbolo-vazio" aria-hidden="true"></span>`}<span class="nome">${esc(nome)}</span>
       ${mostrarPorcentagem ? `<span class="fin-orcamento-pct ${estourou ? "despesa" : alerta ? "alerta" : ""}">${finNumHTML("orc-pct-" + o.id, pct, "pct")}</span>` : ""}
     </span>
     <span class="quando">${f.configResumo.privadoAtivo ? "R$ •••" : finNumHTML("orc-gasto-" + o.id, gasto) + " de R$ " + brl(limite)} ·
@@ -12014,12 +12040,11 @@ function telaFinOrcamentos() {
     <div class="fin-lista-blocos">${arquivados.map((o, i) => finOrcamentoHTML(f, o, mes, i)).join("")}</div></div>` : ""}
     ${semOrcamento.length ? `<div class="fin-secao"><div class="fin-secao-topo"><span>Sem orçamento</span></div>
       <div class="lista fin-cascata">${semOrcamento.map((c, i) => `
-        <button class="item fin-item" style="--i:${i}" data-orc-novo-cat="${esc(c.id)}">
+        <button class="item fin-item fin-item-grade" style="--i:${i}" data-orc-novo-cat="${esc(c.id)}">
           ${finSimboloHTML(c)}
           <span class="fin-item-texto"><span class="nome">${esc(c.nome)}</span></span>
           <span class="fin-mais-orc">+ Orçamento</span>
         </button>`).join("")}</div></div>` : ""}
-    <button class="salvar" id="fin-criar-orcamento">+&nbsp; Criar orçamento</button>
     ${finVoltarHome}`;
   ligarFinMesNav(telaFinOrcamentos);
   app.querySelectorAll("[data-fin-orcamento]").forEach(el =>
@@ -12059,7 +12084,8 @@ function telaFinOrcamentos() {
   app.querySelectorAll("[data-orc-novo-cat]").forEach(el =>
     el.addEventListener("click", () =>
       abrirFormOrcamento("", el.dataset.orcNovoCat)));
-  $("#fin-criar-orcamento").addEventListener("click", () => abrirFormOrcamento(""));
+  definirFab({ id: "fin-criar-orcamento", rotulo: "Criar orçamento", classe: "tk-fab",
+    acao: () => abrirFormOrcamento("") });
 }
 function abrirFormOrcamento(id, categoriaInicial = "") {
   const f = financas();
@@ -12362,7 +12388,6 @@ function telaFinCategorias() {
       <input id="fin-cat-busca" autocomplete="off">
     </div></div>
     <div id="fin-cat-resultado">${listaHTMLDe(finCatTipo)}</div>
-    <button class="salvar" id="fin-criar-categoria">+&nbsp; Criar categoria</button>
     ${finVoltarHome}`;
   /* v131 item 16: trocar despesa/receita troca só a lista */
   const ligarListaCategorias = () => {
@@ -12392,8 +12417,8 @@ function telaFinCategorias() {
     $("#fin-cat-resultado").innerHTML = listaHTMLDe(finCatTipo);
     ligarListaCategorias();
   });
-  $("#fin-criar-categoria").addEventListener("click", () =>
-    abrirFormCategoria("", finCatTipo, "", telaFinCategorias));
+  definirFab({ id: "fin-criar-categoria", rotulo: "Criar categoria", classe: "tk-fab",
+    acao: () => abrirFormCategoria("", finCatTipo, "", telaFinCategorias) });
 }
 function criarCategoriasSugeridas() {
   /* só nasce se ele tocar: nada semeado sozinho */
@@ -12629,7 +12654,7 @@ function finBarrasCategoriaHTML(itens, tipo) {
     <button type="button" class="fin-barra-item" style="--i:${idx}"
       data-fin-drill="${tipo}" data-fin-drill-cat="${esc(i.id)}" aria-label="Ver transações de ${esc(i.nome)}">
       <div class="fin-orcamento-topo">
-        <span class="nome">${finSimboloHTML(i)}${esc(i.nome)}</span>
+        ${finSimboloHTML(i)}<span class="nome">${esc(i.nome)}</span>
         <span class="fin-valor ${tipo}">${finNumHTML("barra-pct-" + tipo + "-" + (i.id || "sem"), soma ? Math.round(i.total / soma * 100) : 0, "pct")} · ${finNumHTML("barra-" + tipo + "-" + (i.id || "sem"), i.total)}</span>
       </div>
       <div class="fin-trilho"><div class="fin-barra" data-fin-barra="cat-${tipo}-${i.id || "sem"}" data-p="${i.total / maior}" style="--p:${i.total / maior};background:${i.cor}"></div></div>
@@ -12732,7 +12757,7 @@ function telaFinAnalisar() {
         data-fin-drill="${tipo}" data-fin-drill-cat="${esc(i.id)}"
         aria-label="Ver transações de ${esc(i.nome)}">
         <div class="fin-orcamento-topo">
-          <span class="nome">${finSimboloHTML(i)}${esc(i.nome)}</span>
+          ${finSimboloHTML(i)}<span class="nome">${esc(i.nome)}</span>
           <span class="fin-valor ${tipo}">${tipo === "despesa" ? deltaHTML(delta(i.total, catsAntes.get(i.id) || 0)) : ""}${finNumHTML("barra-pct-" + tipo + "-" + (i.id || "sem"), soma ? Math.round(i.total / soma * 100) : 0, "pct")} · ${finNumHTML("barra-" + tipo + "-" + (i.id || "sem"), i.total)}</span>
         </div>
         <div class="fin-trilho"><div class="fin-barra" data-fin-barra="cat-${tipo}-${i.id || "sem"}" data-p="${i.total / maior}" style="--p:${i.total / maior};background:${i.cor}"></div></div>
@@ -12788,11 +12813,11 @@ function telaFinAnalisar() {
     <div class="fin-secao"><div class="fin-secao-topo"><span>Fixo × variável</span></div>
       <div class="fin-lista-blocos">
         <button type="button" class="fin-barra-item" data-analisar-fv="fixo">
-          <div class="fin-orcamento-topo"><span class="nome">Fixo</span>
+          <div class="fin-orcamento-topo"><span class="fin-simbolo-vazio" aria-hidden="true"></span><span class="nome">Fixo</span>
             <span class="fin-valor despesa">${finNumHTML("graf-fixo-pct", somaFV ? Math.round(fv.fixo / somaFV * 100) : 0, "pct")} · ${finNumHTML("graf-fixo", fv.fixo)}</span></div>
           <div class="fin-trilho"><div class="fin-barra" data-fin-barra="graf-fixo" data-p="${somaFV ? fv.fixo / somaFV : 0}" style="--p:${somaFV ? fv.fixo / somaFV : 0};background:#60a5fa"></div></div></button>
         <button type="button" class="fin-barra-item" data-analisar-fv="variavel">
-          <div class="fin-orcamento-topo"><span class="nome">Variável</span>
+          <div class="fin-orcamento-topo"><span class="fin-simbolo-vazio" aria-hidden="true"></span><span class="nome">Variável</span>
             <span class="fin-valor despesa">${finNumHTML("graf-variavel-pct", somaFV ? Math.round(fv.variavel / somaFV * 100) : 0, "pct")} · ${finNumHTML("graf-variavel", fv.variavel)}</span></div>
           <div class="fin-trilho"><div class="fin-barra" data-fin-barra="graf-variavel" data-p="${somaFV ? fv.variavel / somaFV : 0}" style="--p:${somaFV ? fv.variavel / somaFV : 0};background:#fb923c"></div></div></button>
       </div></div>
@@ -13116,8 +13141,8 @@ function telaConfiguracoes() {
   app.className = "";
   app.innerHTML = `
     <div class="kick">Synapse</div>
-    <h1 class="big titulo">Configurações.</h1>
-    <div class="lista config-lista fin-cascata">
+    <h1 class="big titulo titulo-longo">Configurações.</h1>
+    <div class="lista config-lista config-lista-raiz fin-cascata">
       <button class="item config-item" style="--i:2" id="cfg-notificacoes">
         <span class="item-texto"><span class="nome">Notificações</span></span>
         <span class="config-estado">${esc(rotuloPermissaoNotificacao())}</span>

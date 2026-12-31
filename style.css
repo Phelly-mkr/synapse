@@ -4480,3 +4480,282 @@ body.tem-fab #app>.salvar{width:calc(100% - 76px);align-self:flex-start}
   body.tem-fab #app>.salvar{padding-inline:10px;letter-spacing:.12em;
     white-space:nowrap}
 }
+
+/* ===== v138 GEOMETRIA (Atlas/Cofre/Prisma/Ritmo/Lupa/Selo) =====
+   Reserva lateral do FAB zerada: o respiro do flutuante mora só no
+   padding-bottom da página. Linha = grade símbolo|texto|valor, meta
+   na 2ª linha de texto até valor, segmentos sem partir palavra.
+   Topo do Resumo igual ao das outras telas, menu 48×48, vazios
+   compostos ocupando o espaço útil, salvar sempre visível na folha. */
+
+/* --- reservas laterais: 0px --- */
+.fin-transacoes-resumo .fin-item,
+.fin-contas-resumo .fin-conta-resumo,
+.objetivo-item .objetivo-acoes,
+.fin-orcamento,.fin-barra-item{padding-right:18px}
+.fin-transacoes-resumo .fin-item{padding-right:0}
+.fin-contas-resumo .fin-conta-resumo{padding-right:0}
+.objetivo-item .objetivo-acoes{padding-right:0}
+.meta-linha{padding-right:0;margin-right:0}
+.fin-item .quando{margin-right:0}
+[data-nova-dia]{margin-right:0}
+.cfg-alternar{margin-right:0}
+body.tem-fab #app>.salvar{width:100%;align-self:stretch}
+@media (max-width:340px){
+  .fin-transacoes-resumo .fin-item .fin-simbolo{display:inline-flex}
+}
+
+/* --- título cabe em 320px com fonte grande, sem partir palavra --- */
+h1.titulo{font-size:clamp(34px,11vw,54px);overflow-wrap:normal;word-break:normal}
+h1.titulo.titulo-longo{font-size:clamp(28px,8.8vw,44px)}
+.fin-resumo-titulo{font-size:clamp(34px,11vw,48px)}
+
+/* --- topo único: menu 48×48, 1º conteúdo logo abaixo --- */
+#app,#app.fin-resumo-tela,body.toast-on #app{
+  padding-top:calc(72px + env(safe-area-inset-top,0px))}
+#app.fin-resumo-tela{padding-left:var(--margem);padding-right:var(--margem);
+  padding-bottom:calc(116px + var(--kb,0px) + env(safe-area-inset-bottom,0px))}
+body:has(#app.fin-resumo-tela) #handle{
+  left:var(--margem);top:calc(8px + env(safe-area-inset-top,0px));
+  width:48px;height:48px;align-items:center}
+body:has(#app.fin-resumo-tela) #handle svg{width:30px;height:24px}
+.fin-resumo-tela .fin-resumo-topo{min-height:44px;justify-content:flex-start;gap:10px}
+.fin-olho{margin-left:0;width:44px;height:44px;justify-content:center;padding:0}
+.fin-resumo-mes{margin-left:auto}
+.fin-resumo-titulo{margin-top:14px}
+#fin-livre{margin-top:6px}
+.fin-resumo-tela .fin-grafico-resumo{margin-top:18px}
+.fin-resumo-tela .fin-contas-resumo{padding-top:22px;margin-top:0}
+.fin-transacoes-resumo{margin-top:28px}
+.fin-resumo-tela .fin-linha-datas{margin-top:10px}
+
+/* hero/valores com fonte 1.3 sem overflow em 320px */
+.fin-resumo-tela .fin-saldo-inteiro{font-size:clamp(44px,14vw,64px)}
+.fin-resumo-tela .fin-saldo-moeda{font-size:clamp(24px,7vw,34px);margin-top:6px}
+.fin-resumo-tela .fin-saldo-centavos{font-size:clamp(22px,6.5vw,30px)}
+.fin-resumo-tela .fin-saldo-inteiro.longo{font-size:clamp(34px,10.5vw,48px)}
+.fin-resumo-tela .fin-saldo-inteiro.muito-longo{font-size:clamp(28px,8.5vw,40px)}
+.fin-saldo-grande{flex-wrap:wrap;row-gap:2px;max-width:100%}
+.fin-previsto-linha{flex-wrap:wrap;row-gap:2px;white-space:normal}
+.fin-previsto-linha strong{overflow-wrap:anywhere;text-align:right}
+
+/* --- linha de transação em grade --- */
+.fin-item-grade{display:grid;align-items:start;
+  grid-template-columns:34px minmax(0,1fr) auto;
+  column-gap:10px;row-gap:3px;width:100%;text-align:left}
+.fin-item-grade.com-lote{grid-template-columns:26px 34px minmax(0,1fr) auto}
+.fin-item-grade>.fin-simbolo{width:34px;height:34px;margin:0;grid-row:1;
+  align-self:start;justify-self:start}
+.fin-item-grade>.fin-simbolo svg{width:19px;height:19px}
+.fin-simbolo-vazio{width:34px;height:34px;flex:none;display:block}
+.fin-item-grade>.fin-lote-check{margin:4px 0 0}
+.fin-item-grade>.fin-item-texto{min-width:0;align-self:center}
+.fin-item-grade .nome{display:block;font-size:15.5px;line-height:1.35;
+  overflow-wrap:break-word;word-break:normal}
+.fin-item-grade>.fin-valor,.fin-item-grade>.fin-mais-orc{
+  align-self:center;text-align:right;white-space:nowrap;font-size:14.5px}
+.fin-item-grade>.quando{grid-column:2/-1;display:block;margin-top:0;
+  font-size:12px;line-height:1.5;letter-spacing:.01em;
+  overflow-wrap:break-word;word-break:normal}
+.fin-item-grade.com-lote>.quando{grid-column:3/-1}
+.meta-seg{overflow-wrap:break-word}
+.meta-sep{white-space:normal}
+.fin-item-grade>.fin-cupom-selos{grid-column:2/-1}
+.fin-item-grade.com-lote>.fin-cupom-selos{grid-column:3/-1}
+.fin-transacoes-resumo .fin-item .nome{font-size:15.5px}
+.fin-transacoes-resumo .fin-valor{font-size:14.5px}
+
+/* conta (lista e Resumo): logo|texto|valor, valor desce se apertar */
+.fin-conta-item .fin-logo{width:34px;height:34px}
+.fin-conta-resumo{grid-template-columns:34px minmax(0,1fr) auto;column-gap:10px;
+  align-items:start}
+.fin-conta-resumo .fin-logo{width:34px;height:34px}
+.fin-conta-texto{display:flex;flex-direction:column;min-width:0;align-self:center}
+.fin-conta-resumo .fin-conta-nome{overflow-wrap:break-word;word-break:normal}
+.fin-conta-tipo{display:block;font-size:12px;line-height:1.45;color:#8a8a8a}
+.fin-conta-resumo strong{align-self:center;font-size:15px;overflow-wrap:anywhere}
+
+/* --- objetivo: símbolo|texto|% em grade, meta larga --- */
+.objetivo-abrir{display:grid;grid-template-columns:36px minmax(0,1fr) auto;
+  column-gap:12px;align-items:start;width:100%;text-align:left;padding:0}
+.objetivo-abrir>.fin-simbolo{width:36px;height:36px;margin:0}
+.objetivo-texto{display:flex;flex-direction:column;min-width:0}
+.objetivo-item .nome{display:block;font-size:17px;line-height:1.35;
+  overflow-wrap:break-word;word-break:normal}
+.objetivo-item .quando{display:block;overflow-wrap:break-word;word-break:normal}
+.objetivo-pct{align-self:start;font-size:26px;line-height:1.2}
+.objetivo-acoes{flex-wrap:wrap;row-gap:2px}
+
+/* --- orçamento/analisar: topo em grade, valor desce --- */
+.fin-orcamento-topo{display:grid;grid-template-columns:28px minmax(0,1fr) auto;
+  column-gap:10px;align-items:start}
+.fin-orcamento-topo>.fin-simbolo{width:28px;height:28px;margin:0}
+.fin-orcamento-topo>.fin-simbolo-vazio{width:28px;height:28px}
+.fin-orcamento-topo .nome{display:block;min-width:0;line-height:1.35;
+  overflow-wrap:break-word;word-break:normal}
+.fin-orcamento-topo .fin-orcamento-pct{align-self:start}
+.fin-barra-item .fin-orcamento-topo .fin-valor{
+  grid-column:2/-1;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.fin-orcamento .quando{overflow-wrap:break-word;word-break:normal}
+.fin-grade{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.fin-cartao .fin-numero{overflow-wrap:anywhere;max-width:100%}
+
+/* --- tarefa/hábito: meta sem reserva, controles sem espremer --- */
+.meta-linha{flex-wrap:wrap;gap:4px 14px}
+.meta-item{flex:0 1 auto;overflow-wrap:break-word;word-break:normal}
+.tarefa-recolher{position:relative;z-index:2;min-width:44px;min-height:44px}
+.habito-item{display:grid;grid-template-columns:44px minmax(0,1fr) auto;
+  column-gap:8px;align-items:start}
+.habito-item .marca{justify-self:start;margin-top:10px}
+.habito-item .tarefa-abrir{min-width:0;padding:10px 0}
+.habito-item .nome{overflow-wrap:break-word;word-break:normal}
+.habito-item .quando{display:block;overflow-wrap:break-word;word-break:normal}
+.habito-mais{min-width:44px;min-height:44px;width:auto;padding:0 12px;
+  border-radius:999px;font-size:14px;white-space:nowrap}
+.habito-pular{min-height:44px;grid-column:3;justify-self:end;padding:0 2px}
+.habito-item .habito-mais{grid-column:3;grid-row:1;justify-self:end}
+
+/* --- vazios compostos: ocupam o espaço útil, sem vão morto --- */
+#app>.vazio-composto,#app>.objetivo-vazio{
+  flex:1 1 auto!important;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:14px;text-align:center;
+  margin-top:18px;padding:32px 12px;min-height:220px}
+.vazio-composto .vazio-simbolo{width:72px;height:72px;border:1px solid #2a2a2a;
+  border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:30px;color:#a8a8a8}
+.vazio-composto strong{font-size:16px;font-weight:400;color:#a8a8a8;line-height:1.5}
+#tk-lista-box{flex:1 1 auto!important;display:flex;flex-direction:column}
+.tk-vazio{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:14px;min-height:220px;padding:32px 12px}
+.config-lista-raiz{flex:1 1 auto!important;display:flex;flex-direction:column}
+.config-lista-raiz .config-item{flex:1 1 auto;align-items:center;min-height:64px}
+.atu-acoes{margin-top:20px}
+.atu-status{min-height:0}
+
+/* --- pop-ups: salvar visível sem rolar, alvos ≥44 --- */
+#folha .salvar{position:sticky;bottom:0;z-index:3}
+body:not(.teclado-aberto) #folha .salvar{position:sticky;bottom:0}
+#folha .salvar::before{content:"";position:absolute;left:-16px;right:-16px;
+  top:-14px;bottom:-20px;background:#0a0a0a;z-index:-1}
+.qtd-teclas button{min-height:52px}
+.qtd-unidade-livre input,.qtd-unidades button{min-height:44px}
+#folha.dock-habito:not(.maximizada) .h-unidade-bloco{display:block!important}
+.h-unidade-bloco input{min-height:44px;width:100%}
+.historico button{position:relative}
+.historico button::after{content:"";position:absolute;inset:-9px}
+.fin-cal-dia,.cal-mes-dia{position:relative}
+.fin-cal-dia::after{content:"";position:absolute;inset:0 -3px}
+.cal-mes-dia::after{content:"";position:absolute;inset:-2px -4px}
+.cal-mes-dia{min-height:44px}
+.widget-habito-extra button{min-height:44px;padding:0 2px}
+.cal-habitos button{min-height:44px}
+
+/* v138 rodada 2: valor desce, meta largura toda; respiros finos */
+.fin-item-grade{grid-template-areas:"simbolo texto texto" "simbolo valor valor" "meta meta meta";
+  padding-top:10px;padding-bottom:10px;row-gap:2px}
+.fin-item-grade.com-lote{grid-template-areas:"lote simbolo texto" "lote simbolo valor" "meta meta meta"}
+.fin-item-grade>.fin-simbolo,.fin-item-grade>.fin-simbolo-vazio,
+.fin-item-grade>.fin-logo{grid-area:simbolo}
+.fin-item-grade>.fin-lote-check{grid-area:lote}
+.fin-item-grade>.fin-item-texto{grid-area:texto}
+.fin-item-grade>.fin-valor,.fin-item-grade>.fin-mais-orc{grid-area:valor;
+  font-size:15px;line-height:1.3}
+.fin-item-grade>.quando{grid-area:meta;grid-column:auto;font-size:11.5px;line-height:1.45}
+.fin-item-grade>.fin-cupom-selos{grid-column:1/-1}
+.fin-item-grade[data-orc-novo-cat]{grid-template-areas:"simbolo texto valor"}
+.fin-item-grade[data-orc-novo-cat]>.fin-mais-orc{align-self:center}
+.fin-conta-item{grid-template-areas:"simbolo texto texto" "simbolo valor valor"}
+.fin-conta-item>.fin-valor{grid-area:valor}
+.meta-linha{width:100%}
+.meta-item{min-width:0}
+.atu-status{margin-top:14px}
+.atu-trilho{margin-top:10px}
+.atu-acoes{margin-top:14px}
+.fin-resumo-tela .fin-grafico-resumo{margin-top:6px}
+.fin-secao:has(>.vazio){flex:1 1 auto!important;display:flex;flex-direction:column}
+.fin-secao>.vazio{flex:1 1 auto;display:flex;align-items:center;justify-content:center;
+  text-align:center;margin-top:12px;padding:24px 12px;min-height:120px}
+#fin-cat-resultado{flex:1 1 auto!important;display:flex;flex-direction:column}
+#fin-cat-resultado>.vazio{flex:1 1 auto;display:flex;align-items:center;
+  justify-content:center;text-align:center;margin-top:12px;padding:24px 12px;min-height:120px}
+.tf-add-item,.tf-item-add{min-height:44px}
+button[class*="subtarefa"],.det-add-sub{min-height:44px}
+.fin-agenda-grupo{grid-template-columns:minmax(52px,auto) minmax(0,1fr)}
+.fin-agenda-data .sem{overflow-wrap:anywhere;line-height:1.3}
+.fin-cal-semana,.fin-cal-grade{margin-inline:-8px}
+.fin-cal-dia::after{content:none}
+.cal-mes-semana,.cal-mes-grade{margin-inline:-8px}
+.cal-mes-dia::after{content:none}
+
+/* v138 rodada 3 */
+.fin-item-grade>.quando{grid-column:1/-1;grid-row:3}
+.fin-item-grade.com-lote>.quando{grid-column:1/-1}
+.fin-item-grade>.fin-valor{grid-column:2/-1;grid-row:2}
+.fin-item-grade.com-lote>.fin-valor{grid-column:3/-1}
+.fin-item-grade[data-orc-novo-cat]>.fin-mais-orc{grid-column:auto;grid-row:1}
+.meta-linha{display:block;width:100%}
+.meta-item{display:inline;margin-right:14px}
+.meta-item.meta-icone{display:inline-flex;vertical-align:middle;gap:4px}
+.fin-cal-semana,.fin-cal-grade{margin-inline:-14px}
+.cal-mes-semana,.cal-mes-grade{margin-inline:-14px}
+.fin-resumo-tela .fin-grafico-resumo{margin-top:14px}
+
+/* v138 rodada 4: linha compacta, meta sem tracking largo */
+.fin-item-grade{padding-top:8px;padding-bottom:8px}
+.fin-transacoes-resumo .fin-item-grade{padding-top:8px;padding-bottom:8px}
+.fin-item-grade .nome,.fin-transacoes-resumo .fin-item-grade .nome{
+  font-size:15px;line-height:1.3}
+.fin-item-grade>.fin-valor{font-size:14.5px;line-height:1.3}
+.fin-item-grade>.quando,.fin-transacoes-resumo .fin-item-grade>.quando{
+  font-size:11px;line-height:1.4;letter-spacing:0}
+.fin-agenda-grupo{grid-template-columns:52px minmax(0,1fr);column-gap:12px}
+.fin-agenda-data .sem{font-size:11px}
+
+/* v138 rodada 5: agenda usa largura toda, data vira topo do grupo */
+.fin-agenda-grupo{display:block;padding:18px 0 4px}
+.fin-agenda-data{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.fin-agenda-data .num{display:inline}
+.fin-agenda-data .sem{display:inline}
+.fin-item-grade .nome,.fin-transacoes-resumo .fin-item-grade .nome{
+  font-size:14.5px;line-height:1.25}
+.fin-item-grade>.quando,.fin-transacoes-resumo .fin-item-grade>.quando{
+  font-size:10.5px;line-height:1.35}
+.fin-item-grade{padding-top:6px;padding-bottom:6px;row-gap:1px}
+.fin-transacoes-resumo .fin-item-grade{padding-top:6px;padding-bottom:6px}
+.fin-item-grade>.fin-valor{line-height:1.2}
+.fin-item-grade>.quando,.fin-transacoes-resumo .fin-item-grade>.quando{line-height:1.3}
+.fin-agenda-itens .fin-item-grade{padding-bottom:6px}
+.tarefa-abrir .meta-linha,.det-sub-abrir .meta-linha{display:block}
+.fin-cal-semana,.fin-cal-grade,.cal-mes-semana,.cal-mes-grade{
+  width:calc(100% + 28px);margin-inline:-14px}
+#app>.fin-cal-semana,#app>.fin-cal-grade{max-width:none;width:calc(100% + 28px)}
+.cal-mes-semana,.cal-mes-grade{max-width:none}
+.meta-mae{display:inline-block;max-width:62%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.meta-linha{line-height:1.55}
+.meta-item,.meta-mae{vertical-align:baseline}
+.meta-icone{display:inline-flex;vertical-align:baseline;align-items:center}
+.meta-icone svg{width:12px;height:12px;flex:none}
+.meta-mae{max-width:44%}
+
+/* v138 reauditoria foto: valor da conta à direita, chevron sem órfão */
+.fin-conta-resumo strong{grid-column:3;grid-row:1/3;align-self:center;text-align:right}
+.fin-previsto-linha{flex-wrap:nowrap}
+.fin-previsto-linha>span:first-child{flex:none}
+.fin-previsto-linha strong{min-width:0;margin-left:auto}
+.fin-numero-chev{flex:none}
+.fin-resumo-tela .fin-linha-datas{display:flex;justify-content:space-between;
+  font-size:10px}
+#folha.dock-habito:not(.maximizada) .h-unidade-bloco{grid-column:1/-1}
+#folha.dock-habito:not(.maximizada) .h-unidade-bloco input{
+  width:100%;min-height:44px;border-bottom:1px solid #2a2a2a;color:#e8e8e8}
+#folha.dock-habito:not(.maximizada) .h-unidade-bloco label{
+  display:block;font-size:11px;letter-spacing:.22em;text-transform:uppercase;
+  color:#8a8a8a;font-weight:600;margin-bottom:2px}
+.fin-conta-resumo .fin-logo{align-self:start}
+.fin-conta-resumo .fin-conta-texto{align-self:start}
+.fin-conta-resumo{grid-template-columns:34px minmax(0,1fr) auto;grid-template-rows:auto}
+.fin-conta-resumo .fin-logo{grid-column:1;grid-row:1}
+.fin-conta-resumo .fin-conta-texto{grid-column:2;grid-row:1}
+.fin-conta-resumo>strong{grid-column:3;grid-row:1;align-self:center}
+.fin-contas-resumo .fin-conta-resumo>strong{grid-column:3;grid-row:1}
