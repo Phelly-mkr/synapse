@@ -4759,3 +4759,82 @@ button[class*="subtarefa"],.det-add-sub{min-height:44px}
 .fin-conta-resumo .fin-conta-texto{grid-column:2;grid-row:1}
 .fin-conta-resumo>strong{grid-column:3;grid-row:1;align-self:center}
 .fin-contas-resumo .fin-conta-resumo>strong{grid-column:3;grid-row:1}
+
+/* ===== v139 bugs registrados 30/12 23:23-23:33 (Ritmo/Atlas/Prisma/Lupa/Selo)
+   Pop-up de rotinas com um dono de geometria: respiro inferior real,
+   altura útil sem buraco no topo, primário sticky acima do teclado,
+   nome visível uma vez, ações de lista dentro da folha, subtarefa
+   legível e uma camada de motion por gesto (sem piscada). */
+#folha{transition:transform var(--t-superficie) var(--curva-entra)}
+#folha:not(.on){transition-duration:var(--t-fechar);
+  transition-timing-function:var(--curva-sai)}
+.seletor-painel{transition:transform var(--t-superficie) var(--curva-entra)}
+#seletor-overlay:not(.on) .seletor-painel{transition-duration:var(--t-fechar)}
+#folha.dock-tarefa,#folha.dock-listas{
+  bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;
+  translate:0 calc(-1 * var(--kb,0px));
+  height:min(calc(100dvh - var(--kb,0px) - 84px),860px);
+  max-height:min(calc(100dvh - var(--kb,0px) - 84px),860px);
+  padding:22px 22px calc(18px + env(safe-area-inset-bottom,0px));
+  scroll-padding-bottom:96px}
+body.teclado-aberto #folha.dock-tarefa,body.teclado-aberto #folha.dock-listas{
+  bottom:calc(10px + env(safe-area-inset-bottom,0px))!important}
+#folha.dock-tarefa #folha-conteudo,#folha.dock-listas #folha-conteudo{
+  min-height:100%;display:flex;flex-direction:column}
+#folha.dock-tarefa .tf{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#folha .salvar,.seletor-painel .salvar{position:sticky;bottom:0;z-index:3;
+  background:#fff!important;color:#000!important;opacity:1!important}
+#folha .salvar::before{background:#000}
+.seletor-opcoes{scroll-padding-bottom:96px}
+#folha.dock-tarefa .tf-salvar{margin-top:auto}
+#folha.dock-listas #l-criar{margin-top:auto}
+/* nome da tarefa: campo visível sem placeholder, quebra sem cortar */
+#folha.dock-tarefa .tf-titulo{display:block;width:100%;box-sizing:border-box;
+  min-height:52px;margin-top:10px;padding:6px 0 10px;background:none;
+  border:0!important;border-bottom:1px solid rgba(255,255,255,.28)!important;border-radius:0;
+  color:#fff;caret-color:#fff;font:350 28px/1.2 Manrope,sans-serif;
+  resize:none;overflow:hidden;field-sizing:content}
+#folha.dock-tarefa .tf-titulo:focus{border-bottom-color:#fff;outline:none}
+#folha.dock-tarefa .tf-chip{min-height:48px}
+#folha.dock-tarefa .tf-add-item{min-height:48px;color:#fff;font-size:13px}
+/* Listas: nome inteiro na 1ª linha, ações dentro da folha na 2ª */
+#folha.dock-listas .lista-item{flex-wrap:wrap;row-gap:2px}
+#folha.dock-listas .lista-item .nome{flex:1 1 100%;min-width:0;
+  overflow-wrap:anywhere;line-height:1.35;color:#fff}
+#folha.dock-listas .lista-acoes{margin-left:auto;gap:8px;flex-wrap:wrap;
+  justify-content:flex-end}
+#folha.dock-listas .lista-acoes button{color:#d8d8d8}
+#folha.dock-listas .item{flex-wrap:wrap}
+#folha.dock-listas .item .nome{min-width:0;overflow-wrap:anywhere}
+/* subtarefa legível: nome branco, feita cinza claro, recuo com teto */
+.tk-lista .tarefa-item .nome,.tarefas-lista .tarefa-item .nome,
+.det-sub .nome{color:#fff;font-size:16px;font-weight:450}
+.tk-lista .tarefa-item.feito .nome,.det-sub.feito .nome{
+  color:#a8a8a8;font-weight:400}
+.tk-lista .tarefa-item.filha,.tarefas-lista .tarefa-item.filha{
+  margin-left:min(calc(var(--nivel,0)*18px),36px)}
+.det-sub{margin-left:min(calc(var(--nivel,0)*18px),36px)}
+.tf-subs .tf-item{margin-left:min(calc(var(--nivel,0)*18px),36px)}
+.tf-subs .tf-item input{color:#fff;font-size:16px;min-width:120px}
+.tk-lista .tarefa-item .marca,.det-sub .marca{border-color:#8a8a8a}
+#tk-lista-box .tk-lista{padding-bottom:0}
+/* piscada: uma camada por gesto */
+.lista-entra,.lista-entra .item,#app.tela-entra .lista .item{animation:none}
+.sub-arvore.abrindo .tarefa-item,.sub-arvore.abrindo .det-sub,
+.lista-entra .sub-arvore .item{animation:none}
+.tk-lista .sub-arvore .tarefa-item,.sub-arvore .det-sub{
+  content-visibility:visible}
+.sub-arvore{transition:grid-template-rows .34s var(--curva-entra)}
+@media (prefers-reduced-motion:reduce){
+  #folha,.seletor-painel,.sub-arvore{transition:none}}
+/* v139: faixa do salvar acima do botão (não cobre o branco),
+   respiro inferior vencendo a regra antiga, Atualizações sem morto */
+#folha .salvar::before{top:-14px;bottom:auto;height:14px}
+body:not(.teclado-aberto) #folha.dock-tarefa,
+body:not(.teclado-aberto) #folha.dock-listas{
+  bottom:calc(10px + env(safe-area-inset-bottom,0px))!important}
+#app.atu-tela{display:flex;flex-direction:column;
+  min-height:calc(100dvh - 120px)}
+#app.atu-tela .atu-versao{margin-top:30px}
+#app.atu-tela #diag-status{margin-top:auto}
+#app.atu-tela .atu-acoes:last-child{margin-bottom:8px}

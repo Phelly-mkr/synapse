@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:138 */
-const VERSAO_INSTALADA = 138;
+/* SYNAPSE_VERSAO:139 */
+const VERSAO_INSTALADA = 139;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -914,7 +914,8 @@ function abrirFolha(html, aoMontar, aoFechar = null, opcoes = null) {
      não se percebe e o primeiro frame não trava. Folha que nasce
      vazia (detalhe desenha no aoMontar) monta na hora. */
   if (aoMontar) {
-    if (String(html || "").trim())
+    if (opcoes && opcoes.montarAntes) aoMontar(folhaConteudo);
+    else if (String(html || "").trim())
       requestAnimationFrame(() => {
         if (geracao === folhaGeracao && folhaAberta) aoMontar(folhaConteudo);
       });
@@ -1208,11 +1209,15 @@ gestoFolha(folha, folhaScrim, {
 (function adaptarTeclado() {
   const vv = window.visualViewport;
   let focoTimer = 0, focoRaf = 0, kbAtual = -1, ajusteRaf = 0;
+  let alturaCheia = innerHeight, larguraCheia = innerWidth;
   function aplicar(kb) {
     if (kb === kbAtual) return; /* sem escrita de estilo à toa */
     kbAtual = kb;
     document.documentElement.style.setProperty("--kb", kb + "px");
-    document.body.classList.toggle("teclado-aberto", kb > 80);
+    const focado = document.activeElement &&
+      document.activeElement.matches("input,textarea");
+    const encolheu = focado && alturaCheia - innerHeight > 80;
+    document.body.classList.toggle("teclado-aberto", kb > 80 || encolheu);
   }
   window.__synapseAplicarKb = aplicar;
   window.__synapseCancelarFoco = () => {
@@ -1224,6 +1229,9 @@ gestoFolha(folha, folhaScrim, {
     if (ajusteRaf) return;
     ajusteRaf = requestAnimationFrame(() => {
       ajusteRaf = 0;
+      if (innerWidth !== larguraCheia) { larguraCheia = innerWidth; alturaCheia = innerHeight; }
+      else if (!document.activeElement?.matches("input,textarea"))
+        alturaCheia = Math.max(alturaCheia, innerHeight);
       let kb = vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
       if (kb <= 80) kb = 0; /* barra do navegador não é teclado: pop-up fica ancorado embaixo */
       if (kbCongelado) { kbPendente = kb; return; }
@@ -1242,7 +1250,9 @@ gestoFolha(folha, folhaScrim, {
     focoTimer = setTimeout(() => {
       if (document.activeElement !== e.target || kbCongelado) return;
       const r = e.target.getBoundingClientRect();
-      const limite = (vv ? vv.offsetTop + vv.height : innerHeight) - 16;
+      const caixaFolha = e.target.closest("#folha");
+      const reserva = caixaFolha && caixaFolha.querySelector(".salvar") ? 92 : 16;
+      const limite = (vv ? vv.offsetTop + vv.height : innerHeight) - reserva;
       const caixa = e.target.closest("#folha") || app;
       let delta = 0;
       if (r.bottom > limite) delta = r.bottom - limite;
@@ -2698,12 +2708,18 @@ function arvoreTarefasHTML(todas) {
   const combinam = todas.filter(tarefaCombinaVista);
   const combinamIds = new Set(combinam.map(t => t.id));
   const temporal = !tarefaBusca && ["hoje", "amanha", "atrasadas"].includes(tarefaVista);
+  const estrita = temporal || (!tarefaBusca && tarefaVista === "sem-data");
   const incluidas = new Set();
   for (const t of combinam) {
     incluidas.add(t.id);
-    if (!temporal) ancestraisDe(todas, t).forEach(a => incluidas.add(a.id));
-    if (!tarefaBusca && !temporal) descendentesDe(todas, t.id).forEach(d => {
-      if (tarefaVista !== "concluidas" || d.feito) incluidas.add(d.id);
+    if (tarefaBusca) ancestraisDe(todas, t).forEach(a => incluidas.add(a.id));
+    if (temporal) descendentesDe(todas, t.id).forEach(d => {
+      /* filha sem data é plano do dia da mãe: não some da vista */
+      if (!d.data && (!d.feito || mostrarConcluidas)) incluidas.add(d.id);
+    });
+    else if (!estrita && !tarefaBusca) descendentesDe(todas, t.id).forEach(d => {
+      if (tarefaVista === "concluidas" ? d.feito : (!d.feito || mostrarConcluidas))
+        incluidas.add(d.id);
     });
   }
   const recolhidas = tarefasRecolhidas();
@@ -2712,8 +2728,8 @@ function arvoreTarefasHTML(todas) {
   function ramo(t, nivel) {
     if (visitados.has(t.id)) return "";
     visitados.add(t.id);
-    const filhas = filhasDe(todas, t.id).filter(f => incluidas.has(f.id) && !visitados.has(f.id) && !(temporal && combinamIds.has(f.id) && !combinamIds.has(t.id)));
-    let html = itemTarefaHTML(t, idx++, todas, nivel, { arvore: true, temFilhas: filhas.length > 0, recolhida: recolhidas.has(t.id), maeRef: temporal && !!t.pai });
+    const filhas = filhasDe(todas, t.id).filter(f => incluidas.has(f.id) && !visitados.has(f.id) && !(estrita && combinamIds.has(f.id) && !combinamIds.has(t.id)));
+    let html = itemTarefaHTML(t, idx++, todas, nivel, { arvore: true, temFilhas: filhas.length > 0, recolhida: recolhidas.has(t.id), maeRef: estrita && !!t.pai });
     if (filhas.length) {
       html += `<div class="sub-arvore${recolhidas.has(t.id) ? " fechada" : ""}" data-sub-arvore="${esc(t.id)}"><div class="sub-arvore-inner">` +
         filhas.map(f => ramo(f, nivel + 1)).join("") + `</div></div>`;
@@ -2724,7 +2740,7 @@ function arvoreTarefasHTML(todas) {
     while (a && a.pai && mapa.has(a.pai)) { if (v.has(a.pai)) return true;
       v.add(a.id); a = mapa.get(a.pai); } return false; };
   const raizes = ordenarTarefas(todas.filter(t => incluidas.has(t.id) &&
-    (!t.pai || !incluidas.has(t.pai) || !mapa.has(t.pai) || emCiclo(t) || (temporal && combinamIds.has(t.id) && !combinamIds.has(t.pai)))));
+    (!t.pai || !incluidas.has(t.pai) || !mapa.has(t.pai) || emCiclo(t) || (estrita && combinamIds.has(t.id) && !combinamIds.has(t.pai)))));
   let html = raizes.map(t => ramo(t, 0)).join("");
   /* ciclo/órfão que escapou da raiz nunca some da tela */
   for (const t of ordenarTarefas(todas.filter(x => incluidas.has(x.id) && !visitados.has(x.id))))
@@ -2756,16 +2772,20 @@ function ocorreEm(t, chave) {
   if (t.recorrencia === "anual") return b.getMonth() === a.getMonth() && (b.getFullYear() - a.getFullYear()) % n === 0;
   return t.data === chave;
 }
-let tarefaVista = "hoje", tarefaBusca = "", tarefaListaFiltro = "todas", mostrarConcluidas = false, animarListaTarefas = false;
+let tarefaVista = "sem-data", tarefaBusca = "", tarefaListaFiltro = "todas", mostrarConcluidas = false, animarListaTarefas = false;
 try {
   const _est = JSON.parse(localStorage.getItem("synapse:rotina-estado") || "{}");
-  if (["hoje","amanha","atrasadas","todas","sem-data","concluidas"].includes(_est.vista)) tarefaVista = _est.vista;
+  /* v139: padrão Sem data; estado antigo (sem versão) migra uma vez,
+     escolha manual depois persiste */
+  if (_est.versao >= 139 &&
+      ["hoje","amanha","atrasadas","todas","sem-data","concluidas"].includes(_est.vista))
+    tarefaVista = _est.vista;
   if (typeof _est.lista === "string") tarefaListaFiltro = _est.lista;
   mostrarConcluidas = !!_est.mostrarConcluidas;
 } catch {}
 function salvarEstadoRotina() {
   try { localStorage.setItem("synapse:rotina-estado", JSON.stringify({
-    vista: tarefaVista, lista: tarefaListaFiltro, mostrarConcluidas,
+    versao: 139, vista: tarefaVista, lista: tarefaListaFiltro, mostrarConcluidas,
     calModo: typeof calModo !== "undefined" ? calModo : "agenda" })); } catch {}
 }
 function tarefaCombinaVista(t) {
@@ -2870,9 +2890,7 @@ function ligarItensTarefa(aoMudar) {
       recolher.setAttribute("aria-label",
         (recolher.getAttribute("aria-label") || "")
           .replace(/^(Expandir|Recolher)/, abrindo ? "Recolher" : "Expandir"));
-      arvore.classList.toggle("abrindo", abrindo);
       arvore.classList.toggle("fechada", !abrindo);
-      if (abrindo) setTimeout(() => arvore.classList.remove("abrindo"), 420);
       return;
     }
     const abrir = e.target.closest("[data-abrir]");
@@ -3177,7 +3195,8 @@ function telaTarefas() {
   };
   const vistas = [["hoje", "Hoje"], ["amanha", "Amanhã"], ["atrasadas", "Atrasadas"],
     ["todas", "Todas"], ["sem-data", "Sem data"], ["concluidas", "Concluídas"]];
-  const vistaAtual = vistas.find(([id]) => id === tarefaVista) || vistas[0];
+  const vistaAtual = vistas.find(([id]) => id === tarefaVista) ||
+    vistas.find(([id]) => id === "sem-data");
   const pendentesHoje = contagens.hoje;
   app.innerHTML = `
     <div class="tk-topo">
@@ -3333,7 +3352,7 @@ function abrirListas() {
         aposFecharFolha(telaTarefas);
       });
     }));
-  }, null, { classe: "dock-area dock-listas" });
+  }, null, { classe: "dock-area dock-listas", montarAntes: true });
 }
 
 function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = null, pilha = []) {
@@ -3369,9 +3388,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     ${caminhoArvore.length ? `<nav class="arvore-caminho" aria-label="Caminho">${caminhoArvore.map(a =>
       `<button type="button" data-arvore-voltar="${esc(a.id)}" aria-label="Voltar para ${esc(a.titulo)}">${esc(a.titulo)}</button><span aria-hidden="true">›</span>`).join("")}<span class="arvore-atual">${esc(t.titulo)}</span></nav>`
       : dockCabecalho("#ffd60a", existente ? "Editar tarefa" : "Tarefa")}
-    <div class="dock-titulo-linha dock-so-max"><h2>${existente ? "Editar tarefa" : "Nova tarefa"}</h2></div>
-    <div class="campo-rotulo" aria-hidden="true">Nome</div>
-    <input id="tf-titulo" class="tf-titulo" autocomplete="off" aria-label="Nome da tarefa" value="${esc(t.titulo)}">
+    <textarea id="tf-titulo" class="tf-titulo" rows="1" autocomplete="off" aria-label="Nome da tarefa">${esc(t.titulo)}</textarea>
     <textarea id="tf-notas" class="tf-notas" rows="1" aria-label="Notas">${esc(t.notas)}</textarea>
     <div class="tf-chips" id="tf-chips"></div>
     <div class="tf-painel" id="tf-painel" hidden></div>
@@ -3402,15 +3419,13 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         ["lembrete", "Lembretes", (!estado.lembretes.length ? "Sem lembrete"
           : estado.lembretes.length <= 2 ? estado.lembretes.map(rotuloLembreteMin).join(" · ")
           : estado.lembretes.length + " lembretes") + (estado.persistente && estado.lembretes.length ? " · persistente" : "")],
-        ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]],
-        ["lista", "Lista", nomeLista(estado.lista)],
-        ["pai", "Subtarefa de", estado.pai ? (todas.find(m => m.id === estado.pai) || {}).titulo || "Principal" : "Principal"]
+        ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]]
       ];
       /* v123 compacto limpo: chip no padrão some (mora no maximizar);
          chip fora do padrão/contexto aparece sozinho */
       const padrao = { fim: !estado.fim, recorrencia: estado.recorrencia === "nenhuma",
-        prioridade: estado.prioridade === "nenhuma", lista: estado.lista === "entrada",
-        pai: !estado.pai, hora: !estado.hora, lembrete: !estado.lembretes.length };
+        prioridade: estado.prioridade === "nenhuma",
+        hora: !estado.hora, lembrete: !estado.lembretes.length };
       return defs.map(([chave, nome, valor]) => `
         <button type="button" class="tf-chip ${padrao[chave] ? "padrao" : "contexto"} ${painelAberto === chave ? "on" : ""} ${chave === "prioridade" ? "pri-" + estado.prioridade : ""}" data-painel="${chave}" aria-expanded="${painelAberto === chave}">
           <span class="tf-chip-nome">${nome}</span><span class="tf-chip-valor">${esc(valor)}</span>
@@ -3525,12 +3540,12 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         notas: notasTxt ? notasTxt.slice(0, 42) : "Sem notas",
         checklist: estado.checklist.length ? estado.checklist.length + (estado.checklist.length === 1 ? " item" : " itens") : "Adicionar",
         subtarefas: totalSubs ? totalSubs + (totalSubs === 1 ? " subtarefa" : " subtarefas") : "Adicionar",
-        pai: estado.pai ? (todas.find(m => m.id === estado.pai) || {}).titulo || "Principal" : "",
+        pai: estado.pai ? (todas.find(m => m.id === estado.pai) || {}).titulo || "Principal" : "Principal",
         acoes: "Duplicar · Apagar"
       };
       const botoes = linhas.querySelectorAll("[data-sub-linha]");
-      const esperado = ["lista", "notas", "checklist",
-        ...(estado.pai ? ["pai"] : []), ...(existente ? ["acoes"] : [])];
+      const esperado = ["lista", "pai", "notas", "checklist",
+        ...(existente ? ["acoes"] : [])];
       if (botoes.length !== esperado.length ||
           [...botoes].some((b, i) => b.dataset.subLinha !== esperado[i])) {
         linhas.innerHTML = esperado.map(k => {
@@ -3985,8 +4000,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     const abrirSubMais = () => abrirSubPopup("Mais", caixa => {
       const itens = [["fim", "Fim", estado.fim || "Sem fim"],
         ["recorrencia", "Repete", estado.recorrencia === "nenhuma" ? "Não repete" : RECORRENCIAS[estado.recorrencia]],
-        ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]],
-        ["pai", "Subtarefa de", estado.pai ? (todas.find(m => m.id === estado.pai) || {}).titulo || "Principal" : "Principal"]];
+        ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]]];
       caixa.innerHTML = itens.map(([k, n, v]) =>
         `<button type="button" class="dock-linha" data-tf-mais-item="${k}"><span>${n}</span><strong>${esc(v)}</strong></button>`).join("");
       caixa.onclick = e => {
@@ -4221,6 +4235,9 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       vibrar("leve"); desenharChecklist(true);
     });
     $("#tf-add-sub").addEventListener("click", () => {
+      if (!$("#tf-titulo").value.trim()) {
+        toast("Informe o nome da tarefa."); $("#tf-titulo").focus(); return;
+      }
       persistirAtual();
       estado.novasSubtarefas.push({ titulo: "", paiId: "", aposId: "" });
       vibrar("leve"); desenharSubtarefas(true); atualizarLinhas();
@@ -4272,7 +4289,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     voltarArvoreTarefa = null;
     if (persistirExterno) persistirExterno(); /* sem título, descarta */
     if (aoFechar) aoFechar(); else if (aoMudar) aoMudar();
-  }, { classe: "dock-area dock-tarefa" });
+  }, { classe: "dock-area dock-tarefa", montarAntes: true });
 }
 
 
@@ -4334,7 +4351,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
     folhaConteudo.innerHTML = `
     <div class="det${primeira ? "" : " det-troca"}">
       ${caminho.length ? `<nav class="arvore-caminho" aria-label="Caminho">${caminho.map(a =>
-        `<button type="button" data-det-voltar="${esc(a.id)}" aria-label="Voltar para ${esc(a.titulo)}">${esc(a.titulo)}</button><span aria-hidden="true">›</span>`).join("")}<span class="arvore-atual">${esc(t.titulo)}</span></nav>`
+        `<button type="button" data-det-voltar="${esc(a.id)}" aria-label="Voltar para ${esc(a.titulo)}">${esc(a.titulo)}</button><span aria-hidden="true">›</span>`).join("")}</nav>`
         : dockCabecalho("#ffd60a", "Tarefa")}
       <div class="dock-titulo-linha"><h2 class="det-titulo ${t.feito ? "feito" : ""}">${esc(t.titulo)}</h2></div>
       ${t.notas ? `<p class="det-notas">${esc(t.notas)}</p>` : ""}
@@ -4347,11 +4364,11 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
           <span class="det-check-texto">${esc(c.texto)}</span>
         </div>`).join("")}
       </div>` : ""}
-      <div class="det-subs">
-        <div class="tf-check-topo"><span>Subtarefas</span><span>${prog.total ? prog.feitas + " de " + prog.total : ""}</span></div>
-        ${prog.total ? `<div class="sub-progresso det-progresso"><span data-progresso-alvo="${pct / 100}" style="transform:scaleX(${(pctAnterior ?? pct) / 100})"></span></div>` : ""}
-        ${filhas.length ? filhas.map(f => ramo(f, 0)).join("") : ""}
-      </div>
+      ${filhas.length ? `<div class="det-subs">
+        <div class="tf-check-topo"><span>Subtarefas</span><span>${prog.feitas} de ${prog.total}</span></div>
+        <div class="sub-progresso det-progresso"><span data-progresso-alvo="${pct / 100}" style="transform:scaleX(${(pctAnterior ?? pct) / 100})"></span></div>
+        ${filhas.map(f => ramo(f, 0)).join("")}
+      </div>` : ""}
       <button type="button" class="det-chips det-chips-botao" id="det-mais" aria-label="Detalhes e ações da tarefa">${chips.map(c => `<span class="det-chip ${c.classe || ""}">${c.icone || ""}<span>${esc(c.texto)}</span></span>`).join("")}<span class="det-mais-seta" aria-hidden="true">${iconeSeta("direita")}</span></button>
       <button class="salvar tf-salvar" id="det-concluir">${t.feito ? "Reabrir tarefa" : "Concluir tarefa"}</button>
     </div>`;
@@ -4479,9 +4496,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
       b.setAttribute("aria-label",
         (b.getAttribute("aria-label") || "")
           .replace(/^(Expandir|Recolher)/, abrindo ? "Recolher" : "Expandir"));
-      arvore.classList.toggle("abrindo", abrindo);
       arvore.classList.toggle("fechada", !abrindo);
-      if (abrindo) setTimeout(() => arvore.classList.remove("abrindo"), 420);
     }));
     folhaConteudo.querySelectorAll("[data-det-check]").forEach(b => b.addEventListener("click", () => {
       const lista = tarefas();
@@ -13431,7 +13446,7 @@ function telaCopiaLocal() {
 }
 function telaAtualizacoes() {
   const apk = versaoApkInfo();
-  app.className = "";
+  app.className = "atu-tela";
   app.innerHTML = `
     <div class="kick">Configurações</div>
     <h1 class="big titulo">Atualizações.</h1>
@@ -13449,6 +13464,10 @@ function telaAtualizacoes() {
       <div class="item config-item cfg-linha">
         <span class="item-texto"><span class="nome">Servidor</span></span>
         <span class="config-estado atu-valor" id="atu-servidor">—</span>
+      </div>
+      <div class="item config-item cfg-linha">
+        <span class="item-texto"><span class="nome">Sincronização</span></span>
+        <span class="config-estado atu-valor" id="atu-sync">—</span>
       </div>
     </div>
     <div class="atu-status" id="atu-status" role="status" aria-live="polite"></div>
@@ -13566,7 +13585,7 @@ function telaAtualizacoes() {
           { duration: 380, easing: "cubic-bezier(.22,1,.36,1)" });
         vibrar("medio");
       } else if (versaoServidor === VERSAO_INSTALADA) {
-        dizer("Você já está na versão mais recente.");
+        dizer("");
       } else {
         dizer(`O servidor ainda está servindo a versão ${versaoServidor}. ` +
           "A publicação ainda não chegou lá — tente verificar de novo em alguns minutos.");
@@ -13647,12 +13666,9 @@ function telaAtualizacoes() {
     try { st = JSON.parse(localStorage.getItem("synapse:sync-status") || "{}"); } catch {}
     const pendentesLista = Array.isArray(st.pendentes) ? st.pendentes : [];
     const pendentes = pendentesLista.length;
-    if (!diagAberto) {
-      diagEl.textContent = "Sincronização: " +
-        (pendentes ? "pendente" : "em dia") +
-        (navigator.onLine === false ? " · sem internet agora" : "");
-      return;
-    }
+    const syncEl = $("#atu-sync");
+    if (syncEl) syncEl.textContent = pendentes ? "Pendente" : "Em dia";
+    if (!diagAberto) { diagEl.textContent = ""; return; }
     let erros = [];
     try { erros = JSON.parse(localStorage.getItem("synapse:erros") || "[]"); } catch {}
     if (!Array.isArray(erros)) erros = [];
@@ -13860,10 +13876,21 @@ render();
     try { localStorage.setItem("synapse:sync-status", JSON.stringify(st)); } catch {}
   }
   const pendentes = m => CHAVES.filter(k => (m[k] && m[k].sujo) || sujosMemoria.has(k));
+  /* jsonb do Postgres reordena chaves: comparar texto cru fazia
+     ts-igual eterno (50 erros) e reempurrão em loop. Canônico = chaves
+     ordenadas em toda a árvore, antes de comparar/hash. */
+  const canonico = v => Array.isArray(v) ? v.map(canonico)
+    : (v && typeof v === "object")
+      ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canonico(v[k])]))
+      : v;
+  const textoCanonico = v => JSON.stringify(canonico(v ?? null));
   let ultimoAvisoSync = 0;
+  try { ultimoAvisoSync = Number(localStorage.getItem("synapse:sync-ultimo-aviso")) || 0; } catch {}
   function avisarSync(msg, sub){
-    if (Date.now() - ultimoAvisoSync < 10*60*1000) return;
+    /* um aviso por episódio, não a cada ciclo/reabertura */
+    if (Date.now() - ultimoAvisoSync < 6*60*60*1000) return;
     ultimoAvisoSync = Date.now();
+    try { localStorage.setItem("synapse:sync-ultimo-aviso", String(ultimoAvisoSync)); } catch {}
     avisarFalha(msg, sub);
   }
   function cabecalhos(){ return {"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"}; }
@@ -13907,8 +13934,8 @@ render();
         const ts = Number(l.ts)||0;
         if (ts === ((m[l.colecao] && m[l.colecao].ts)||0) && ts > 0 &&
             colecaoValida(l.colecao, l.dados) &&
-            JSON.stringify(l.dados) !==
-              JSON.stringify(store.get(l.colecao, null))) {
+            textoCanonico(l.dados) !==
+              textoCanonico(store.get(l.colecao, null))) {
           /* ts igual, dado diferente: servidor recusa empurrão igual;
              força ts+1 local para a próxima rodada resolver */
           const mm = meta();
@@ -14018,7 +14045,7 @@ render();
         try {
           await rpc("synapse_empurrar",
             { p_chave: chavePessoal(), p_colecao: colecao, p_dados: valor, p_ts: ts }, opcoes);
-          empurrados[colecao] = { ts, hash: _checksumTexto(JSON.stringify(valor)) };
+          empurrados[colecao] = { ts, hash: _checksumTexto(textoCanonico(valor)) };
           /* só limpa o sujo se ninguém editou durante o voo */
           const mm = meta();
           if (mm[colecao] && mm[colecao].ts === ts) {
@@ -14039,7 +14066,7 @@ render();
             const linha = linhas.find(l => l && l.colecao === colecao);
             const tsServidor = linha ? (Number(linha.ts)||0) : 0;
             if (tsServidor === ts && linha &&
-                _checksumTexto(JSON.stringify(linha.dados ?? null)) !== info.hash) {
+                _checksumTexto(textoCanonico(linha.dados)) !== info.hash) {
               falhou = true;
               const mm = meta();
               mm[colecao] = { ts: ts + 1, sujo: true }; salvarMeta(mm);
