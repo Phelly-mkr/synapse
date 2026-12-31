@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:141 */
-const VERSAO_INSTALADA = 141;
+/* SYNAPSE_VERSAO:142 */
+const VERSAO_INSTALADA = 142;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -13636,6 +13636,101 @@ const FONTES_ATUALIZACAO = [
   "https://raw.githubusercontent.com/Phelly-mkr/synapse/main/",
   "https://phelly-mkr.github.io/synapse/"
 ];
+/* v142 — OTA PELA PÁGINA (causa do 140→141 preso): no aparelho a
+   WebView leu o servidor 141 e a sincronização estava em dia, mas
+   o download NATIVO (HttpURLConnection, outro UID/pilha de rede)
+   não respondeu nas duas fontes, repetido. Quem baixa agora é a
+   página, pela pilha que comprovadamente funciona no aparelho;
+   o nativo recebe em pedaços base64 e valida tudo igual
+   (versão maior, conjunto válido, hash, marcador; APK cifrado:
+   manifesto, SHA-256, pacote, assinatura). O caminho nativo
+   continua de reserva. APK antigo sem o receptor usa o nativo. */
+function ponteRecebimentoWeb() {
+  return !!(window.SynapseAndroid &&
+    SynapseAndroid.iniciarRecebimentoWeb &&
+    SynapseAndroid.parteWeb && SynapseAndroid.concluirRecebimentoWeb);
+}
+async function baixarArquivoWeb(nome, prazoMs = 30000) {
+  let ultimoErro = null;
+  for (const fonte of FONTES_ATUALIZACAO) {
+    try {
+      const r = await fetchComPrazo(fonte + nome + "?t=" + Date.now(),
+        { cache: "no-store" }, prazoMs);
+      if (!r.ok) throw new Error("fonte " + r.status);
+      const texto = await r.text();
+      if (!texto) throw new Error("vazio");
+      return texto;
+    } catch (e) { ultimoErro = e; }
+  }
+  throw ultimoErro || new Error("sem resposta");
+}
+function enviarPartesWeb(tipo, meta, arquivos) {
+  /* arquivos: [[nome, texto], ...] — UTF-8 em pedaços de 48 KB */
+  const inicio = SynapseAndroid.iniciarRecebimentoWeb(tipo, meta);
+  if (inicio !== "ok") return "erro:inicio";
+  const codificador = new TextEncoder();
+  for (const [nome, texto] of arquivos) {
+    const bytes = codificador.encode(texto);
+    for (let i = 0; i < bytes.length; i += 49152) {
+      const fatia = bytes.subarray(i, i + 49152);
+      let binario = "";
+      for (let j = 0; j < fatia.length; j += 32768)
+        binario += String.fromCharCode.apply(null,
+          fatia.subarray(j, j + 32768));
+      const r = SynapseAndroid.parteWeb(nome, btoa(binario));
+      if (r !== "ok") return r || "erro:parte";
+    }
+  }
+  return SynapseAndroid.concluirRecebimentoWeb() || "erro:inesperado";
+}
+async function baixarConjuntoWeb(versaoAlvo) {
+  const nomes = ["index.html", "app.js", "style.css",
+    "manifest.webmanifest"];
+  const arquivos = [];
+  for (const nome of nomes)
+    arquivos.push([nome, await baixarArquivoWeb(nome)]);
+  const appJs = arquivos.find(([n]) => n === "app.js")[1];
+  const m = /SYNAPSE_VERSAO:(\d+)/.exec(appJs.slice(0, 8192));
+  if (!m || Number(m[1]) !== versaoAlvo)
+    throw new Error("versão do conjunto não confere");
+  return enviarPartesWeb("conteudo", String(versaoAlvo), arquivos);
+}
+/* ao abrir: se o servidor tem versão maior, baixa pela página e
+   aplica sem ele precisar caçar o botão; digitando, só avisa.
+   Uma tentativa por versão por sessão — sem loop se algo recusar. */
+setTimeout(async () => {
+  try {
+    if (!ponteRecebimentoWeb() || !navigator.onLine) return;
+    const lerFonte = async fonte => {
+      const r = await fetchComPrazo(fonte + "app.js?verificar=" + Date.now(),
+        { cache: "no-store", headers: { Range: "bytes=0-2047" } }, 10000);
+      if (!r.ok && r.status !== 206) throw new Error("fonte " + r.status);
+      const m = /SYNAPSE_VERSAO:(\d+)/.exec((await r.text()).slice(0, 8192));
+      if (!m) throw new Error("sem versão");
+      return Number(m[1]);
+    };
+    const respostas = await Promise.allSettled(FONTES_ATUALIZACAO.map(lerFonte));
+    let maior = 0;
+    for (const r of respostas)
+      if (r.status === "fulfilled") maior = Math.max(maior, r.value);
+    if (maior <= VERSAO_INSTALADA || maior > VERSAO_INSTALADA + 50) return;
+    const chaveTentativa = "synapse:ota-web:" + maior;
+    if (sessionStorage.getItem(chaveTentativa)) return;
+    sessionStorage.setItem(chaveTentativa, "1");
+    const resultado = await baixarConjuntoWeb(maior);
+    if (resultado !== "atualizado") return;
+    const ativo = document.activeElement;
+    const digitando = ativo && /INPUT|TEXTAREA/.test(ativo.tagName) &&
+      ativo.value;
+    if (digitando || document.hidden) {
+      try { toast("Atualização pronta.",
+        "Aplique em Configurações > Atualizações."); } catch {}
+    } else {
+      try { toast("Atualizado para a versão " + maior + "."); } catch {}
+      setTimeout(() => location.reload(), 700);
+    }
+  } catch { /* manual em Configurações mostra o erro com motivo */ }
+}, 3500);
 /* atualização baixada enquanto ele digitava: avisa, não recarrega
    por cima do texto; aplicar fica em Configurações > Atualizações */
 addEventListener("synapse-atualizacao", e => {
@@ -14145,6 +14240,25 @@ function telaAtualizacoes() {
     if (ocupado || !versaoServidor || versaoServidor <= VERSAO_INSTALADA) return;
     travar(true);
     dizer("Baixando a versão " + versaoServidor + "…", null);
+    /* v142: a página baixa (pilha da WebView, a que responde no
+       aparelho) e o nativo valida/instala; se recusar, cai pro
+       download nativo de reserva abaixo. */
+    if (ponteRecebimentoWeb()) {
+      try {
+        const resultado = await baixarConjuntoWeb(versaoServidor);
+        if (resultado === "atualizado") {
+          dizer("Atualizado. Recarregando…", 1); vibrar("sucesso");
+          setTimeout(() => location.reload(), 350);
+          return;
+        }
+        if (resultado === "erro:sem-mudanca") {
+          dizer("A versão " + versaoServidor + " já está instalada neste aparelho. Feche o Synapse de verdade e abra de novo.");
+          travar(false);
+          return;
+        }
+      } catch { /* reserva nativa abaixo */ }
+      dizer("Baixando a versão " + versaoServidor + "…", null);
+    }
     /* APK com ponte nativa: baixa pra dentro do aparelho e recarrega */
     if (window.SynapseAndroid && SynapseAndroid.atualizarConteudo) {
       const aoEvento = e => {
@@ -14159,6 +14273,10 @@ function telaAtualizacoes() {
         } else if (estado === "sem-mudanca") {
           dizer("A versão " + versaoServidor + " está no servidor, mas o aparelho não confirmou a troca. Feche o Synapse de verdade e abra de novo.");
           removeEventListener("synapse-atualizacao", aoEvento); travar(false);
+        } else if (estado === "erro" && motivo === "em-andamento") {
+          /* v142: download de fundo em curso; o manual ficou
+             enfileirado no nativo — mantém o ouvinte até o desfecho */
+          dizer("Já estou baixando a atualização. Aguarde alguns segundos.", null);
         } else if (estado === "erro") {
           const textos = {
             "em-andamento": "Já estou baixando a atualização. Aguarde alguns segundos.",
@@ -14219,6 +14337,7 @@ function telaAtualizacoes() {
   /* Autoatualização do APK: o nativo verifica o manifesto, baixa o
      blob cifrado, confere hash/assinatura e abre o instalador. */
   const btnApk = $("#atu-apk");
+  let manifestoApkWeb = null;
   if (btnApk && window.SynapseAndroid && SynapseAndroid.verificarApk) {
     const aoApk = e => {
       const d = e.detail || {};
@@ -14248,11 +14367,54 @@ function telaAtualizacoes() {
       }
     };
     addEventListener("synapse-apk-atualizacao", aoApk);
-    btnApk.addEventListener("click", () => {
+    btnApk.addEventListener("click", async () => {
       vibrar("medio");
+      /* v142: blob cifrado baixado pela página, nativo decifra e
+         confere hash/pacote/assinatura antes do instalador */
+      if (manifestoApkWeb && ponteRecebimentoWeb()) {
+        btnApk.disabled = true;
+        dizer("Baixando o aplicativo…", null);
+        try {
+          const blob = await baixarArquivoWeb(manifestoApkWeb.arquivo, 60000);
+          const resultado = enviarPartesWeb("apk",
+            JSON.stringify(manifestoApkWeb), [["blob", blob]]);
+          if (resultado === "instalando") {
+            dizer("Abrindo o instalador…", 1);
+          } else {
+            btnApk.disabled = false;
+            dizer("Não consegui atualizar o aplicativo (" +
+              String(resultado).replace("erro:", "") + "). Tente de novo.");
+            vibrar("erro");
+          }
+          return;
+        } catch {
+          btnApk.disabled = false;
+          dizer("Não consegui baixar o aplicativo. Confira a internet.");
+          vibrar("erro");
+          return;
+        }
+      }
       try { SynapseAndroid.atualizarApk(); } catch { dizer("Não consegui iniciar."); }
     });
-    try { SynapseAndroid.verificarApk(); } catch {}
+    /* manifesto pela página primeiro; nativo só se a web não ler
+       (o erro nativo não pode apagar um "em dia" já confirmado) */
+    (async () => {
+      try {
+        const texto = await baixarArquivoWeb("apk.json", 10000);
+        const m = JSON.parse(texto);
+        const apkAtual = versaoApkInfo();
+        if (m && m.versionCode > 0 && apkAtual &&
+            m.versionCode > apkAtual.versionCode) {
+          manifestoApkWeb = m;
+          btnApk.hidden = false;
+          btnApk.textContent = "Atualizar aplicativo" +
+            (m.versionName ? " " + m.versionName : "");
+          dizer("Aplicativo " + (m.versionName || "") + " disponível.");
+        }
+      } catch {
+        try { SynapseAndroid.verificarApk(); } catch {}
+      }
+    })();
   }
   /* estado curto na frente; detalhe atrás do Mais (sem segredo) */
   const diagEl = $("#diag-status");
