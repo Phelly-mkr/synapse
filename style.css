@@ -5375,3 +5375,45 @@ body.teclado-aberto .seletor-painel .salvar{bottom:8px}
   font-size:15px;font-weight:500;cursor:pointer;
   transition:transform .18s var(--saida),opacity .18s var(--suave)}
 .det-acao:active{transform:scale(.98);opacity:.85}
+
+/* v151 ajuste menu (foto dele 31/12 14:19): Codex é grupo igual
+   Rotina — título grande, seções embaixo recuadas; cascata cobre
+   as seis seções e o grupo Finanças (4º filho). Configurações
+   segue discreta ancorada embaixo (regra v145 rodada 6). */
+#drawer.on .grupo:nth-child(4){transition-delay:.25s}
+#drawer .grupo.aberto .sub:nth-child(5){transition-delay:.30s}
+#drawer .grupo.aberto .sub:nth-child(6){transition-delay:.36s}
+/* Codex v151 */
+.codex-secoes{display:flex;flex-direction:column;gap:4px;margin:18px 0}
+.codex-secao{display:flex;justify-content:space-between;align-items:center;min-height:52px;padding:0 4px;background:none;border:0;border-bottom:1px solid #222;color:#fff;font:inherit;font-size:17px;text-align:left}
+.codex-conta{color:#8a8a8a;font-size:13px}
+.codex-trecho{display:block;color:#8a8a8a;font-size:13px;line-height:1.5;margin-top:6px}
+.codex-link{background:none;border:0;padding:0;color:#fff;font:inherit;text-decoration:underline;text-underline-offset:3px}
+.codex-link.pendente{color:#8a8a8a}
+.codex-chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.codex-chip{min-height:40px;padding:0 14px;border-radius:14px;border:1px solid #333;background:#111;color:#d8d8d8;font:inherit;font-size:13px}
+.codex-chip.on{background:#fff;color:#000;border-color:#fff}
+.codex-campo{width:100%;min-height:48px;margin:8px 0}
+.codex-pagina-titulo{font-size:28px;font-weight:300;margin:16px 0}
+.codex-pagina-texto{white-space:pre-wrap;line-height:1.65;color:#d8d8d8;margin-bottom:20px}
+.codex-backlink{display:flex;flex-direction:column;gap:4px;padding:12px 0;border-bottom:1px solid #222;color:#d8d8d8}
+.codex-backlink span{color:#8a8a8a;font-size:13px;line-height:1.5}
+.codex-tarefa{display:flex;gap:12px;align-items:center;min-height:48px;color:#d8d8d8}
+.codex-tarefa .feita{text-decoration:line-through;color:#8a8a8a}
+.codex-grafo{width:100%;height:auto;margin-top:12px}
+.codex-grafo line{stroke:#333;stroke-width:1}
+.codex-grafo circle{fill:#fff}
+.codex-grafo text{fill:#d8d8d8;font-size:11px;text-anchor:middle;font-family:Manrope,sans-serif}
+.codex-hoje{margin:18px 0 26px}
+.codex-humores{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:14px 0}
+.codex-humor{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:64px;padding:12px 2px;border-radius:18px;border:1px solid #262626;background:#0a0a0a;color:#8a8a8a;font:inherit;font-size:11px}
+.codex-humor.on{border-color:#fff;color:#fff}
+.codex-humor-ponto{width:18px;height:18px;border-radius:50%;background:#333}
+.codex-humor-ponto.h1{background:#3a3a3a}.codex-humor-ponto.h2{background:#6b6b6b}.codex-humor-ponto.h3{background:#9a9a9a}.codex-humor-ponto.h4{background:#d8d8d8}.codex-humor-ponto.h5{background:#fff}
+.codex-escala{display:grid;grid-template-columns:72px 1fr 28px;align-items:center;gap:12px;min-height:48px;color:#d8d8d8;font-size:14px}
+.codex-escala input{width:100%;accent-color:#fff}
+.codex-pixels{display:grid;grid-template-columns:repeat(26,1fr);gap:3px;margin:14px 0}
+.codex-pixel{aspect-ratio:1;border-radius:3px;background:#161616}
+.codex-pixel.h1{background:#3a3a3a}.codex-pixel.h2{background:#6b6b6b}.codex-pixel.h3{background:#9a9a9a}.codex-pixel.h4{background:#d8d8d8}.codex-pixel.h5{background:#fff}
+
+.journal-abrir{display:block;flex:1;min-width:0;cursor:pointer}.journal-item .texto-entrada{display:block}.journal-item .quando{display:block}

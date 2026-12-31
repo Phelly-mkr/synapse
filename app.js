@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:150 */
-const VERSAO_INSTALADA = 150;
+/* SYNAPSE_VERSAO:151 */
+const VERSAO_INSTALADA = 151;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -1247,7 +1247,7 @@ let voltarDirecaoPendente = false; /* render desliza pra esquerda ao voltar */
 /* pilha de telas desta sessão: hashchange empilha, voltar desempilha.
    Chegar na Home zera a pilha (Home é o fundo: voltar nela sai). */
 const ROTAS_VOLTAR = new Set(["home", "rotina/tarefas", "rotina/calendario",
-  "rotina/habitos", "rotina/journal", "financas/resumo", "financas/contas",
+  "rotina/habitos", "rotina/journal", "codex", "codex/journal", "financas/resumo", "financas/contas",
   "financas/transacoes", "financas/orcamentos", "financas/objetivos",
   "financas/analisar", "financas/relatorios", "financas/graficos",
   "financas/categorias", "configuracoes", "configuracoes/notificacoes",
@@ -1262,6 +1262,8 @@ const rotaPaiVoltar = rota =>
   : rota === "configuracoes" ? "home"
   : rota === "financas/resumo" ? "home"
   : rota.startsWith("financas/") ? "financas/resumo"
+   : rota === "codex" ? "home"
+  : rota.startsWith("codex/") ? "codex"
   : rota === "rotina/tarefas" ? "home"
   : rota.startsWith("rotina/") ? "rotina/tarefas"
   : "home";
@@ -2079,7 +2081,7 @@ function atualizarEstadoMenu() {
         atrN ? atrN + (atrN === 1 ? " atrasada" : " atrasadas") : ""].filter(Boolean).join(" · "),
       "rotina/calendario": hojeN ? hojeN + " hoje" : "",
       "rotina/habitos": habPend ? habPend + (habPend === 1 ? " pendente" : " pendentes") : "",
-      "rotina/journal": pensN ? pensN + (pensN === 1 ? " pensamento" : " pensamentos")
+      "codex/journal": pensN ? pensN + (pensN === 1 ? " pensamento" : " pensamentos")
         : journal().some(e => e.data === hoje) ? "hoje" : "",
       "financas/resumo": saldo,
       "financas/contas": (f.contas || []).length
@@ -2127,7 +2129,7 @@ function abrirMenu() {
   drawer.classList.add("sem-animar-grupo");
   const area = atual.split("/")[0];
   if (area === "configuracoes") expandirGrupo("", false, false);
-  else expandirGrupo(area === "financas" ? "financas" : "rotina", true, false);
+  else expandirGrupo(["financas","codex"].includes(area) ? area : "rotina", true, false);
   promover(drawer, "transform", TEMPO_ABRIR + 80); promover(scrim, "opacity", TEMPO_ABRIR + 80);
   drawer.classList.add("on"); drawer.setAttribute("aria-hidden", "false");
   $("#handle").setAttribute("aria-expanded", "true"); $("#handle").setAttribute("aria-label", "Fechar menu");
@@ -2528,7 +2530,7 @@ const widgetVazioLinha = (tipo, rotulo, txt, acao = "") =>
 
 function pensamentos() {
   const l = store.get("capturas", []);
-  return (Array.isArray(l) ? l : []).filter(e => e && typeof e === "object" && String(e.texto || "").trim());
+  return (Array.isArray(l) ? l : []).filter(e => e && typeof e === "object" && !e.codex && (String(e.texto || "").trim() || Number(e.humor) >= 1));
 }
 function widgetCapturaHTML() {
   const esperando = pensamentos().length;
@@ -3525,6 +3527,7 @@ function itemTarefaHTML(t, idx, todas, nivel = 0, opcoes = {}) {
     <button class="marca tarefa-marca" data-marcar="${esc(t.id)}"${opcoes.ocorrencia ? ` data-marcar-ocorrencia="${esc(opcoes.ocorrencia)}"` : ""} aria-label="${t.feito ? "Desmarcar" : "Concluir"} ${esc(t.titulo)}">${t.feito ? "✓" : ""}</button>
     <button class="tarefa-abrir" data-abrir="${esc(t.id)}"${opcoes.ocorrencia ? ` data-abrir-ocorrencia="${esc(opcoes.ocorrencia)}"` : ""}>
       <span class="nome"><span class="nome-texto">${esc(t.titulo)}</span></span>
+      ${t.projetoId?`<span class="quando">Codex › Projetos › ${esc(t.projetoTitulo||"Projeto")}</span>`:""}
       ${metaTarefaHTML(t, todas, opcoes)}
     </button>
     ${opcoes.arvore && opcoes.temFilhas ? `
@@ -7027,7 +7030,7 @@ setTimeout(conferirLembretes, 2500);
 let journalBusca = "";
 function journal() {
   const l = store.get("journal", []);
-  return (Array.isArray(l) ? l : []).filter(e => e && typeof e === "object" && String(e.texto || "").trim())
+  return (Array.isArray(l) ? l : []).filter(e => e && typeof e === "object" && !e.codex && (String(e.texto || "").trim() || Number(e.humor) >= 1))
     .map((e, i) => ({ ...e, id: e.id || "legado-" + i, data: /^\d{4}-\d{2}-\d{2}$/.test(e.data || "") ? e.data : "" }));
 }
 function rotuloQuandoJournal(agora = new Date()) {
@@ -7044,8 +7047,9 @@ function telaJournal(opcoes = {}) {
   const entradas = journal().filter(e => !q || normalizarBusca(e.texto + " " + (e.quando || "")).includes(q));
   const capturados = pensamentos();
   app.innerHTML = `
-    <div class="kick">Rotina</div>
+    <div class="kick">Codex</div>
     <h1 class="big titulo">Journal.</h1>
+    ${journalHojeHTML()}
     <div class="busca-caixa tk-busca journal-busca">
       <span class="busca-icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span>
       <input id="j-busca" class="busca" type="search" autocomplete="off"  value="${esc(journalBusca)}" aria-label="Buscar no journal">
@@ -7066,10 +7070,11 @@ function telaJournal(opcoes = {}) {
       </div>`).join("")}</div>` : ""}
     ${entradas.length ? `<div class="lista${opcoes.semCascata ? "" : " journal-entra"}">${entradas.map((e, idx) => `
       <div class="item journal-item${opcoes.novo && idx === 0 ? " novo" : ""}" style="--i:${Math.min(idx, 6)}">
-        <button class="journal-abrir" data-journal-editar="${esc(e.id)}" aria-label="Editar entrada">
-          <span class="texto-entrada">${esc(e.texto)}</span>
+        <div class="journal-abrir" data-journal-editar="${esc(e.id)}" role="button" tabindex="0" aria-label="Editar entrada">
+          <span class="texto-entrada">${renderTextoLinks(e.texto || HUMORES[(Number(e.humor)||1)-1])}</span>
+          <span class="quando">${esc([e.tipo,e.tema,Number(e.humor)>=1?HUMORES[e.humor-1]:"",...(Array.isArray(e.atividades)?e.atividades:[]),...(Array.isArray(e.tags)?e.tags.map(t=>"#"+t):[])].filter(Boolean).join(" · "))}</span>
           <span class="quando">${esc(e.quando || (e.data ? fmtData(e.data) : ""))}</span>
-        </button>
+        </div>
         <button class="journal-apagar" data-journal-apagar="${esc(e.id)}" aria-label="Apagar entrada">${iconeFechar()}</button>
       </div>`).join("")}</div>`
     : `<div class="vazio vazio-composto"><span class="vazio-simbolo" aria-hidden="true">✎</span><strong>${q ? "Nenhuma entrada com essa busca." : "Nenhuma entrada."}</strong></div>`}`;
@@ -7096,10 +7101,10 @@ function telaJournal(opcoes = {}) {
       abrirConfirmarSub("Apagar entrada",
         entrada ? entrada.texto.slice(0, 90) : "", "Apagar", () => {
           const snapshot = JSON.stringify(journal());
-          store.set("journal", journal().filter(e => e.id !== el.dataset.journalApagar));
+          salvarJournalComCodex(journal().filter(e => e.id !== el.dataset.journalApagar));
           aposFecharSubPopup(() => {
             toast("Entrada apagada.", "", { rotulo: "Desfazer", fn: () => {
-              store.set("journal", JSON.parse(snapshot)); telaJournal({ semCascata: true });
+              salvarJournalComCodex(JSON.parse(snapshot)); telaJournal({ semCascata: true });
             }});
             const item = el.closest(".journal-item");
             colapsarElemento(item, () => telaJournal({ semCascata: true }));
@@ -7131,7 +7136,7 @@ function telaJournal(opcoes = {}) {
       if (!item) return;
       const lista = journal();
       lista.unshift({ id: uid(), texto: String(item.texto).trim(), quando: item.quando || rotuloQuandoJournal(), data: diaChave() });
-      store.set("journal", lista);
+      salvarJournalComCodex(lista);
       toast("Entrada salva.");
       telaJournal({ semCascata: true, novo: true });
     }));
@@ -7151,33 +7156,274 @@ function telaJournal(opcoes = {}) {
           });
         });
     }));
+  ligarLinksCodex(app); ligarJournalHoje();
   definirFab({ id: "j-nova-entrada", rotulo: "Nova entrada", classe: "tk-fab",
     acao: () => abrirEscreverJournal() });
 }
 function abrirEscreverJournal(aoMudar = telaJournal, entrada = null) {
+  let tipo = entrada?.tipo || "Pensamento", tema = entrada?.tema || "";
   abrirFolha(`
     ${dockCabecalho("#bf5af2", "Journal")}
+    <div class="codex-chips">${JOURNAL_TIPOS.map(t=>`<button class="codex-chip${tipo===t?" on":""}" data-j-tipo="${t}">${t}</button>`).join("")}</div>
+    <div class="codex-chips">${JOURNAL_TEMAS.map(t=>`<button class="codex-chip${tema===t?" on":""}" data-j-tema="${t}">${t}</button>`).join("")}</div>
     <textarea id="j-texto" class="dock-texto" aria-label="Journal">${entrada ? esc(entrada.texto) : ""}</textarea>
+    <div class="codex-sugestoes" id="j-sugestoes"></div>
+    <input id="j-tags" class="busca codex-campo" value="${entrada&&Array.isArray(entrada.tags)?esc(entrada.tags.join(", ")):""}" aria-label="Tags">
     <button class="salvar" id="j-salvar">${entrada ? "Salvar alterações" : "Salvar entrada"}</button>`, () => {
+    document.querySelectorAll("[data-j-tipo]").forEach(el=>el.addEventListener("click",()=>{tipo=el.dataset.jTipo;document.querySelectorAll("[data-j-tipo]").forEach(x=>x.classList.toggle("on",x===el));}));
+    document.querySelectorAll("[data-j-tema]").forEach(el=>el.addEventListener("click",()=>{tema=tema===el.dataset.jTema?"":el.dataset.jTema;document.querySelectorAll("[data-j-tema]").forEach(x=>x.classList.toggle("on",x.dataset.jTema===tema));}));
+    ligarAutocompleteLinks($("#j-texto"),$("#j-sugestoes"));
     $("#j-salvar").addEventListener("click", () => {
       const texto = $("#j-texto").value.trim();
-      if (!texto) { toast("Escreva o texto."); return; }
+      if (!texto && !entrada?.humor) { toast("Escreva o texto."); return; }
+      const tags=$("#j-tags").value.split(",").map(t=>t.trim().replace(/^#/,"")).filter(Boolean);
       const lista = journal();
       if (entrada) {
         const alvo = lista.find(e => e.id === entrada.id);
-        if (alvo) { alvo.texto = texto; if (!alvo.data) alvo.data = diaChave(); }
-        store.set("journal", lista);
+        if (alvo) { alvo.texto = texto; alvo.tipo=tipo; alvo.tema=tema; alvo.tags=tags; if (!alvo.data) alvo.data = diaChave(); }
+        salvarJournalComCodex(lista);
         fecharFolha(); toast("Entrada salva.");
         aposFecharFolha(() => telaJournal({ semCascata: true }));
         return;
       }
-      lista.unshift({ id: uid(), texto, quando: rotuloQuandoJournal(), data: diaChave() });
-      store.set("journal", lista);
-      fecharFolha();
-      toast("Entrada salva.");
+      lista.unshift({ id: uid(), texto, tipo, tema, tags, quando: rotuloQuandoJournal(), data: diaChave() });
+      salvarJournalComCodex(lista);
+      fecharFolha(); toast("Entrada salva.");
       aposFecharFolha(() => aoMudar === telaJournal ? telaJournal({ novo: true }) : aoMudar());
     });
   }, null, { classe: "dock-area dock-journal" });
+}
+
+/* ===== Codex v151: Journal Daylio + páginas ligadas Obsidian =====
+   Páginas do Codex moram na coleção journal (codex:true) para
+   sincronizar sem migração nova. Entrada do Journal é registro
+   único em camadas: humor/atividades/escalas opcionais + nota
+   tipo/tema/tags/[[links]]. Suky alimenta à meia-noite linkando
+   o registro (origemJournalId), sem duplicar texto. */
+const CODEX_SECOES = [["journal","Journal"],["identidade","Identidade"],["pessoas","Pessoas"],["conhecimento","Conhecimento"],["decisoes","Decisões"],["projetos","Projetos"]];
+const JOURNAL_TIPOS = ["Pensamento","Decisão","Aprendizado","Erro"];
+const JOURNAL_TEMAS = ["Identidade","Dinheiro","Trabalho","Sabrinna"];
+const HUMORES = ["Mal","Baixo","Neutro","Bem","Ótimo"];
+function codexBruto(){ const l=store.get("journal",[]); return Array.isArray(l)?l.filter(e=>e&&typeof e==="object"):[]; }
+function codexPaginas(){ return codexBruto().filter(e=>e.codex).map(e=>({...e,id:e.id||uid(),titulo:String(e.titulo||"Sem título"),texto:String(e.texto||""),secao:e.secao||"conhecimento"})); }
+function salvarJournalComCodex(entradas){ store.set("journal",[...entradas,...codexPaginas()]); }
+function salvarCodexPaginas(paginas){ store.set("journal",[...journal(),...paginas]); }
+function linksDe(texto){ const out=[]; const re=/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g; let m; while((m=re.exec(String(texto||"")))) out.push({alvo:m[1].trim(),rotulo:(m[2]||m[1]).trim()}); return out; }
+function normNome(s){ return normalizarBusca(String(s||"").trim()); }
+function paginaPorNome(nome){ const n=normNome(nome); return codexPaginas().find(p=>normNome(p.titulo)===n)||null; }
+function backlinksDe(pagina){
+  const n=normNome(pagina.titulo); const out=[];
+  journal().forEach(e=>{ if(linksDe(e.texto).some(l=>normNome(l.alvo)===n)) out.push({tipo:e.tipo||"Pensamento",tema:e.tema||"",data:e.data||"",trecho:String(e.texto).slice(0,110),id:e.id,origem:"Journal"}); });
+  codexPaginas().forEach(p=>{ if(p.id!==pagina.id&&linksDe(p.texto).some(l=>normNome(l.alvo)===n)) out.push({tipo:p.secao,tema:"",data:p.data||"",trecho:String(p.texto).slice(0,110),id:p.id,origem:"Codex"}); });
+  return out;
+}
+function renderTextoLinks(texto){
+  return esc(texto).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(m,alvo,rotulo)=>{
+    const existe=paginaPorNome(alvo.trim());
+    return `<button class="codex-link${existe?"":" pendente"}" data-codex-link="${esc(alvo.trim())}">${esc((rotulo||alvo).trim())}</button>`;
+  });
+}
+function ligarLinksCodex(raiz=document){
+  raiz.querySelectorAll("[data-codex-link]").forEach(el=>el.addEventListener("click",()=>{
+    let p=paginaPorNome(el.dataset.codexLink);
+    if(!p){ p={id:uid(),codex:true,secao:"conhecimento",titulo:el.dataset.codexLink,texto:"",data:diaChave()}; salvarCodexPaginas([...codexPaginas(),p]); }
+    abrirPaginaCodex(p.id);
+  }));
+}
+let codexBusca="";
+function telaCodex(secao){
+  app.className="";
+  if(secao==="journal") return telaJournal();
+  if(secao==="grafo") return telaGrafoCodex();
+  if(secao==="stats") return telaStatsJournal();
+  const paginas=codexPaginas();
+  const q=normalizarBusca(codexBusca.trim());
+  const lista=(secao?paginas.filter(p=>p.secao===secao):paginas)
+    .filter(p=>!q||normalizarBusca(p.titulo+" "+p.texto).includes(q));
+  const titulo=secao?(CODEX_SECOES.find(s=>s[0]===secao)||[])[1]:"Codex";
+  app.innerHTML=`
+    <div class="kick">Codex</div><h1 class="big titulo">${esc(titulo)}.</h1>
+    <div class="busca-caixa tk-busca journal-busca"><input id="cx-busca" class="busca" type="search" autocomplete="off" value="${esc(codexBusca)}" aria-label="Buscar no Codex"></div>
+    ${!secao?`<div class="codex-secoes">${CODEX_SECOES.map(([id,nome])=>{
+      const n=id==="journal"?journal().length:paginas.filter(p=>p.secao===id).length;
+      return `<button class="codex-secao" data-codex-secao="${id}"><span>${nome}</span><span class="codex-conta">${n}</span></button>`;}).join("")}
+      <button class="codex-secao" data-codex-secao="grafo"><span>Grafo</span><span class="codex-conta">${paginas.length}</span></button>
+      <button class="codex-secao" data-codex-secao="stats"><span>Estatísticas</span><span class="codex-conta"></span></button></div>`:""}
+    ${lista.length&&(secao||q)?`<div class="lista">${lista.map((p,idx)=>`
+      <div class="item journal-item" style="--i:${Math.min(idx,6)}">
+        <button class="journal-abrir" data-codex-abrir="${esc(p.id)}">
+          <span class="texto-entrada">${esc(p.titulo)}</span>
+          <span class="quando">${esc((CODEX_SECOES.find(s=>s[0]===p.secao)||[])[1]||p.secao)} · ${backlinksDe(p).length} menções${p.origemJournalId?" · ligado ao Journal":""}</span>
+          ${p.texto?`<span class="codex-trecho">${esc(p.texto.slice(0,140))}</span>`:""}
+        </button>
+      </div>`).join("")}</div>`
+    :secao?`<div class="vazio vazio-composto"><strong>Nenhuma página.</strong></div>`:""}`;
+  $("#cx-busca").addEventListener("input",e=>{ codexBusca=e.target.value; const pos=e.target.selectionStart; telaCodex(secao); const c=$("#cx-busca"); c.focus(); c.setSelectionRange(pos,pos); });
+  app.querySelectorAll("[data-codex-secao]").forEach(el=>el.addEventListener("click",()=>{ location.hash="#/codex/"+el.dataset.codexSecao; }));
+  app.querySelectorAll("[data-codex-abrir]").forEach(el=>el.addEventListener("click",()=>abrirPaginaCodex(el.dataset.codexAbrir)));
+  definirFab({id:"cx-nova",rotulo:"Nova página",classe:"tk-fab",acao:()=>abrirEditarPaginaCodex(null,secao||"conhecimento")});
+}
+function abrirPaginaCodex(id){
+  const p=codexPaginas().find(x=>x.id===id); if(!p) return;
+  const bl=backlinksDe(p);
+  const tarefasProjeto=p.secao==="projetos"?tarefas().filter(t=>t.projetoId===p.id):[];
+  const feitas=tarefasProjeto.filter(t=>t.feito).length;
+  abrirFolha(`
+    ${dockCabecalho("#ffffff",esc((CODEX_SECOES.find(s=>s[0]===p.secao)||[])[1]||"Codex"))}
+    <h2 class="codex-pagina-titulo">${esc(p.titulo)}</h2>
+    <div class="codex-pagina-texto">${p.texto?renderTextoLinks(p.texto):"Sem texto."}</div>
+    ${p.origemJournalId?`<div class="quando">Ligado ao registro do Journal, sem duplicar.</div>`:""}
+    ${p.secao==="projetos"?`<div class="kick">Tarefas · ${feitas}/${tarefasProjeto.length}</div>
+      <div class="codex-tarefas">${tarefasProjeto.map(t=>`
+        <label class="codex-tarefa"><input type="checkbox" data-projeto-tarefa="${esc(t.id)}" ${t.feito?"checked":""}><span class="${t.feito?"feita":""}">${esc(t.titulo)}</span></label>`).join("")||"<div class=\"quando\">Nenhuma tarefa.</div>"}</div>
+      <button class="salvar" id="cx-nova-tarefa">Nova tarefa do projeto</button>`:""}
+    <div class="kick">Mencionado em · ${bl.length}</div>
+    <div class="codex-backlinks">${bl.map(b=>`<div class="codex-backlink"><strong>${esc(b.origem)} · ${esc(b.tipo)}</strong><span>${esc(b.data)} ${esc(b.trecho)}</span></div>`).join("")||"<div class=\"quando\">Nenhuma menção.</div>"}</div>
+    <button class="salvar" id="cx-editar">Editar</button>`,()=>{
+    ligarLinksCodex($("#folha-conteudo"));
+    $("#cx-editar").addEventListener("click",()=>abrirEditarPaginaCodex(p,p.secao));
+    const nt=$("#cx-nova-tarefa"); if(nt) nt.addEventListener("click",()=>{
+      const lista=tarefas(); const t=novaTarefaBase({titulo:"Nova tarefa",projetoId:p.id,projetoTitulo:p.titulo});
+      lista.push(t); salvarTarefas(lista); toast("Tarefa criada.","Aparece em Tarefas e no projeto."); abrirPaginaCodex(p.id);
+    });
+    document.querySelectorAll("[data-projeto-tarefa]").forEach(el=>el.addEventListener("change",()=>{
+      const lista=tarefas(); const t=lista.find(x=>x.id===el.dataset.projetoTarefa);
+      if(t){ t.feito=el.checked; salvarTarefas(lista); }
+    }));
+  },null,{classe:"dock-area dock-journal"});
+}
+function abrirEditarPaginaCodex(pagina,secaoPadrao){
+  abrirFolha(`
+    ${dockCabecalho("#ffffff","Codex")}
+    <input id="cx-titulo" class="busca codex-campo" value="${pagina?esc(pagina.titulo):""}" aria-label="Título">
+    <div class="codex-chips">${CODEX_SECOES.filter(s=>s[0]!=="journal").map(([id,nome])=>`<button class="codex-chip${(pagina?pagina.secao:secaoPadrao)===id?" on":""}" data-cx-secao="${id}">${nome}</button>`).join("")}</div>
+    <textarea id="cx-texto" class="dock-texto" aria-label="Texto">${pagina?esc(pagina.texto):""}</textarea>
+    <div class="codex-sugestoes" id="cx-sugestoes"></div>
+    <button class="salvar" id="cx-salvar">Salvar página</button>`,()=>{
+    let secao=pagina?pagina.secao:(secaoPadrao||"conhecimento");
+    document.querySelectorAll("[data-cx-secao]").forEach(el=>el.addEventListener("click",()=>{
+      secao=el.dataset.cxSecao;
+      document.querySelectorAll("[data-cx-secao]").forEach(x=>x.classList.toggle("on",x===el));
+    }));
+    ligarAutocompleteLinks($("#cx-texto"),$("#cx-sugestoes"));
+    $("#cx-salvar").addEventListener("click",()=>{
+      const titulo=$("#cx-titulo").value.trim(); if(!titulo){toast("Escreva o título.");return;}
+      const texto=$("#cx-texto").value.trim();
+      let paginas=codexPaginas();
+      if(pagina){
+        const antiga=pagina.titulo;
+        paginas=paginas.map(p=>p.id===pagina.id?{...p,titulo,texto,secao}:p);
+        if(normNome(antiga)!==normNome(titulo)){
+          const troca=s=>String(s||"").replace(new RegExp("\\[\\["+antiga.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(\\|[^\\]]+)?\\]\\]","gi"),(m,alias)=>"[["+titulo+(alias||"")+"]]");
+          paginas=paginas.map(p=>({...p,texto:troca(p.texto)}));
+          salvarJournalComCodex(journal().map(e=>({...e,texto:troca(e.texto)})));
+          paginas=codexPaginas().map(p=>p.id===pagina.id?{...p,titulo,texto:troca(texto),secao}:p);
+        }
+      } else paginas.unshift({id:uid(),codex:true,secao,titulo,texto,data:diaChave()});
+      salvarCodexPaginas(paginas); fecharFolha(); toast("Página salva.");
+      aposFecharFolha(()=>redesenharRota());
+    });
+  },null,{classe:"dock-area dock-journal"});
+}
+function ligarAutocompleteLinks(campo,caixa){
+  if(!campo||!caixa) return;
+  campo.addEventListener("input",()=>{
+    const ate=campo.value.slice(0,campo.selectionStart);
+    const m=ate.match(/\[\[([^\]]*)$/);
+    if(!m){ caixa.innerHTML=""; return; }
+    const q=normNome(m[1]);
+    const nomes=codexPaginas().map(p=>p.titulo).filter(n=>!q||normNome(n).includes(q)).slice(0,6);
+    caixa.innerHTML=nomes.map(n=>`<button class="codex-chip" data-cx-sug="${esc(n)}">${esc(n)}</button>`).join("")+
+      (m[1].trim()?`<button class="codex-chip" data-cx-sug="${esc(m[1].trim())}">Criar ${esc(m[1].trim())}</button>`:"");
+    caixa.querySelectorAll("[data-cx-sug]").forEach(el=>el.addEventListener("click",()=>{
+      const pos=campo.selectionStart; const antes=campo.value.slice(0,pos).replace(/\[\[[^\]]*$/,"[["+el.dataset.cxSug+"]]");
+      campo.value=antes+campo.value.slice(pos); caixa.innerHTML=""; campo.focus();
+    }));
+  });
+}
+function telaGrafoCodex(){
+  app.className="";
+  const paginas=codexPaginas();
+  const nos=paginas.map((p,i)=>{const a=(i/Math.max(1,paginas.length))*Math.PI*2;return{p,x:180+Math.cos(a)*125,y:190+Math.sin(a)*135,r:10+Math.min(18,backlinksDe(p).length*4)};});
+  const arestas=[];
+  paginas.forEach(p=>linksDe(p.texto).forEach(l=>{const alvo=paginaPorNome(l.alvo);if(alvo)arestas.push([p.id,alvo.id]);}));
+  journal().forEach(e=>linksDe(e.texto).forEach(l=>{const alvo=paginaPorNome(l.alvo);if(alvo)arestas.push([e.id,alvo.id]);}));
+  const pos=id=>nos.find(n=>n.p.id===id);
+  app.innerHTML=`<div class="kick">Codex</div><h1 class="big titulo">Grafo.</h1>
+    ${paginas.length?`<svg class="codex-grafo" viewBox="0 0 360 380" role="img" aria-label="Grafo do Codex">
+      ${arestas.map(([a,b])=>{const A=pos(a),B=pos(b);return A&&B?`<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}"/>`:"";}).join("")}
+      ${nos.map(n=>`<g data-grafo-no="${esc(n.p.id)}" tabindex="0"><circle cx="${n.x}" cy="${n.y}" r="${n.r}"/><text x="${n.x}" y="${n.y+n.r+16}">${esc(n.p.titulo.slice(0,18))}</text></g>`).join("")}
+    </svg>`:`<div class="vazio vazio-composto"><strong>Nenhuma página.</strong></div>`}`;
+  app.querySelectorAll("[data-grafo-no]").forEach(el=>el.addEventListener("click",()=>abrirPaginaCodex(el.dataset.grafoNo)));
+  definirFab({id:"cx-nova",rotulo:"Nova página",classe:"tk-fab",acao:()=>abrirEditarPaginaCodex(null,"conhecimento")});
+}
+function humorMedioDia(data){
+  const hs=journal().filter(e=>e.data===data&&Number(e.humor)>=1).map(e=>Number(e.humor));
+  return hs.length?hs.reduce((a,b)=>a+b,0)/hs.length:null;
+}
+function telaStatsJournal(){
+  app.className="";
+  const entradas=journal().filter(e=>Number(e.humor)>=1);
+  const atividades=[...new Set(entradas.flatMap(e=>Array.isArray(e.atividades)?e.atividades:[]))];
+  const media=lista=>lista.length?lista.reduce((a,e)=>a+Number(e.humor),0)/lista.length:null;
+  const linhas=atividades.map(a=>{
+    const com=entradas.filter(e=>(e.atividades||[]).includes(a));
+    const sem=entradas.filter(e=>!(e.atividades||[]).includes(a));
+    const mc=media(com),ms=media(sem);
+    const conf=com.length>=14&&sem.length>=14?"alta":com.length>=7&&sem.length>=7?"média":"baixa";
+    return{a,n:com.length,nsem:sem.length,dif:mc!==null&&ms!==null?mc-ms:null,conf};
+  }).sort((x,y)=>Math.abs(y.dif||0)-Math.abs(x.dif||0));
+  const ano=new Date().getFullYear();
+  const diasAno=[]; for(let d=new Date(ano,0,1);d.getFullYear()===ano;d.setDate(d.getDate()+1)) diasAno.push(d.toISOString().slice(0,10));
+  app.innerHTML=`<div class="kick">Codex · Journal</div><h1 class="big titulo">Estatísticas.</h1>
+    <div class="quando">Correlação, não causa. Humor médio 1–5, com e sem a atividade.</div>
+    ${linhas.length?`<div class="lista">${linhas.map(l=>`<div class="item journal-item"><div>
+      <div class="texto-entrada">${esc(l.a)}</div>
+      <div class="quando">${l.conf==="baixa"?"Poucos dados":(l.dif>=0?"+":"")+l.dif.toFixed(2)+" de humor"} · com ${l.n} · sem ${l.nsem} · confiança ${l.conf}</div>
+    </div></div>`).join("")}</div>`:`<div class="vazio vazio-composto"><strong>Sem humor registrado.</strong></div>`}
+    <div class="kick">Ano em pixels · ${ano}</div>
+    <div class="codex-pixels">${diasAno.map(d=>{const h=humorMedioDia(d);return `<span class="codex-pixel h${h?Math.round(h):0}" title="${d}"></span>`;}).join("")}</div>
+    <div class="quando">Vazio, Mal, Baixo, Neutro, Bem, Ótimo.</div>`;
+  definirFab({id:"j-nova-entrada",rotulo:"Nova entrada",classe:"tk-fab",acao:()=>abrirEscreverJournal(telaStatsJournal)});
+}
+
+
+const ATIVIDADES_PADRAO=["Trabalho","Treino","Sabrinna","Leitura","Descanso","Casa"];
+function atividadesConhecidas(){
+  const set=new Set(ATIVIDADES_PADRAO);
+  journal().forEach(e=>(Array.isArray(e.atividades)?e.atividades:[]).forEach(a=>set.add(a)));
+  return [...set];
+}
+let hojeHumor=0,hojeAtividades=new Set(),hojeEscalas={};
+function journalHojeHTML(){
+  return `<div class="codex-hoje">
+    <div class="kick">Hoje</div>
+    <div class="codex-humores">${HUMORES.map((h,i)=>`<button class="codex-humor${hojeHumor===i+1?" on":""}" data-hoje-humor="${i+1}" aria-label="${h}"><span class="codex-humor-ponto h${i+1}"></span>${h}</button>`).join("")}</div>
+    <div class="codex-chips">${atividadesConhecidas().map(a=>`<button class="codex-chip${hojeAtividades.has(a)?" on":""}" data-hoje-atividade="${esc(a)}">${esc(a)}</button>`).join("")}</div>
+    ${[["sono","Sono"],["energia","Energia"],["estresse","Estresse"]].map(([id,nome])=>`
+      <label class="codex-escala"><span>${nome}</span>
+      <input type="range" min="0" max="10" step="1" value="${hojeEscalas[id]??0}" data-hoje-escala="${id}">
+      <strong>${hojeEscalas[id]===undefined?"—":hojeEscalas[id]}</strong></label>`).join("")}
+    <button class="salvar" id="j-salvar-hoje">Salvar hoje</button>
+  </div>`;
+}
+function ligarJournalHoje(){
+  app.querySelectorAll("[data-hoje-humor]").forEach(el=>el.addEventListener("click",()=>{hojeHumor=Number(el.dataset.hojeHumor);telaJournal({semCascata:true});}));
+  app.querySelectorAll("[data-hoje-atividade]").forEach(el=>el.addEventListener("click",()=>{
+    const a=el.dataset.hojeAtividade; hojeAtividades.has(a)?hojeAtividades.delete(a):hojeAtividades.add(a); telaJournal({semCascata:true});
+  }));
+  app.querySelectorAll("[data-hoje-escala]").forEach(el=>el.addEventListener("input",()=>{
+    hojeEscalas[el.dataset.hojeEscala]=Number(el.value);
+    el.nextElementSibling.textContent=el.value;
+  }));
+  const b=$("#j-salvar-hoje"); if(b) b.addEventListener("click",()=>{
+    if(!hojeHumor){toast("Toque no humor.");return;}
+    const lista=journal();
+    lista.unshift({id:uid(),texto:"",tipo:"Pensamento",tema:"",tags:[],humor:hojeHumor,
+      atividades:[...hojeAtividades],escalas:{...hojeEscalas},quando:rotuloQuandoJournal(),data:diaChave()});
+    salvarJournalComCodex(lista); hojeHumor=0;hojeAtividades=new Set();hojeEscalas={};
+    toast("Hoje salvo."); telaJournal({semCascata:true,novo:true});
+  });
 }
 
 /* finanças: módulo completo abaixo; Objetivos na coleção própria. */
@@ -15849,6 +16095,15 @@ const ROTAS_SYNAPSE = () => ({
     "rotina/calendario": telaCalendario,
     "rotina/habitos": telaHabitos,
     "rotina/journal": telaJournal,
+    codex: () => telaCodex(),
+    "codex/journal": telaJournal,
+    "codex/identidade": () => telaCodex("identidade"),
+    "codex/pessoas": () => telaCodex("pessoas"),
+    "codex/conhecimento": () => telaCodex("conhecimento"),
+    "codex/decisoes": () => telaCodex("decisoes"),
+    "codex/projetos": () => telaCodex("projetos"),
+    "codex/grafo": telaGrafoCodex,
+    "codex/stats": telaStatsJournal,
     "financas/resumo": telaFinResumo,
     "financas/contas": telaFinContas,
     "financas/transacoes": telaFinTransacoes,
