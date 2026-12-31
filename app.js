@@ -13481,6 +13481,7 @@ function telaAtualizacoes() {
     <div class="atu-acoes">
       <button class="atu-botao forte" id="atu-verificar">Verificar atualizações</button>
       <button class="atu-botao" id="atu-atualizar" hidden>Atualizar agora</button>
+      <button class="atu-botao" id="atu-apk" hidden>Atualizar aplicativo</button>
     </div>
     <div class="atu-status" id="diag-status" role="status" aria-live="polite"></div>
     <div class="atu-acoes">
@@ -13677,6 +13678,44 @@ function telaAtualizacoes() {
 
   btnVerificar.addEventListener("click", verificar);
   btnAtualizar.addEventListener("click", atualizar);
+  /* Autoatualização do APK: o nativo verifica o manifesto, baixa o
+     blob cifrado, confere hash/assinatura e abre o instalador. */
+  const btnApk = $("#atu-apk");
+  if (btnApk && window.SynapseAndroid && SynapseAndroid.verificarApk) {
+    const aoApk = e => {
+      const d = e.detail || {};
+      if (d.estado === "disponivel") {
+        btnApk.hidden = false;
+        btnApk.textContent = "Atualizar aplicativo" +
+          (d.versionName ? " " + d.versionName : "");
+        dizer("Aplicativo " + (d.versionName || "") + " disponível.");
+      } else if (d.estado === "baixando") {
+        btnApk.disabled = true; dizer("Baixando o aplicativo…", null);
+      } else if (d.estado === "instalando") {
+        dizer("Abrindo o instalador…", 1);
+      } else if (d.estado === "permissao") {
+        btnApk.disabled = false;
+        dizer("Permita instalar pelo Synapse e toque de novo.");
+      } else if (d.estado === "erro") {
+        btnApk.disabled = false;
+        const textos = {
+          "fonte-sem-resposta": "Não consegui baixar o aplicativo. Confira a internet.",
+          "hash": "O aplicativo baixado não passou na conferência e foi recusado.",
+          "assinatura": "O aplicativo baixado não confere com este e foi recusado.",
+          "em-andamento": "Já estou baixando o aplicativo.",
+          "instalador": "Não consegui abrir o instalador."
+        };
+        dizer(textos[d.motivo] || "Não consegui atualizar o aplicativo.");
+        vibrar("erro");
+      }
+    };
+    addEventListener("synapse-apk-atualizacao", aoApk);
+    btnApk.addEventListener("click", () => {
+      vibrar("medio");
+      try { SynapseAndroid.atualizarApk(); } catch { dizer("Não consegui iniciar."); }
+    });
+    try { SynapseAndroid.verificarApk(); } catch {}
+  }
   /* estado curto na frente; detalhe atrás do Mais (sem segredo) */
   const diagEl = $("#diag-status");
   const fmtQuando = ts => ts ? new Date(ts).toLocaleString("pt-BR") : "nunca";
