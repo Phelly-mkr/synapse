@@ -5339,3 +5339,17 @@ body.teclado-aberto .seletor-painel .salvar{bottom:8px}
   max-height:none;justify-content:flex-start;padding:0}
 #drawer .config-link{position:static;flex:none;margin-top:auto;
   align-self:flex-start;padding-top:18px}
+
+/* v146 (foto 31/12 10:32): "Atualizações" quebrava em 4 linhas.
+   Causa: coluna do nome 1fr encolhia e overflow-wrap:anywhere
+   partia a palavra, porque o estado longo (Conteúdo · APK · sync)
+   tomava a largura. Nome nunca parte no meio; quem quebra, em
+   espaço, é o estado. Estado longo da linha Atualizações virou
+   sublinha embaixo do nome, largura inteira. */
+.config-item{grid-template-columns:minmax(0,auto) minmax(0,1fr)}
+.config-item:has(.config-chev){grid-template-columns:minmax(0,auto) minmax(0,1fr) 20px}
+.config-item .nome{overflow-wrap:normal;word-break:normal}
+.config-estado{overflow-wrap:normal;word-break:normal}
+.config-sub{display:block;margin-top:4px;font-size:14px;font-weight:300;
+  color:#a8a8a8;font-variant-numeric:tabular-nums lining-nums;
+  line-height:1.4;overflow-wrap:normal;word-break:normal}

@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:145 */
-const VERSAO_INSTALADA = 145;
+/* SYNAPSE_VERSAO:147 */
+const VERSAO_INSTALADA = 146;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -3237,7 +3237,7 @@ function tarefas() {
   store.set("tarefas", lista);
   return lista;
 }
-function salvarTarefas(l) { store.set("tarefas", l); agendarAlarmesNativos(); }
+function salvarTarefas(l) { store.set("tarefas", l); agendarAlarmesNativos(); try{window.SynapseAndroid&&SynapseAndroid.atualizarWidget&&SynapseAndroid.atualizarWidget(JSON.stringify(l));}catch{} }
 
 /* ===== subtarefas aninhadas estilo TickTick: pai > filha > neta... =====
    Qualquer tarefa pode ser pai de várias; subtarefa é tarefa de verdade
@@ -6833,6 +6833,7 @@ function montarLembretesAgendados() {
   return itens.sort((a, b) => a.quando - b.quando);
 }
 function agendarAlarmesNativos() {
+  try{window.SynapseAndroid&&SynapseAndroid.atualizarWidget&&SynapseAndroid.atualizarWidget(JSON.stringify(tarefas()));}catch{}
   if (!window.SynapseAndroid || !SynapseAndroid.agendar) return;
   /* teto nativo: 200 alarmes e 262144 bytes de JSON — título longo
      truncado aqui, senão o nativo descarta a agenda inteira calado */
@@ -14870,13 +14871,27 @@ function rotuloPermissaoNotificacao() {
 function telaConfiguracoes() {
   const apk = versaoApkInfo();
   const snap = infoSnapshot();
+  /* v146: pendente vem do sync-meta (sujo de verdade), não do
+     cache de status, que podia ficar velho depois da atualização.
+     Abrir Configurações dispara um ciclo e confere de novo: o
+     rótulo não fica "pendente" parado sem tentar. */
   let syncEstado = "";
   try {
     const st = JSON.parse(localStorage.getItem("synapse:sync-status") || "{}");
+    const metaSync = JSON.parse(localStorage.getItem("synapse:sync-meta") || "{}");
+    const pendentes = COLECOES_SYNAPSE.filter(k =>
+      metaSync[k] && typeof metaSync[k] === "object" && metaSync[k].sujo);
     if (st.aguardandoBanco) syncEstado = " · aguardando banco";
-    else if (Array.isArray(st.pendentes) && st.pendentes.length)
-      syncEstado = " · sync pendente";
+    else if (pendentes.length)
+      syncEstado = " · sync pendente · " + pendentes.map(nomeColecao).join(", ");
   } catch {}
+  if (!syncEstado) telaConfiguracoes._reconfere = 0;
+  if (syncEstado && (telaConfiguracoes._reconfere || 0) < 2) {
+    telaConfiguracoes._reconfere = (telaConfiguracoes._reconfere || 0) + 1;
+    try { window.__synapseSyncAgora && window.__synapseSyncAgora(); } catch {}
+    setTimeout(() => { if (!syncEstado) telaConfiguracoes._reconfere = 0;
+      if (rotaAtual() === "configuracoes") telaConfiguracoes(); }, 3000);
+  }
   app.className = "";
   app.innerHTML = `
     <div class="kick">Synapse</div>
@@ -14893,8 +14908,7 @@ function telaConfiguracoes() {
         <span class="config-chev" aria-hidden="true">${iconeSeta("direita")}</span>
       </button>
       <button class="item config-item" style="--i:0" id="cfg-atualizacoes">
-        <span class="item-texto"><span class="nome">Atualizações</span></span>
-        <span class="config-estado">Conteúdo ${VERSAO_INSTALADA}${apk ? " · APK " + esc(apk.versionName) : ""}${syncEstado}</span>
+        <span class="item-texto"><span class="nome">Atualizações</span><span class="config-sub">Conteúdo ${VERSAO_INSTALADA}${apk ? " · APK " + esc(apk.versionName) : ""}${syncEstado}</span></span>
         <span class="config-chev" aria-hidden="true">${iconeSeta("direita")}</span>
       </button>
     </div>`;
@@ -16056,6 +16070,7 @@ render();
     clearTimeout(timer); timer = setTimeout(()=>empurrar(), 800);
   };
   const ciclo = () => puxar().then(()=>empurrar());
+  window.__synapseSyncAgora = ciclo;
   ciclo();
   document.addEventListener("visibilitychange", ()=>{
     if (document.hidden) empurrar({ keepalive: true }); else ciclo();
