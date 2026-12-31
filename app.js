@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:142 */
-const VERSAO_INSTALADA = 142;
+/* SYNAPSE_VERSAO:143 */
+const VERSAO_INSTALADA = 143;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -3943,17 +3943,13 @@ function apagarListaComDestino(id) {
 }
 
 function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = null, pilha = []) {
+  /* v143: editar abre direto. Escopo só ao salvar (PRONTO) se algo
+     relevante mudou — nunca ao tocar em Editar. */
   const alvoEscopo = id ? tarefas().find(t => t.id === id) : null;
-  if (ehRecorrenteEditavel(alvoEscopo) && !preset.escopoResolvido) {
-    const dia = ocorrenciaValida(alvoEscopo, preset.ocorrencia)
-      ? preset.ocorrencia : alvoEscopo.data;
-    perguntarEscopoRecorrencia(alvoEscopo, dia, escopo => {
-      const destino = materializarEscopoRecorrencia(id, escopo, dia);
-      if (preset.aoEscopo) preset.aoEscopo(destino);
-      abrirTarefa(destino, { escopoResolvido: true }, aoMudar, aoFechar, pilha);
-    });
-    return;
-  }
+  let escopoPendente = ehRecorrenteEditavel(alvoEscopo) && !preset.escopoResolvido;
+  const diaEscopo = escopoPendente
+    ? (ocorrenciaValida(alvoEscopo, preset.ocorrencia) ? preset.ocorrencia : alvoEscopo.data)
+    : "";
   const todas = tarefas();
   let existente = id ? todas.find(t => t.id === id) : null;
   const { ocorrencia: _occPreset, escopoResolvido: _escPreset,
@@ -4312,11 +4308,19 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     }
     /* salvar contínuo por nó: título válido grava a tarefa de verdade;
        rascunhos com título viram filhas SEM data (lista da mãe) */
-    function persistirAtual() {
+    const assinaturaInicial = JSON.stringify({
+      titulo: t.titulo || "", notas: t.notas || "", lista: estado.lista,
+      prioridade: estado.prioridade, pai: estado.pai, data: estado.data,
+      hora: estado.hora, fim: estado.fim, recorrencia: estado.recorrencia,
+      intervalo: estado.intervalo, recorrenciaFim: estado.recorrenciaFim,
+      recorrenciaRestantes: estado.recorrenciaRestantes,
+      lembretes: estado.lembretes, persistente: estado.persistente,
+      checklist: estado.checklist });
+    function coletarDados() {
       const campoTitulo = $("#tf-titulo");
       const titulo = campoTitulo ? campoTitulo.value.trim() : t.titulo;
-      if (!titulo) return "";
-      const dados = {
+      if (!titulo) return null;
+      return {
         titulo, notas: $("#tf-notas") ? $("#tf-notas").value.trim() : (t.notas || ""),
         lista: estado.lista, prioridade: estado.prioridade, pai: estado.pai,
         data: estado.data, hora: estado.hora, fim: estado.fim,
@@ -4331,6 +4335,19 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         lembrete: estado.lembretes.length ? String(estado.lembretes[0]) : "",
         checklist: estado.checklist.map(c => ({ texto: c.texto.trim(), feito: c.feito })).filter(c => c.texto)
       };
+    }
+    function mudouRelevante() {
+      const d = coletarDados(); if (!d) return false;
+      const { lembrete, diaAncora, ...comparavel } = d;
+      return JSON.stringify(comparavel) !== assinaturaInicial ||
+        estado.novasSubtarefas.some(r => (r.titulo || "").trim());
+    }
+    function persistirAtual(dadosProntos = null, destinoId = "") {
+      const dados = dadosProntos || coletarDados();
+      if (!dados) return "";
+      /* com escopo pendente e mudança, nada grava na série antes da
+         escolha no PRONTO */
+      if (escopoPendente && !dadosProntos && mudouRelevante()) return t.id;
       const mesmoAgendamento = existente && existente.data === dados.data &&
         (existente.hora || "") === dados.hora &&
         JSON.stringify(lembretesTarefa(existente)) === JSON.stringify(dados.lembretes);
@@ -4338,7 +4355,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       dados.lembreteDisparado = mesmoAgendamento ? (existente.lembreteDisparado || "") : "";
       const lista = tarefas();
       if (dados.pai && (dados.pai === t.id || descendentesDe(lista, t.id).some(d => d.id === dados.pai))) dados.pai = "";
-      let atual = lista.find(x => x.id === t.id);
+      let atual = lista.find(x => x.id === (destinoId || t.id));
       if (atual && existente && dados.data && dados.data !== existente.data &&
           Array.isArray(atual.ocorrenciasExcluidas) &&
           atual.ocorrenciasExcluidas.includes(dados.data)) {
@@ -4347,7 +4364,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         if (!atual.ocorrenciasExcluidas.length) delete atual.ocorrenciasExcluidas;
       }
       if (atual) Object.assign(atual, dados);
-      else { atual = novaTarefaBase({ ...dados, id: t.id }); lista.push(atual); }
+      else { atual = novaTarefaBase({ ...dados, id: destinoId || t.id }); lista.push(atual); }
       existente = atual; t = atual; id = atual.id;
       const criadas = [];
       estado.novasSubtarefas = estado.novasSubtarefas.filter(r => {
@@ -4833,6 +4850,32 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     });
 
     $("#tf-salvar").addEventListener("click", () => {
+      const dadosSalvar = coletarDados();
+      if (!dadosSalvar) { toast("Informe o nome da tarefa."); return; }
+      if (escopoPendente && mudouRelevante()) {
+        perguntarEscopoRecorrencia(alvoEscopo, diaEscopo, escopo => {
+          const destino = materializarEscopoRecorrencia(id, escopo, diaEscopo);
+          const dados = { ...dadosSalvar };
+          if (escopo !== "todos") {
+            /* só o que ele mudou entra no destino; o resto fica como a
+               materialização deixou (restantes, checklist do dia, data
+               da ocorrência, recorrência da exceção) */
+            const inicial = JSON.parse(assinaturaInicial);
+            const destinoTarefa = tarefas().find(x => x.id === destino) || {};
+            for (const chave of Object.keys(inicial))
+              if (JSON.stringify(dados[chave]) === JSON.stringify(inicial[chave]) &&
+                  chave in destinoTarefa) dados[chave] = destinoTarefa[chave];
+          }
+          escopoPendente = false;
+          persistirAtual(dados, destino);
+          if (preset.aoEscopo) preset.aoEscopo(destino);
+          if (estado.lembretes.length) pedirPermissaoNotificacao();
+          voltarArvoreTarefa = null;
+          if (aoFechar) aoMudar();
+          else { folhaAoFechar = null; fecharFolha(); aposFecharFolha(aoMudar); }
+        });
+        return;
+      }
       if (!persistirAtual()) { toast("Informe o nome da tarefa."); return; }
       if (estado.lembretes.length) pedirPermissaoNotificacao();
       const ativo = document.activeElement;
@@ -13634,7 +13677,11 @@ document.addEventListener("pointerdown", e => {
    avisa o caminho manual em vez de fingir que atualizou. */
 const FONTES_ATUALIZACAO = [
   "https://raw.githubusercontent.com/Phelly-mkr/synapse/main/",
-  "https://phelly-mkr.github.io/synapse/"
+  "https://phelly-mkr.github.io/synapse/",
+  /* reservas independentes (DNS/AdGuard pode bloquear um domínio
+     do GitHub): jsDelivr e githack servem o mesmo repo público */
+  "https://cdn.jsdelivr.net/gh/Phelly-mkr/synapse@main/",
+  "https://raw.githack.com/Phelly-mkr/synapse/main/"
 ];
 /* v142 — OTA PELA PÁGINA (causa do 140→141 preso): no aparelho a
    WebView leu o servidor 141 e a sincronização estava em dia, mas
@@ -13651,18 +13698,22 @@ function ponteRecebimentoWeb() {
     SynapseAndroid.parteWeb && SynapseAndroid.concluirRecebimentoWeb);
 }
 async function baixarArquivoWeb(nome, prazoMs = 30000) {
-  let ultimoErro = null;
+  const falhas = [];
   for (const fonte of FONTES_ATUALIZACAO) {
     try {
       const r = await fetchComPrazo(fonte + nome + "?t=" + Date.now(),
         { cache: "no-store" }, prazoMs);
-      if (!r.ok) throw new Error("fonte " + r.status);
+      if (!r.ok) throw new Error("HTTP " + r.status);
       const texto = await r.text();
-      if (!texto) throw new Error("vazio");
+      if (!texto) throw new Error("resposta vazia");
       return texto;
-    } catch (e) { ultimoErro = e; }
+    } catch (e) {
+      falhas.push(new URL(fonte).host + ": " +
+        (e && e.name === "AbortError" ? "tempo esgotado"
+          : (e && e.message) || "sem resposta"));
+    }
   }
-  throw ultimoErro || new Error("sem resposta");
+  throw new Error(falhas.join(" · "));
 }
 function enviarPartesWeb(tipo, meta, arquivos) {
   /* arquivos: [[nome, texto], ...] — UTF-8 em pedaços de 48 KB */
@@ -14256,7 +14307,10 @@ function telaAtualizacoes() {
           travar(false);
           return;
         }
-      } catch { /* reserva nativa abaixo */ }
+      } catch (e) {
+        dizer("Não baixou pela página (" + ((e && e.message) || e) +
+          "). Tentando pelo caminho do aplicativo…", null);
+      }
       dizer("Baixando a versão " + versaoServidor + "…", null);
     }
     /* APK com ponte nativa: baixa pra dentro do aparelho e recarrega */
@@ -14280,12 +14334,12 @@ function telaAtualizacoes() {
         } else if (estado === "erro") {
           const textos = {
             "em-andamento": "Já estou baixando a atualização. Aguarde alguns segundos.",
-            "fonte-sem-resposta": "O servidor não respondeu ao download. Confira a internet e tente de novo.",
+            "fonte-sem-resposta": "Nenhuma fonte respondeu ao download. Se o DNS/AdGuard estiver bloqueando o GitHub, libere raw.githubusercontent.com e phelly-mkr.github.io e tente de novo.",
             "conjunto-incompleto": "O download veio incompleto e foi recusado. Tente de novo.",
             "gravacao": "Não consegui gravar a atualização neste aparelho.",
             "marcador": "A atualização baixou, mas não passou na conferência e foi recusada."
           };
-          dizer(textos[motivo] || "Não consegui baixar. Confira a internet e tente de novo.");
+          dizer((textos[motivo] || "Não consegui baixar (" + motivo + ").") );
           vibrar("erro");
           removeEventListener("synapse-atualizacao", aoEvento); travar(false);
         }
