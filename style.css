@@ -5353,3 +5353,25 @@ body.teclado-aberto .seletor-painel .salvar{bottom:8px}
 .config-sub{display:block;margin-top:4px;font-size:14px;font-weight:300;
   color:#a8a8a8;font-variant-numeric:tabular-nums lining-nums;
   line-height:1.4;overflow-wrap:normal;word-break:normal}
+
+/* v149: chips Fim e Repete sempre visíveis no pop-up compacto
+   (antes só apareciam fora do padrão / no Mais — fluxo escondido) */
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="fim"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip.padrao[data-painel="fim"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="recorrencia"],
+#folha.dock-tarefa:not(.maximizada) .tf-chip.padrao[data-painel="recorrencia"]{
+  display:flex}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="data"]{order:1}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="hora"]{order:2}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="fim"]{order:3}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="recorrencia"]{order:4}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="lembrete"]{order:5}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-painel="prioridade"]{order:6}
+#folha.dock-tarefa:not(.maximizada) .tf-chip[data-tf-mais]{order:7}
+/* v149: Editar e + Subtarefa visíveis no detalhe, mesmo molde do app */
+.det-acoes{display:flex;gap:10px;margin-top:16px}
+.det-acao{flex:1;min-height:52px;padding:0 16px;border:1px solid #2e2e2e;
+  border-radius:16px;background:#101010;color:#fff;font:inherit;
+  font-size:15px;font-weight:500;cursor:pointer;
+  transition:transform .18s var(--saida),opacity .18s var(--suave)}
+.det-acao:active{transform:scale(.98);opacity:.85}

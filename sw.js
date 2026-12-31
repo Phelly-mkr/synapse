@@ -1,4 +1,4 @@
-const CACHE = "synapse-v145";
+const CACHE = "synapse-v149";
 const CACHE_FONTES = "synapse-fontes-v1";
 const ARQUIVOS = [".","index.html","style.css","app.js","config.js","manifest.webmanifest","icon.svg","icons/icon-192.png","icons/icon-512.png"];
 
