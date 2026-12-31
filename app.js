@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:149 */
-const VERSAO_INSTALADA = 149;
+/* SYNAPSE_VERSAO:150 */
+const VERSAO_INSTALADA = 150;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -731,7 +731,7 @@ function abrirBuscaGlobal() {
           .map(o => ({ rotulo: o.nome, valor: "",
             acao: () => abrirDetalheObjetivo(o.id) }))],
         ["Transações", ordenar((f.transacoes || []).filter(t =>
-            bate(t.descricao, t.titulo, t.observacao)), t => t.descricao || t.titulo || "")
+            bate(t.descricao, t.titulo, t.observacoes, t.descricaoPix, (t.tags || []).join(" "), (t.itens || []).map(i => i.nome || i.descricao || "").join(" "))), t => t.descricao || t.titulo || "")
           .map(t => ({ rotulo: (t.descricao || t.titulo || "Transação") +
               (t.data ? " · " + finDataBR(t.data).slice(0, 5) : ""),
             valor: finRS(t.valor),
@@ -8870,7 +8870,8 @@ function finSaldoPrevistoMes(f, mes) {
         if (idsResumo.has(t.contaDestinoId) && !idsResumo.has(t.contaId)) return s + t.valor;
         return s;
       }
-      if (t.contaId && !idsResumo.has(t.contaId)) return s;
+      if (t.contaId && !idsResumo.has(t.contaId) &&
+          !(t.tipo === "despesa" && finEhCartao(f, t.contaId))) return s;
       return s + (t.tipo === "receita" ? t.valor : -t.valor);
     }, 0);
   if (cfg.orcamentosNoPrevisto && cfg.deduzOrcamentosMarcados) {
@@ -9173,7 +9174,15 @@ const finDeCent = c => c / 100;
    soma. Fora do Resumo soma sem aparecer (como o rotulo sempre
    prometeu); fora dos totais aparece sem somar. Arquivada: nem um
    nem outro. A composicao do Saldo lista a escondida que soma. */
-const finContaNosTotais = c => !c.arquivada && !c.ignorarTotais;
+const finContaNosTotais = c => !c.arquivada && !c.ignorarTotais && c.tipo !== "Cartão";
+/* v150 cartão: compra é despesa pendente na conta Cartão; fatura aberta
+   = pendentes dela. Não soma no saldo (senão contaria duas vezes ao
+   pagar a fatura pela conta corrente). */
+const finEhCartao = (f, contaId) =>
+  (f.contas.find(c => c.id === contaId) || {}).tipo === "Cartão";
+const finFaturaCartao = (f, c) => f.transacoes
+  .filter(t => t.contaId === c.id && t.tipo === "despesa" && !finJaEfetivou(t))
+  .reduce((soma, t) => soma + (Number(t.valor) || 0), 0);
 function finPendentesVencidas(f, hoje = diaChave()) {
   return f.transacoes.filter(t => t.status === "pendente" &&
     !t.objetivoId && t.dataVencimento < hoje)
@@ -9189,7 +9198,8 @@ function finLivreMes(f, mes) {
     const ref = t.status === "pendente" ? t.dataVencimento : finDataEfetivacao(t);
     if (ref > fimMes) continue;
     if (t.status !== "pendente" && finDataEfetivacao(t) <= agg.hoje) continue;
-    if (t.tipo === "despesa" && (!t.contaId || agg.idsResumo.has(t.contaId)))
+    if (t.tipo === "despesa" && (!t.contaId || agg.idsResumo.has(t.contaId) ||
+        finEhCartao(f, t.contaId)))
       comprometido += t.valor;
     else if (t.tipo === "transferencia" && agg.idsResumo.has(t.contaId) &&
         !agg.idsResumo.has(t.contaDestinoId)) comprometido += t.valor;
@@ -9207,7 +9217,8 @@ function finLivreDetalhe(f, mes) {
     const ref = t.status === "pendente" ? t.dataVencimento : finDataEfetivacao(t);
     if (ref > fimMes) continue;
     if (t.status !== "pendente" && finDataEfetivacao(t) <= agg.hoje) continue;
-    if (t.tipo === "despesa" && (!t.contaId || agg.idsResumo.has(t.contaId)))
+    if (t.tipo === "despesa" && (!t.contaId || agg.idsResumo.has(t.contaId) ||
+        finEhCartao(f, t.contaId)))
       itens.push({ rotulo: t.descricao || "Despesa", valor: t.valor, data: ref });
     else if (t.tipo === "transferencia" && agg.idsResumo.has(t.contaId) &&
         !agg.idsResumo.has(t.contaDestinoId))
@@ -10006,7 +10017,7 @@ function telaFinResumo() {
             ${finLogoHTML(c)}
             <span class="fin-conta-texto"><span class="fin-conta-nome">${esc(c.nome)}</span>
             <span class="fin-conta-tipo">${esc(c.tipo)}${c.ignorarTotais ? " · fora dos totais" : ""}</span></span>
-            <strong>${cfg.privadoAtivo ? mascara(finSaldoConta(f, c)) : finNumHTML("conta-" + c.id, finSaldoConta(f, c), "brl-neg")}</strong>
+            <strong>${cfg.privadoAtivo ? mascara(c.tipo === "Cartão" ? finFaturaCartao(f, c) : finSaldoConta(f, c)) : finNumHTML("conta-" + c.id, c.tipo === "Cartão" ? finFaturaCartao(f, c) : finSaldoConta(f, c), "brl-neg")}</strong>
           </button>`);
         /* transação sem conta entra no saldo: aparece pra soma fechar */
         if (Math.abs(semConta) > 0.004) linhas.push(`
@@ -10315,7 +10326,10 @@ function telaFinContas() {
             ? " · conferido " + c.conferidoEm : ""}</span></span>
         <span class="fin-conta-valores">${f.configResumo.privadoAtivo
           ? `<span class="fin-valor">R$ •••</span>`
-          : finValorHTML(finSaldoConta(f, c), "", "conta-" + c.id)}
+          : c.tipo === "Cartão"
+            ? finValorHTML(finFaturaCartao(f, c), "", "fatura-" + c.id) +
+              `<span class="fin-conta-previsto">Fatura${c.limite ? " · disponível " + finRS(Math.max(0, c.limite - finFaturaCartao(f, c))) : ""}${c.vencimentoDia ? " · vence dia " + c.vencimentoDia : ""}</span>`
+            : finValorHTML(finSaldoConta(f, c), "", "conta-" + c.id)}
           ${!c.arquivada && !f.configResumo.privadoAtivo &&
             finSaldoPrevistoConta(f, c) !== finSaldoConta(f, c)
             ? `<span class="fin-conta-previsto">Previsto ${finNumHTML("previsto-conta-" + c.id, finSaldoPrevistoConta(f, c), "brl-neg")}</span>` : ""}</span>
@@ -10337,6 +10351,10 @@ function telaFinContas() {
   $("#fin-contas-saldo").addEventListener("click", () => {
     const atual = financas(), pat = finPatrimonio(atual);
     finAbrirComposicao("Saldo", [
+      ...finLinhasSaldo(atual),
+      ...atual.contas.filter(c => c.tipo === "Cartão" && !c.arquivada)
+        .map(c => finLinhaValor("Fatura aberta · " + c.nome + " · não soma",
+          -finFaturaCartao(atual, c))),
       finLinhaValor("Livre", pat.saldo),
       finLinhaValor("Objetivos", pat.objetivos),
       finLinhaValor("Investimentos", pat.investimentos),
@@ -10359,7 +10377,7 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
   let logo = conta ? (finLogoDaConta(conta) || [])[0] || "" : "";
   let incluirResumo = conta ? conta.incluirResumo : true;
   let ignorarTotais = conta ? !!conta.ignorarTotais : false;
-  const tipos = ["Corrente", "Poupança", "Investimento", "Dinheiro", "Outro"];
+  const tipos = ["Corrente", "Poupança", "Cartão", "Investimento", "Dinheiro", "Outro"];
   abrirFolha(`
     <div class="folha-topo">
       <div><div class="kick">Finanças · Contas</div>
@@ -10391,6 +10409,14 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
         <button data-valor="fora-totais" class="${ignorarTotais ? "on" : ""}">Fora dos totais</button>
         <button data-valor="fora-resumo" class="${!incluirResumo && !ignorarTotais ? "on" : ""}">Fora do Resumo</button>
       </div><p class="fin-sub" id="fc-visibilidade-nota"></p></div>
+      <div class="form-dupla fc-mais-bloco" ${conta ? "" : "hidden"}>
+        <div><label for="fc-limite">Limite do cartão</label>
+          <input id="fc-limite" inputmode="decimal" autocomplete="off"
+            value="${conta && conta.limite ? brl(conta.limite) : ""}"></div>
+        <div><label for="fc-vencimento">Vencimento (dia)</label>
+          <input id="fc-vencimento" inputmode="numeric" autocomplete="off"
+            value="${conta && conta.vencimentoDia ? conta.vencimentoDia : ""}"></div>
+      </div>
       <div class="form-dupla">
       <div><label for="fc-saldo">Saldo inicial</label>
         <input id="fc-saldo" inputmode="decimal" autocomplete="off"
@@ -10508,6 +10534,9 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
       if (!nome) { toast("Informe o nome."); return; }
       if (!isFinite(saldoInicial)) { toast("Informe o saldo inicial."); return; }
       const saldoInicialData = finParseData($("#fc-saldo-data").value) || diaChave();
+      const limite = parseValor($("#fc-limite").value) || 0;
+      const vencimentoDia = Math.min(31, Math.max(0,
+        parseInt($("#fc-vencimento").value, 10) || 0));
       const atual = financas();
       let ajuste = 0;
       if (conta) {
@@ -10520,7 +10549,7 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
           const temMovimento = atual.transacoes.some(t =>
             t.contaId === id || t.contaDestinoId === id);
           Object.assign(c, { nome, tipo, logo, agencia, numeroConta,
-            incluirResumo, ignorarTotais, saldoInicialData });
+            incluirResumo, ignorarTotais, saldoInicialData, limite, vencimentoDia });
           delete c.valorPatrimonial;
           if (diff && temMovimento) {
             ajuste = diff;
@@ -10540,7 +10569,8 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
           } else c.saldoInicial = saldoInicial;
         }
       } else atual.contas.push({ id: uid(), nome, tipo, logo, agencia, numeroConta, saldoInicial,
-        saldoInicialData, incluirResumo, ignorarTotais, arquivada: false, padrao: false });
+        saldoInicialData, incluirResumo, ignorarTotais, limite, vencimentoDia,
+        arquivada: false, padrao: false });
       salvarFinancas(atual);
       fecharFolha();
       toast(conta ? "Conta salva." : "Conta criada.",
@@ -12189,7 +12219,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
                 <input id="sub-conta-numero" autocomplete="off" aria-label="Conta corrente">
               </div></div>` +
             subRotuloHTML("Tipo") +
-            subGrupoHTML(["Corrente", "Poupança", "Investimento", "Dinheiro", "Outro"]
+            subGrupoHTML(["Corrente", "Poupança", "Cartão", "Investimento", "Dinheiro", "Outro"]
               .map(t => [t, t]), tipoConta, "sub-conta-tipo") +
             `<button type="button" class="salvar dock-data-pronto" data-sub-conta-criar>Criar conta</button>`;
         };
@@ -13319,6 +13349,17 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
             "Já foram reembolsados R$ " + brl(ligado) + " desta despesa."); return;
         }
       }
+      let vencimentoCartao = "";
+      if (!trans && tipo === "despesa" && finEhCartao(atual, contaId)) {
+        status = "pendente";
+        const contaCartao = atual.contas.find(c => c.id === contaId);
+        const diaV = contaCartao && contaCartao.vencimentoDia;
+        if (diaV) {
+          const [a, m, d] = data.split("-").map(Number);
+          const mesV = d <= diaV ? m : m + 1;
+          vencimentoCartao = `${a + Math.floor((mesV - 1) / 12)}-${String(((mesV - 1) % 12) + 1).padStart(2, "0")}-${String(Math.min(diaV, 28)).padStart(2, "0")}`;
+        }
+      }
       const agora = new Date();
       const horaAgora = String(agora.getHours()).padStart(2, "0") + ":" +
         String(agora.getMinutes()).padStart(2, "0");
@@ -13330,7 +13371,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
         comprovante,
         data, hora, dataLancamento,
         horaLancamento: trans ? trans.horaLancamento : horaAgora,
-        dataVencimento: data,
+        dataVencimento: vencimentoCartao || data,
         dataEfetivacao: status === "efetivada"
           ? (dataEfetivacao || data) : dataEfetivacao,
         horaEfetivacao: status === "efetivada" ? (hora || horaAgora) : "",
@@ -15304,6 +15345,8 @@ function telaCopiaLocal() {
       <button class="atu-botao forte" id="copia-guardar">Guardar agora</button>
       <button class="atu-botao" id="copia-ensaiar">Testar restauração</button>
       <button class="atu-botao" id="copia-restaurar">Restaurar cópia local</button>
+      <button class="atu-botao" id="copia-exportar-financas">Exportar finanças (CSV)</button>
+      <button class="atu-botao" id="copia-exportar-tarefas">Exportar tarefas (CSV)</button>
     </div>`;
   const status = $("#copia-status");
   $("#copia-guardar").addEventListener("click", () => {
@@ -15323,6 +15366,34 @@ function telaCopiaLocal() {
       : "Ensaio reprovado · " + r.problemas.join(" · ");
     registrarErro(r.ok ? "ensaio-restauracao-ok" : "ensaio-restauracao-falha",
       r.ok ? r.colecoes.map(c => c.nome).join(",") : r.problemas.join(";"));
+  });
+  const baixarCSV = (nome, linhas) => {
+    const csv = "\ufeff" + linhas.map(l => l.map(v =>
+      '"' + String(v ?? "").replace(/"/g, '""') + '"').join(";")).join("\r\n");
+    const arquivo = new File([csv], nome, { type: "text/csv" });
+    if (navigator.canShare && navigator.canShare({ files: [arquivo] }))
+      navigator.share({ files: [arquivo], title: nome }).catch(() => {});
+    else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(arquivo); a.download = nome; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
+    toast("Exportação pronta.", nome);
+  };
+  $("#copia-exportar-financas").addEventListener("click", () => {
+    const f = financas();
+    baixarCSV("synapse-financas.csv",
+      [["data", "tipo", "descricao", "valor", "conta", "categoria", "status"],
+       ...f.transacoes.map(t => [t.data, t.tipo, t.descricao, t.valor,
+         finContaNome(f, t.contaId),
+         (f.categorias.find(c => c.id === t.categoriaId) || {}).nome || "",
+         t.status])]);
+  });
+  $("#copia-exportar-tarefas").addEventListener("click", () => {
+    baixarCSV("synapse-tarefas.csv",
+      [["titulo", "data", "hora", "fim", "lista", "feito", "prioridade"],
+       ...tarefas().map(t => [t.titulo, t.data, t.hora, t.fim,
+         nomeLista(t.lista), t.feito ? "sim" : "não", t.prioridade])]);
   });
   let restaurarArmado = false;
   $("#copia-restaurar").addEventListener("click", ev => {
