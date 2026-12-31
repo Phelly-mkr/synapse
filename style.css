@@ -5196,3 +5196,146 @@ body.teclado-aberto .seletor-painel .salvar{bottom:8px}
 #app>.lista,#tk-lista-box>.lista{justify-content:flex-start}
 #app>.lista>.item,#tk-lista-box>.lista>.item{flex:1 1 auto;align-content:center}
 #app>.lista>.item.tarefa-item,#tk-lista-box>.lista>.item.tarefa-item{align-items:center}
+
+/* ===== v145 composição: bloco agrupado, nunca espalhado =====
+   Causa das fotos 31/12 09:34: a varredura v144 distribuiu o espaço
+   (space-between no menu, item flex:1 esticado nas listas, folha de
+   tarefa com altura fixa e PRONTO empurrado por margin-top:auto).
+   Regra permanente: conteúdo curto agrupa com altura natural e
+   centra como bloco (margin-block:auto, seguro em overflow);
+   vão entre blocos vizinhos nunca vira buraco. */
+#drawer .drawer-inner{justify-content:safe center;padding:48px 0}
+#folha.dock-tarefa,#folha.dock-listas{height:auto;
+  max-height:min(92dvh,calc(100dvh - var(--kb,0px) - 20px))}
+#folha.dock-tarefa #folha-conteudo,
+#folha.dock-listas #folha-conteudo{min-height:0}
+#folha.dock-tarefa .tf-salvar{margin-top:20px}
+#folha.dock-listas #l-criar{margin-top:20px}
+#app>.lista,#tk-lista-box>.lista,#fin-resultado,#app>.fin-secao{
+  flex:0 1 auto!important;justify-content:flex-start;margin-block:auto}
+#app>.lista>.item,#tk-lista-box>.lista>.item{flex:none;align-content:normal}
+#app>.lista>.item.tarefa-item,
+#tk-lista-box>.lista>.item.tarefa-item{align-items:baseline}
+#app.home .home-blocos{flex:0 1 auto;justify-content:flex-start;
+  margin-top:auto;margin-bottom:auto}
+#app.home .home-widgets{flex:none;align-content:start}
+.config-lista-raiz{flex:0 1 auto!important;margin-block:auto}
+.config-lista-raiz .config-item{flex:none;min-height:64px}
+.atu-acoes{margin-top:24px}
+#app.atu-tela #diag-status{margin-top:24px}
+/* synapse-conteudo:145 */
+
+/* v145 rodada 2 (bateria 100): grupo inteiro centra junto.
+   Centrar só a lista separava do cabeçalho (vão 191–299 medido).
+   #app safe center: curto centra como grupo, longo volta ao topo
+   e rola. Vazios compostos com altura natural, sem crescer. */
+#app{justify-content:safe center}
+#app>.lista,#tk-lista-box>.lista,#fin-resultado,#app>.fin-secao,
+.config-lista-raiz{margin-block:0}
+#app.home .home-blocos{margin-top:0;margin-bottom:0}
+#tk-lista-box{flex:none!important}
+.tk-vazio,#app>.tk-vazio{flex:none;min-height:0;justify-content:flex-start;
+  padding:28px 12px}
+#app>.vazio-composto,#app>.objetivo-vazio{flex:none!important;min-height:0;
+  justify-content:flex-start;padding:28px 12px}
+.fin-secao:has(>.vazio),#fin-cat-resultado{flex:none!important}
+.fin-secao>.vazio,#fin-cat-resultado>.vazio,#fin-resultado>.vazio{
+  flex:none;min-height:0;padding:24px 12px}
+:root{--pop:cubic-bezier(.32,.72,.24,1)}
+.sub-arvore{transition:none}
+
+/* v145 rodada 3 (bateria): vazios e Atualizações sem vão interno,
+   dia fora do mês legível. */
+.tk-vazio{padding:14px 12px;gap:10px}
+#app>.vazio-composto,#app>.objetivo-vazio{padding:14px 12px;gap:10px}
+.vazio-composto .vazio-simbolo{width:56px;height:56px;font-size:24px}
+.atu-acoes{margin-top:16px}
+#app.atu-tela #diag-status{margin-top:16px}
+.cal-mes-dia.fora{color:#757575}
+#folha.dock-listas .lista-item{padding-top:10px;padding-bottom:10px}
+#app.atu-tela #diag-status:empty{display:none}
+.atu-trilho{margin-top:8px}
+.atu-acoes{padding-top:0}
+.cal-vazio{color:#757575}
+
+/* v145 rodada 4 (foto conferida): Configurações no fluxo do menu,
+   logo abaixo dos grupos — não absoluto no fundo da tela. */
+#drawer{justify-content:safe center}
+#drawer .drawer-inner{flex:none;max-height:calc(100dvh - 150px);
+  justify-content:flex-start;padding:0}
+#drawer .config-link{position:static;margin-top:26px;align-self:flex-start}
+
+/* v145 rodada 5 (suíte T2): tela ancorada no topo é o contrato
+   (geometria-respiro/vazio). Centrar a tela inteira reprovou.
+   Grupo agrupado vale menu/pop-up; tela: conteúdo natural no topo,
+   vazio composto preenche o restante até o FAB. */
+#app{justify-content:flex-start}
+#app.home .home-blocos{margin-top:auto;margin-bottom:auto}
+#app>.lista,#tk-lista-box>.lista,#fin-resultado,#app>.fin-secao,
+.config-lista-raiz{flex:1 1 auto!important;justify-content:flex-start}
+#tk-lista-box{flex:1 1 auto!important}
+.tk-vazio,#app>.tk-vazio{flex:1 1 auto;justify-content:center;padding:28px 12px}
+#app>.vazio-composto,#app>.objetivo-vazio{flex:1 1 auto!important;
+  justify-content:center;padding:28px 12px}
+.fin-secao:has(>.vazio),#fin-cat-resultado{flex:1 1 auto!important}
+.fin-secao>.vazio,#fin-cat-resultado>.vazio,#fin-resultado>.vazio{
+  flex:1 1 auto;justify-content:center}
+#app.atu-tela .atu-versao{flex:none!important}
+#app>.lista{flex:none!important}
+#app>.lista.config-lista-raiz{flex:1 1 auto!important}
+
+/* v145 repaginação pop-up tarefa (foto: feio, campo invisível,
+   chip tracejado, faixa cinza sobre o PRONTO). Identidade mantida:
+   preto sólido, Manrope, raio 36, sem sombra/vidro/elástico. */
+#folha.dock-tarefa{background:#050505;border-color:#262626;
+  padding:26px 24px calc(22px + env(safe-area-inset-bottom,0px))}
+#folha.dock-tarefa .dock-k{color:#a8a8a8;font-size:11px;
+  letter-spacing:.22em;font-weight:600}
+#folha.dock-tarefa .tf-titulo{margin-top:14px;min-height:56px;
+  padding:8px 0 12px;font-size:30px;font-weight:300;line-height:1.15;
+  border-bottom:1px solid #3a3a3a!important}
+#folha.dock-tarefa .tf-titulo:focus{border-bottom-color:#fff!important}
+#folha.dock-tarefa .tf-chips{gap:8px;margin-top:20px}
+#folha.dock-tarefa .tf-chip{min-height:48px;padding:12px 16px;
+  border:1px solid #2e2e2e;border-radius:16px;background:#101010}
+#folha.dock-tarefa .tf-chip .tf-chip-valor{font-size:15px;color:#f2f2f2;
+  font-weight:500}
+#folha.dock-tarefa .tf-chip[data-tf-mais]{border-style:solid;
+  border-color:#2e2e2e;color:#a8a8a8;background:transparent}
+#folha.dock-tarefa .tf-chip.on{background:#fff;border-color:#fff}
+#folha.dock-tarefa .tf-chip.on .tf-chip-valor{color:#000}
+#folha.dock-tarefa .dock-linhas{margin-top:20px;
+  border-top:1px solid #1c1c1c}
+#folha.dock-tarefa .dock-linha{padding:16px 2px;font-size:16px;
+  border-bottom:1px solid #1c1c1c}
+#folha.dock-tarefa .dock-linha span{color:#a8a8a8}
+#folha.dock-tarefa .dock-linha strong{color:#fff;font-weight:500}
+#folha.dock-tarefa .tf-check{margin-top:6px}
+#folha.dock-tarefa .tf-check-topo{padding:14px 2px 4px;color:#a8a8a8;
+  font-size:13px;letter-spacing:.08em;text-transform:uppercase;
+  font-weight:600}
+#folha.dock-tarefa .tf-add-item{width:100%;min-height:52px;margin-top:8px;
+  padding:0 16px;border:1px solid #2e2e2e;border-radius:16px;
+  background:#101010;color:#fff;font-size:15px;font-weight:500;
+  text-align:left}
+#folha.dock-tarefa .tf-add-item:active{background:#fff;color:#000}
+#folha.dock-tarefa .tf-salvar{margin-top:22px;min-height:60px;
+  border-radius:20px!important;font-size:17px;font-weight:700;
+  letter-spacing:.14em}
+#folha.dock-tarefa .tf-salvar::before{display:none}
+#folha.dock-tarefa .acoes{margin-top:14px}
+#folha.dock-tarefa .tf-titulo{background:#101010;border:1px solid #2e2e2e!important;
+  border-radius:16px;padding:16px;min-height:64px;box-sizing:border-box}
+#folha.dock-tarefa .tf-titulo:focus{border-color:#fff!important}
+
+/* v145 rodada 6 (correção dele 31/12 10:14): Configurações é
+   discreta e fica ancorada embaixo do menu — não sobe junto dos
+   grupos. Grupos agrupados no topo, sem espalhar pelo meio;
+   o vão entre Finanças e Configurações é a âncora, não buraco. */
+#drawer{justify-content:flex-start;
+  padding-top:calc(64px + env(safe-area-inset-top,0px));
+  padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+#drawer .drawer-inner{flex:0 1 auto;min-height:0;overflow-y:auto;
+  max-height:none;justify-content:flex-start;padding:0}
+#drawer .config-link{position:static;flex:none;margin-top:auto;
+  align-self:flex-start;padding-top:18px}
