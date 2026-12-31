@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:136 */
-const VERSAO_INSTALADA = 136;
+/* SYNAPSE_VERSAO:137 */
+const VERSAO_INSTALADA = 137;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -21,6 +21,8 @@ let entradaHomeJaTocou = false;
    sobrescrita. Diagnóstico nunca guarda chave, token nem conteúdo. */
 const COLECOES_SYNAPSE = ["tarefas", "listas-tarefas", "habitos", "journal",
   "objetivos", "capturas", "home-blocos", "financas"];
+/* backup inclui modelos (dado da UI); sync não, até o schema aceitar */
+const COLECOES_BACKUP = [...COLECOES_SYNAPSE, "modelos-tarefas"];
 function sanitizarDiagnostico(txt) {
   return String(txt ?? "")
     .replace(/https?:\/\/\S+/gi, "[url]")
@@ -78,12 +80,15 @@ const store = {
     } catch {
       /* ilegível não vira "vazio" calado: cru vai para quarentena
          (não sobrescreve quarentena anterior diferente) e ele é avisado */
-      const marca = k + ":" + v.length;
+      const marca = k + ":" + _checksumTexto(v);
       if (!_quarentenaAvisada.has(marca)) {
         _quarentenaAvisada.add(marca);
         try {
           const q = localStorage.getItem("synapse:quarentena:" + k);
-          if (q !== v) localStorage.setItem("synapse:quarentena:" + k, v);
+          if (q === null) localStorage.setItem("synapse:quarentena:" + k, v);
+          else if (q !== v)
+            localStorage.setItem("synapse:quarentena:" + k + ":" +
+              _checksumTexto(v), v);
         } catch {}
         registrarErro("dado-local-ilegivel", k);
         avisarFalha("Um dado guardado neste aparelho estava ilegível.",
@@ -125,38 +130,56 @@ function _checksumTexto(txt) {
 }
 function _montarSnapshot(motivo) {
   const dados = {};
-  for (const k of COLECOES_SYNAPSE) {
+  for (const k of COLECOES_BACKUP) {
     const cru = localStorage.getItem("synapse:" + k);
     if (cru !== null) dados[k] = cru;
   }
   return { quando: Date.now(), motivo: String(motivo).slice(0, 60),
     versao: VERSAO_INSTALADA, checksum: _checksumTexto(JSON.stringify(dados)), dados };
 }
+function _slotSnapshot(motivo) {
+  return motivo === "manual" ? "synapse:snapshot-manual" : "synapse:snapshot";
+}
+function _lerSnapshot(slot) {
+  try {
+    const snap = JSON.parse(localStorage.getItem(slot) || "null");
+    return (snap && snap.dados && typeof snap.dados === "object" &&
+      Object.keys(snap.dados).length) ? snap : null;
+  } catch { return null; }
+}
+function _snapshotMaisRecente() {
+  /* manual manda: automática posterior (ex.: já sem uma coleção)
+     nunca substitui a cópia que ele guardou de propósito */
+  return _lerSnapshot("synapse:snapshot-manual") ||
+    _lerSnapshot("synapse:snapshot");
+}
 function snapshotLocal(motivo) {
   try {
-    const anterior = localStorage.getItem("synapse:snapshot");
     const snap = _montarSnapshot(motivo);
-    if (anterior) localStorage.setItem("synapse:snapshot-anterior", anterior);
-    localStorage.setItem("synapse:snapshot", JSON.stringify(snap));
+    if (!Object.keys(snap.dados).length) return { ok: false, vazia: true };
+    const slot = _slotSnapshot(motivo);
+    const anterior = localStorage.getItem(slot);
+    localStorage.setItem(slot, JSON.stringify(snap));
+    if (anterior && slot === "synapse:snapshot") {
+      try { localStorage.setItem("synapse:snapshot-anterior", anterior); }
+      catch {}
+    }
     return { ok: true, quando: snap.quando, colecoes: Object.keys(snap.dados) };
   } catch (e) {
     registrarErro("snapshot", motivo + ": " + (e && e.name || "quota"));
     return { ok: false };
   }
 }
-function infoSnapshot() {
-  try {
-    const snap = JSON.parse(localStorage.getItem("synapse:snapshot") || "null");
-    if (!snap || !snap.dados) return null;
-    return { quando: snap.quando, motivo: snap.motivo,
-      colecoes: Object.keys(snap.dados),
-      integro: snap.checksum === _checksumTexto(JSON.stringify(snap.dados)) };
-  } catch { return null; }
+function infoSnapshot(slot) {
+  const snap = slot ? _lerSnapshot(slot) : _snapshotMaisRecente();
+  if (!snap) return null;
+  return { quando: snap.quando, motivo: snap.motivo,
+    colecoes: Object.keys(snap.dados),
+    integro: snap.checksum === _checksumTexto(JSON.stringify(snap.dados)) };
 }
 function restaurarSnapshot() {
-  let snap = null;
-  try { snap = JSON.parse(localStorage.getItem("synapse:snapshot") || "null"); } catch {}
-  if (!snap || !snap.dados ||
+  const snap = _snapshotMaisRecente();
+  if (!snap ||
       snap.checksum !== _checksumTexto(JSON.stringify(snap.dados))) {
     registrarErro("restaurar", "snapshot ausente ou checksum não confere");
     avisarFalha("A cópia local não passou na conferência.", "Nada foi restaurado.");
@@ -165,7 +188,7 @@ function restaurarSnapshot() {
   for (const [k, cru] of Object.entries(snap.dados)) {
     let valor;
     try { valor = JSON.parse(cru); } catch { valor = undefined; }
-    if (!COLECOES_SYNAPSE.includes(k) || !colecaoValida(k, valor)) {
+    if (!COLECOES_BACKUP.includes(k) || !colecaoValida(k, valor)) {
       registrarErro("restaurar", "coleção inválida no snapshot: " + k);
       avisarFalha("A cópia local tem uma coleção inválida.", "Nada foi restaurado.");
       return false;
@@ -182,6 +205,9 @@ function restaurarSnapshot() {
   }
   const gravadas = [];
   try {
+    for (const k of COLECOES_BACKUP)
+      if (!(k in snap.dados)) { localStorage.removeItem("synapse:" + k);
+        _storeCache.delete(k); }
     for (const [k, cru] of Object.entries(snap.dados)) {
       localStorage.setItem("synapse:" + k, cru);
       _storeCache.delete(k);
@@ -252,7 +278,7 @@ function importarCopiaLocal(obj) {
   if (!entradas.length)
     return { ok: false, motivo: "A cópia está vazia; nada foi importado." };
   for (const [k, valor] of entradas) {
-    if (!COLECOES_SYNAPSE.includes(k) || !colecaoValida(k, valor)) {
+    if (!COLECOES_BACKUP.includes(k) || !colecaoValida(k, valor)) {
       registrarErro("importar", "coleção inválida no arquivo: " + k);
       return { ok: false, motivo: "A cópia tem uma coleção inválida (" + k + "). Nada foi importado." };
     }
@@ -265,6 +291,9 @@ function importarCopiaLocal(obj) {
   }
   const gravadas = [];
   try {
+    for (const k of COLECOES_BACKUP)
+      if (!(k in obj.dados)) { localStorage.removeItem("synapse:" + k);
+        _storeCache.delete(k); }
     for (const [k, valor] of entradas) {
       localStorage.setItem("synapse:" + k, JSON.stringify(valor));
       _storeCache.delete(k); gravadas.push(k);
@@ -288,7 +317,7 @@ function importarCopiaLocal(obj) {
    com comprovante grande, duplicar estouraria a quota e perderia dado) */
 function snapshotAutomaticoSePreciso() {
   try {
-    const snap = infoSnapshot();
+    const snap = infoSnapshot("synapse:snapshot");
     if (snap && Date.now() - snap.quando < 24 * 60 * 60 * 1000) return;
     if (usoLocalBytes() > 2000000) return;
     snapshotLocal("automatica");
@@ -339,9 +368,7 @@ function salvarPreferenciasNotificacao(parcial) {
    É a prova de que o backup presta antes do dia em que ele importa:
    checksum, forma de cada coleção e contagem do que voltaria. */
 function ensaioRestauracaoSnapshot() {
-  let snap = null;
-  try { snap = JSON.parse(localStorage.getItem("synapse:snapshot") || "null"); }
-  catch {}
+  const snap = _snapshotMaisRecente();
   if (!snap || !snap.dados || typeof snap.dados !== "object")
     return { ok: false, problemas: ["nenhuma cópia guardada"], colecoes: [] };
   const problemas = [];
@@ -351,7 +378,7 @@ function ensaioRestauracaoSnapshot() {
   for (const [k, cru] of Object.entries(snap.dados)) {
     let valor;
     try { valor = JSON.parse(cru); } catch { valor = undefined; }
-    if (!COLECOES_SYNAPSE.includes(k) || !colecaoValida(k, valor)) {
+    if (!COLECOES_BACKUP.includes(k) || !colecaoValida(k, valor)) {
       problemas.push(k + " inválida");
       continue;
     }
@@ -556,8 +583,7 @@ function abrirBuscaGlobal() {
   abrirFolha(`
     <div class="dock-k">Buscar</div>
     <div class="busca-global-caixa">
-      <input id="busca-global" class="busca" type="search" autocomplete="off" aria-label="Buscar"
-         aria-label="Buscar em tudo">
+      <input id="busca-global" class="busca" type="search" autocomplete="off" aria-label="Buscar em tudo">
     </div>
     <div id="busca-global-resultados" class="busca-global-resultados"></div>`, () => {
     const campo = $("#busca-global"), caixa = $("#busca-global-resultados");
@@ -1045,6 +1071,11 @@ window.__synapseVoltar = () => {
     return true;
   }
   if (drawer.classList.contains("on")) { fecharMenu(); return true; }
+  if (typeof finModoLote !== "undefined" && finModoLote &&
+      rotaNormalizadaVoltar() === "financas/transacoes") {
+    finModoLote = false; finLoteSel.clear(); telaFinTransacoes();
+    return true;
+  }
   /* Home em edição é camada: escolher widget > editar > Home */
   if (rotaNormalizadaVoltar() === "home" && homeEscolhendo) {
     homeEscolhendo = false; homeBuscaWidget = ""; telaHome();
@@ -1646,6 +1677,7 @@ function abrirMenu() {
   else expandirGrupo(area === "financas" ? "financas" : "rotina", true);
   promover(drawer, "transform", TEMPO_ABRIR + 80); promover(scrim, "opacity", TEMPO_ABRIR + 80);
   drawer.classList.add("on"); drawer.setAttribute("aria-hidden", "false");
+  $("#handle").setAttribute("aria-expanded", "true"); $("#handle").setAttribute("aria-label", "Fechar menu");
   scrim.hidden = false; requestAnimationFrame(() => scrim.classList.add("on"));
   requestAnimationFrame(() => requestAnimationFrame(() =>
     drawer.classList.remove("sem-animar-grupo")));
@@ -1663,6 +1695,7 @@ function fecharMenu(depois) {
   promover(drawer, "transform", TEMPO_FECHO_MENU + 80);
   promover(scrim, "opacity", TEMPO_FECHO_MENU + 80);
   drawer.classList.remove("on"); drawer.setAttribute("aria-hidden", "true");
+  $("#handle").setAttribute("aria-expanded", "false"); $("#handle").setAttribute("aria-label", "Abrir menu");
   scrim.classList.remove("on");
   aoTerminarTransicao(drawer, "transform", TEMPO_FECHO_MENU, () => {
     if (drawer.classList.contains("on")) return;
@@ -2672,8 +2705,11 @@ function arvoreTarefasHTML(todas) {
   }
   const recolhidas = tarefasRecolhidas();
   let idx = 0;
+  const visitados = new Set();
   function ramo(t, nivel) {
-    const filhas = filhasDe(todas, t.id).filter(f => incluidas.has(f.id) && !(temporal && combinamIds.has(f.id) && !combinamIds.has(t.id)));
+    if (visitados.has(t.id)) return "";
+    visitados.add(t.id);
+    const filhas = filhasDe(todas, t.id).filter(f => incluidas.has(f.id) && !visitados.has(f.id) && !(temporal && combinamIds.has(f.id) && !combinamIds.has(t.id)));
     let html = itemTarefaHTML(t, idx++, todas, nivel, { arvore: true, temFilhas: filhas.length > 0, recolhida: recolhidas.has(t.id), maeRef: temporal && !!t.pai });
     if (filhas.length) {
       html += `<div class="sub-arvore${recolhidas.has(t.id) ? " fechada" : ""}" data-sub-arvore="${esc(t.id)}"><div class="sub-arvore-inner">` +
@@ -2681,9 +2717,16 @@ function arvoreTarefasHTML(todas) {
     }
     return html;
   }
+  const emCiclo = t => { const v = new Set(); let a = t;
+    while (a && a.pai && mapa.has(a.pai)) { if (v.has(a.pai)) return true;
+      v.add(a.id); a = mapa.get(a.pai); } return false; };
   const raizes = ordenarTarefas(todas.filter(t => incluidas.has(t.id) &&
-    (!t.pai || !incluidas.has(t.pai) || !mapa.has(t.pai) || (temporal && combinamIds.has(t.id) && !combinamIds.has(t.pai)))));
-  return { html: raizes.map(t => ramo(t, 0)).join(""), total: incluidas.size };
+    (!t.pai || !incluidas.has(t.pai) || !mapa.has(t.pai) || emCiclo(t) || (temporal && combinamIds.has(t.id) && !combinamIds.has(t.pai)))));
+  let html = raizes.map(t => ramo(t, 0)).join("");
+  /* ciclo/órfão que escapou da raiz nunca some da tela */
+  for (const t of ordenarTarefas(todas.filter(x => incluidas.has(x.id) && !visitados.has(x.id))))
+    html += ramo(t, 0);
+  return { html, total: incluidas.size };
 }
 
 /* recorrente ocorre nos dias seguintes mesmo antes de concluir a de hoje:
@@ -4651,11 +4694,17 @@ function habitos() {
   const lista = store.get("habitos", []);
   return (Array.isArray(lista) ? lista : []).filter(h => h && typeof h === "object").map(h => {
     const registros = (h.registros && typeof h.registros === "object" && !Array.isArray(h.registros)) ? h.registros : {};
-    (h.feitos || []).forEach(d => { if (!(d in registros)) registros[d] = 1; });
+    (Array.isArray(h.feitos) ? h.feitos : []).forEach(d => { if (!(d in registros)) registros[d] = 1; });
     const norm = Object.assign({
       id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5, 6, 0],
       vezesSemana: 3, metaQtd: 1, passoQtd: 0, unidade: "", lembrete: "", lembretes: [], arquivado: false, criado: diaChave()
     }, h, { registros });
+    norm.dias = (Array.isArray(norm.dias) ? norm.dias : [1,2,3,4,5,6,0])
+      .map(Number).filter(d => d >= 0 && d <= 6);
+    if (!["diaria","dias","vezes"].includes(norm.freqTipo)) norm.freqTipo = "diaria";
+    norm.metaQtd = Math.max(0, Number(norm.metaQtd) || 1);
+    norm.vezesSemana = Math.min(7, Math.max(1, Number(norm.vezesSemana) || 3));
+    norm.nome = String(norm.nome || ""); norm.unidade = String(norm.unidade || "");
     norm.lembretes = lembretesHabito(norm);
     norm.lembrete = norm.lembretes[0] || "";
     if (!Array.isArray(norm.lembretesDisparados)) norm.lembretesDisparados = [];
@@ -5014,7 +5063,7 @@ function telaHabitos() {
 }
 function abrirHabito(id = "", aoMudar = telaHabitos) {
   const existente = id ? habitos().find(h => h.id === id) : null;
-  const h = existente || { id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5], vezesSemana: 3, metaQtd: 1, passoQtd: 0, unidade: "", lembrete: "", registros: {}, arquivado: false, criado: diaChave() };
+  const h = existente || { id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5, 6, 0], vezesSemana: 3, metaQtd: 1, passoQtd: 0, unidade: "", lembrete: "", registros: {}, arquivado: false, criado: diaChave() };
   const nomesDias = [[1, "seg"], [2, "ter"], [3, "qua"], [4, "qui"], [5, "sex"], [6, "sáb"], [0, "dom"]];
   let lembretesH = lembretesHabito(h);
   let horaNova = "08:00";
@@ -5358,8 +5407,10 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
    devolve null e a tela diz o limite em vez de botão morto. */
 function estadoNotificacoes() {
   try {
-    if (window.SynapseAndroid && SynapseAndroid.estadoPermissoes)
-      return JSON.parse(SynapseAndroid.estadoPermissoes());
+    if (window.SynapseAndroid && SynapseAndroid.estadoPermissoes) {
+      const e = JSON.parse(SynapseAndroid.estadoPermissoes());
+      return (e && typeof e === "object" && "notificacao" in e) ? e : null;
+    }
   } catch {}
   return null;
 }
@@ -5472,7 +5523,7 @@ function montarLembretesAgendados() {
         const dia = somarDias(t.dataVencimento, -pref.financasDiasAntes);
         const disparar = new Date(`${dia}T${pref.financasHora}:00`).getTime();
         if (disparar > agora && disparar < limite)
-          itens.push({ quando: disparar, titulo: t.titulo || "Vencimento",
+          itens.push({ quando: disparar, titulo: t.descricao || t.titulo || "Vencimento",
             sub: "vence " + fmtData(t.dataVencimento), tipo: "financa",
             itemId: t.id, persistente: pref.persistenteFinancas,
             adiarMin: pref.adiarMin });
@@ -5483,9 +5534,18 @@ function montarLembretesAgendados() {
 }
 function agendarAlarmesNativos() {
   if (!window.SynapseAndroid || !SynapseAndroid.agendar) return;
-  /* teto nativo de 200 alarmes: os mais próximos primeiro */
-  try { SynapseAndroid.agendar(
-    JSON.stringify(montarLembretesAgendados().slice(0, 200))); } catch {}
+  /* teto nativo: 200 alarmes e 262144 bytes de JSON — título longo
+     truncado aqui, senão o nativo descarta a agenda inteira calado */
+  try {
+    const itens = montarLembretesAgendados().slice(0, 200).map(i => ({
+      ...i, titulo: String(i.titulo || "").slice(0, 180),
+      sub: String(i.sub || "").slice(0, 180) }));
+    let json = JSON.stringify(itens);
+    while (json.length > 240000 && itens.length) {
+      itens.pop(); json = JSON.stringify(itens);
+    }
+    SynapseAndroid.agendar(json);
+  } catch {}
 }
 function conferirLembretes() {
   const agora = new Date();
@@ -5721,7 +5781,8 @@ function objetivos() {
   const lista = (Array.isArray(l) ? l : []).filter(o => o && typeof o === "object")
     .map(o => {
       const out = { ...o, id: o.id || uid(), nome: String(o.nome ?? ""),
-        meta: Number(o.meta) || 0, guardado: Number(o.guardado) || 0,
+        meta: Math.max(0, Number(o.meta) || 0),
+        guardado: Math.max(0, Number(o.guardado) || 0),
         estado: ["ativo", "pausado", "concluido", "arquivado"].includes(o.estado)
           ? o.estado : "ativo",
         simbolo: finSimboloValido(o.simbolo), cor: FIN_CORES.includes(o.cor) ? o.cor : "#64d2ff",
@@ -13234,6 +13295,11 @@ function telaNotificacoes() {
     vibrar("medio");
     try {
       if (window.SynapseAndroid && SynapseAndroid.testarNotificacao) {
+        const est = estadoNotificacoes();
+        if (est && !est.notificacao) {
+          toast("Notificações bloqueadas.", "O teste não sairia. Libere a permissão primeiro.");
+          return;
+        }
         SynapseAndroid.testarNotificacao(tipo);
         toast("Teste enviado.");
         return;
@@ -13252,11 +13318,15 @@ function telaNotificacoes() {
   $("#not-testar").addEventListener("click", () => testar("tarefa"));
   $("#not-testar-persistente").addEventListener("click", () => testar("persistente"));
   /* voltar das configurações do Android relê o estado na hora */
+  if (window.__synapseNotifVisivel)
+    removeEventListener("visibilitychange", window.__synapseNotifVisivel);
   const aoVoltar = () => {
     if (document.hidden) return;
     removeEventListener("visibilitychange", aoVoltar);
+    window.__synapseNotifVisivel = null;
     redesenhar();
   };
+  window.__synapseNotifVisivel = aoVoltar;
   addEventListener("visibilitychange", aoVoltar);
 }
 /* Cópia local: guardar, ensaiar a restauração sem aplicar e
@@ -13264,6 +13334,8 @@ function telaNotificacoes() {
    dele; a cópia fora do aparelho é rotina da Suky, não tela. */
 function telaCopiaLocal() {
   const snap = infoSnapshot();
+  const snapManual = infoSnapshot("synapse:snapshot-manual");
+  const snapAuto = infoSnapshot("synapse:snapshot");
   const fmtQuando = ts => ts ? new Date(ts).toLocaleString("pt-BR") : "nunca";
   app.className = "";
   app.innerHTML = `
@@ -13271,8 +13343,12 @@ function telaCopiaLocal() {
     <h1 class="big titulo">Cópia local.</h1>
     <div class="lista config-lista fin-cascata">
       <div class="item config-item cfg-linha">
-        <span class="item-texto"><span class="nome">Guardada</span></span>
-        <span class="config-estado">${snap ? esc(fmtQuando(snap.quando)) : "Nenhuma"}</span>
+        <span class="item-texto"><span class="nome">Guardada por você</span></span>
+        <span class="config-estado">${snapManual ? esc(fmtQuando(snapManual.quando)) : "Nenhuma"}</span>
+      </div>
+      <div class="item config-item cfg-linha">
+        <span class="item-texto"><span class="nome">Automática</span></span>
+        <span class="config-estado">${snapAuto ? esc(fmtQuando(snapAuto.quando)) : "Nenhuma"}</span>
       </div>
       <div class="item config-item cfg-linha">
         <span class="item-texto"><span class="nome">Conferência</span></span>
@@ -13300,7 +13376,12 @@ function telaCopiaLocal() {
     vibrar("leve");
     const r = ensaioRestauracaoSnapshot();
     status.textContent = r.ok
-      ? "Ensaio ok · " + r.colecoes.map(c => c.nome + " " + c.itens).join(" · ")
+      ? "Ensaio ok · " + r.colecoes.map(c =>
+          ({ tarefas: "Tarefas", "listas-tarefas": "Listas", habitos: "Hábitos",
+             journal: "Journal", objetivos: "Objetivos", capturas: "Capturas",
+             "home-blocos": "Home", financas: "Finanças",
+             "modelos-tarefas": "Modelos" }[c.nome] || c.nome) +
+          " " + c.itens).join(" · ")
       : "Ensaio reprovado · " + r.problemas.join(" · ");
     registrarErro(r.ok ? "ensaio-restauracao-ok" : "ensaio-restauracao-falha",
       r.ok ? r.colecoes.map(c => c.nome).join(",") : r.problemas.join(";"));
@@ -13444,7 +13525,8 @@ function telaAtualizacoes() {
         FONTES_ATUALIZACAO.map(lerFonte));
       let maior = null;
       for (const r of respostas)
-        if (r.status === "fulfilled")
+        if (r.status === "fulfilled" &&
+            r.value > 0 && r.value <= VERSAO_INSTALADA + 50)
           maior = Math.max(maior || 0, r.value);
       if (maior === null) throw new Error("sem resposta");
       versaoServidor = maior;
@@ -13517,6 +13599,11 @@ function telaAtualizacoes() {
         }
       } catch {}
     }
+    if (!window.SynapseAndroid) {
+      dizer("A versão " + versaoServidor + " está no servidor, mas este " +
+        "navegador ainda não a instalou. Feche e reabra o Synapse com internet.");
+      travar(false); return;
+    }
     /* APK antigo, sem ponte: não fingir — caminho manual honesto */
     dizer("Neste aparelho a atualização entra ao fechar o Synapse de verdade " +
       "(forçar parada) e abrir de novo com internet. A versão " +
@@ -13533,7 +13620,8 @@ function telaAtualizacoes() {
   function desenharDiag() {
     let st = {};
     try { st = JSON.parse(localStorage.getItem("synapse:sync-status") || "{}"); } catch {}
-    const pendentes = (st.pendentes || []).length;
+    const pendentesLista = Array.isArray(st.pendentes) ? st.pendentes : [];
+    const pendentes = pendentesLista.length;
     if (!diagAberto) {
       diagEl.textContent = "Sincronização: " +
         (pendentes ? "pendente" : "em dia") +
@@ -13542,6 +13630,8 @@ function telaAtualizacoes() {
     }
     let erros = [];
     try { erros = JSON.parse(localStorage.getItem("synapse:erros") || "[]"); } catch {}
+    if (!Array.isArray(erros)) erros = [];
+    erros = erros.filter(x => x && typeof x === "object");
     const snap = infoSnapshot();
     const e = estadoNotificacoes();
     const linhas = [
@@ -13552,7 +13642,7 @@ function telaAtualizacoes() {
         " · pop-up sobre a tela " + (e.sobreposicao ? "ok" : "não") : "",
       "Espaço usado neste aparelho: " + Math.round(usoLocalBytes() / 1024) + " KB",
       "Sincronização: " + (pendentes
-        ? "pendente (" + st.pendentes.join(", ") + ")" : "em dia") +
+        ? "pendente (" + pendentesLista.join(", ") + ")" : "em dia") +
         " · último ok " + fmtQuando(st.ultimoOkEm),
       st.ultimoErro ? "Último erro de sync: " + st.ultimoErro : "",
       snap ? "Cópia local: " + fmtQuando(snap.quando) + " (" + snap.motivo + ")" +
@@ -13575,11 +13665,13 @@ function telaAtualizacoes() {
     let st = {}, erros = [];
     try { st = JSON.parse(localStorage.getItem("synapse:sync-status") || "{}"); } catch {}
     try { erros = JSON.parse(localStorage.getItem("synapse:erros") || "[]"); } catch {}
+    if (!Array.isArray(erros)) erros = [];
+    erros = erros.filter(x => x && typeof x === "object");
     const snap = infoSnapshot();
     const texto = sanitizarDiagnostico(
       "Synapse conteúdo v" + VERSAO_INSTALADA +
       (apk ? " · APK " + apk.versionName + " (" + apk.versionCode + ")" : "") +
-      " · sync pendente: " + ((st.pendentes || []).join(",") || "nenhum") +
+      " · sync pendente: " + ((Array.isArray(st.pendentes) ? st.pendentes : []).join(",") || "nenhum") +
       " · último ok: " + fmtQuando(st.ultimoOkEm) + " · cópia local: " +
       (snap ? fmtQuando(snap.quando) + " íntegra=" + snap.integro : "nenhuma") +
       " · erros: " + erros.slice(-10).map(e2 =>
@@ -13694,7 +13786,7 @@ render();
   const CFG = window.SYNAPSE_CONFIG || {};
   const URLB = (CFG.supabaseUrl||"").replace(/\/$/, ""), ANON = CFG.supabaseAnonKey||"";
   const CHAVES = COLECOES_SYNAPSE;
-  let empurrando=false, puxando=false, timer=null, tentativas=0;
+  let empurrando=false, puxando=false, timer=null, tentativas=0, conferindo=false;
   const sujosMemoria = new Set(); /* reserva se salvar o meta falhar */
   const hostOk = (()=>{ try {
     const h = new URL(URLB).hostname;
@@ -13770,7 +13862,7 @@ render();
   const podeSync = () => !!(ANON && hostOk && chavePessoal());
 
   async function puxar(){
-    if (puxando || !podeSync()) return;
+    if (puxando || (empurrando && !conferindo) || !podeSync()) return;
     puxando = true;
     try {
       const linhas = await rpc("synapse_puxar", { p_chave: chavePessoal() });
@@ -13788,6 +13880,19 @@ render();
       for (const l of porColecao.values()) {
         if (!l || !CHAVES.includes(l.colecao)) continue;
         const ts = Number(l.ts)||0;
+        if (ts === ((m[l.colecao] && m[l.colecao].ts)||0) && ts > 0 &&
+            colecaoValida(l.colecao, l.dados) &&
+            JSON.stringify(l.dados) !==
+              JSON.stringify(store.get(l.colecao, null))) {
+          /* ts igual, dado diferente: servidor recusa empurrão igual;
+             força ts+1 local para a próxima rodada resolver */
+          const mm = meta();
+          mm[l.colecao] = { ts: ts + 1, sujo: true };
+          salvarMeta(mm); sujosMemoria.add(l.colecao);
+          registrarErro("sync-ts-igual", l.colecao +
+            ": mesmo ts, dado diferente; reempurrando com ts novo");
+          continue;
+        }
         if (ts <= ((m[l.colecao] && m[l.colecao].ts)||0)) continue;
         /* relógio adiantado de outro escritor não envenena a coleção:
            ts muito no futuro ou payload gigante não entra nem avança meta */
@@ -13808,7 +13913,8 @@ render();
       if (aplicaveis.length) {
         const snap = snapshotLocal("antes-puxar");
         for (const a of aplicaveis) {
-          const tinhaEdicaoLocal = !!(m[a.colecao] && m[a.colecao].sujo) || sujosMemoria.has(a.colecao);
+          const mf = meta();
+          const tinhaEdicaoLocal = !!(mf[a.colecao] && mf[a.colecao].sujo) || sujosMemoria.has(a.colecao);
           if (tinhaEdicaoLocal && !snap.ok) {
             problema = true;
             registrarErro("sync-conflito", a.colecao + ": sem cópia local, remoto não aplicado");
@@ -13834,7 +13940,11 @@ render();
           sujosMemoria.delete(a.colecao);
           mudou = true;
         }
-        salvarMeta(m);
+        const mf = meta();
+        for (const a of aplicaveis)
+          if (m[a.colecao] && m[a.colecao].ts === a.ts && !m[a.colecao].sujo)
+            mf[a.colecao] = m[a.colecao];
+        salvarMeta(mf);
       }
       gravarStatus({ pendentes: pendentes(meta()),
         ...(problema ? { ultimoErro: "payload/gravação em " + new Date().toLocaleTimeString("pt-BR") }
@@ -13853,7 +13963,7 @@ render();
   }
 
   async function empurrar(opcoes){
-    if (empurrando || !podeSync()) return;
+    if (empurrando || puxando || !podeSync()) return;
     const m = meta();
     const alvos = CHAVES.filter(k => (m[k] && m[k].sujo) || sujosMemoria.has(k) ||
       (!m[k] && store.get(k, null) !== null));
@@ -13883,7 +13993,7 @@ render();
         try {
           await rpc("synapse_empurrar",
             { p_chave: chavePessoal(), p_colecao: colecao, p_dados: valor, p_ts: ts }, opcoes);
-          empurrados[colecao] = ts;
+          empurrados[colecao] = { ts, hash: _checksumTexto(JSON.stringify(valor)) };
           /* só limpa o sujo se ninguém editou durante o voo */
           const mm = meta();
           if (mm[colecao] && mm[colecao].ts === ts) {
@@ -13899,10 +14009,21 @@ render();
       if (Object.keys(empurrados).length && !(opcoes && opcoes.keepalive)) {
         try {
           const linhas = await rpc("synapse_puxar", { p_chave: chavePessoal() }) || [];
-          for (const [colecao, ts] of Object.entries(empurrados)) {
+          for (const [colecao, info] of Object.entries(empurrados)) {
+            const ts = info.ts;
             const linha = linhas.find(l => l && l.colecao === colecao);
             const tsServidor = linha ? (Number(linha.ts)||0) : 0;
-            if (tsServidor > ts) { await puxar(); } /* outro aparelho escreveu depois */
+            if (tsServidor === ts && linha &&
+                _checksumTexto(JSON.stringify(linha.dados ?? null)) !== info.hash) {
+              falhou = true;
+              const mm = meta();
+              mm[colecao] = { ts: ts + 1, sujo: true }; salvarMeta(mm);
+              sujosMemoria.add(colecao);
+              registrarErro("sync-ts-igual", colecao +
+                ": servidor manteve outro dado no mesmo ts; reempurrando");
+            }
+            else if (tsServidor > ts) { conferindo = true;
+              try { await puxar(); } finally { conferindo = false; } }
             else if (tsServidor < ts) {
               falhou = true;
               const mm = meta();
