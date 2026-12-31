@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:139 */
-const VERSAO_INSTALADA = 139;
+/* SYNAPSE_VERSAO:140 */
+const VERSAO_INSTALADA = 140;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -13098,6 +13098,12 @@ const FONTES_ATUALIZACAO = [
   "https://raw.githubusercontent.com/Phelly-mkr/synapse/main/",
   "https://phelly-mkr.github.io/synapse/"
 ];
+/* atualização baixada enquanto ele digitava: avisa, não recarrega
+   por cima do texto; aplicar fica em Configurações > Atualizações */
+addEventListener("synapse-atualizacao", e => {
+  if (e.detail && e.detail.estado === "disponivel")
+    try { toast("Atualização pronta.", "Aplique em Configurações > Atualizações."); } catch {}
+});
 /* ===== v133 ATLAS: diagnóstico de frame (escondido) =====
    Toque longo no número da versão (Configurações > Atualizações)
    liga/desliga a coleta de frame times por rAF: mediana/p95/p99,
@@ -13604,20 +13610,34 @@ function telaAtualizacoes() {
     if (window.SynapseAndroid && SynapseAndroid.atualizarConteudo) {
       const aoEvento = e => {
         const estado = e.detail && e.detail.estado;
+        const motivo = e.detail && e.detail.motivo;
         if (estado === "atualizado") {
           dizer("Atualizado. Recarregando…", 1); vibrar("sucesso");
           removeEventListener("synapse-atualizacao", aoEvento);
+          /* v140: já baixado em segundo plano sem recarregar a página
+             antiga — aplicar agora, sem depender do nativo recarregar */
+          if (motivo === "ja-baixado") setTimeout(() => location.reload(), 350);
         } else if (estado === "sem-mudanca") {
-          dizer("O servidor ainda não entregou a versão nova. Verifique de novo em alguns minutos.");
+          dizer("A versão " + versaoServidor + " está no servidor, mas o aparelho não confirmou a troca. Feche o Synapse de verdade e abra de novo.");
           removeEventListener("synapse-atualizacao", aoEvento); travar(false);
         } else if (estado === "erro") {
-          dizer("Não consegui baixar. Confira a internet e tente de novo.");
+          const textos = {
+            "em-andamento": "Já estou baixando a atualização. Aguarde alguns segundos.",
+            "fonte-sem-resposta": "O servidor não respondeu ao download. Confira a internet e tente de novo.",
+            "conjunto-incompleto": "O download veio incompleto e foi recusado. Tente de novo.",
+            "gravacao": "Não consegui gravar a atualização neste aparelho.",
+            "marcador": "A atualização baixou, mas não passou na conferência e foi recusada."
+          };
+          dizer(textos[motivo] || "Não consegui baixar. Confira a internet e tente de novo.");
           vibrar("erro");
           removeEventListener("synapse-atualizacao", aoEvento); travar(false);
         }
       };
       addEventListener("synapse-atualizacao", aoEvento);
-      try { SynapseAndroid.atualizarConteudo(); }
+      try {
+        try { SynapseAndroid.atualizarConteudo(VERSAO_INSTALADA); }
+        catch { SynapseAndroid.atualizarConteudo(); }
+      }
       catch { removeEventListener("synapse-atualizacao", aoEvento);
         dizer("Não consegui iniciar a atualização."); travar(false); }
       return;
