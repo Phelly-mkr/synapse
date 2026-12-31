@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:135 */
-const VERSAO_INSTALADA = 135;
+/* SYNAPSE_VERSAO:136 */
+const VERSAO_INSTALADA = 136;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -837,6 +837,7 @@ function dockCabecalho(_cor, rotulo) {
    interna ou subpop-up. Arrastar pra cima não mostra mais nada. */
 function abrirFolha(html, aoMontar, aoFechar = null, opcoes = null) {
   voltarArvoreTarefa = null; /* quem tem pilha registra a sua ao montar */
+  voltarInternoFolha = null; /* painel interno (chip) registra o seu */
   if (seletorAbertoId) fecharSeletor();
   superficiesGeracao++; /* cancela aquecimento em voo */
   if (!folhaAberta) {
@@ -951,12 +952,91 @@ function fecharFolha(depois) {
   });
 }
 folhaScrim.addEventListener("click", fecharFolha);
-/* voltar respeita a camada de cima: subpop-up > folha > opções
-   do acesso rápido > menu. O APK chama __synapseVoltar() no botão
-   Voltar; Escape usa o mesmo caminho. Retorna true se fechou algo. */
+/* ===== v136: voltar (gesto/botão Android, Escape) por camadas =====
+   O APK chama __synapseVoltar() e só minimiza se retornar false.
+   Ordem, da camada de cima pra baixo: teclado do sistema >
+   subpop-up/seletor (desempilha pro anterior, se houver) > teclado
+   de valor próprio > painel interno do pop-up (chip data/hora) >
+   nível da árvore de subtarefas > pop-up (folha) > opções do
+   acesso rápido de Finanças > menu > edição da Home > tela
+   anterior. Só retorna false (sai do app) na Home sem camada.
+   Antes não havia pilha de telas: qualquer página interna sem
+   pop-up retornava false e o gesto saía do app. */
 let voltarArvoreTarefa = null; /* pilha da árvore: voltar desempilha, não fecha */
+let voltarInternoFolha = null; /* painel interno aberto registra como fecha */
+let voltarDirecaoPendente = false; /* render desliza pra esquerda ao voltar */
+/* pilha de telas desta sessão: hashchange empilha, voltar desempilha.
+   Chegar na Home zera a pilha (Home é o fundo: voltar nela sai). */
+const ROTAS_VOLTAR = new Set(["home", "rotina/tarefas", "rotina/calendario",
+  "rotina/habitos", "rotina/journal", "financas/resumo", "financas/contas",
+  "financas/transacoes", "financas/orcamentos", "financas/objetivos",
+  "financas/analisar", "financas/relatorios", "financas/graficos",
+  "financas/categorias", "configuracoes", "configuracoes/notificacoes",
+  "configuracoes/copia", "configuracoes/atualizacoes"]);
+const rotaNormalizadaVoltar = () => {
+  const rota = rotaAtual();
+  return ROTAS_VOLTAR.has(rota) ? rota : "home"; /* captura/desconhecida = Home */
+};
+const rotaPaiVoltar = rota =>
+  rota === "home" ? null
+  : rota.startsWith("configuracoes/") ? "configuracoes"
+  : rota === "configuracoes" ? "home"
+  : rota === "financas/resumo" ? "home"
+  : rota.startsWith("financas/") ? "financas/resumo"
+  : rota === "rotina/tarefas" ? "home"
+  : rota.startsWith("rotina/") ? "rotina/tarefas"
+  : "home";
+let pilhaRotas = [rotaNormalizadaVoltar()];
+let hashIgnorarVoltar = null; /* hash que o próprio voltar gerou */
+addEventListener("hashchange", () => {
+  const rota = rotaNormalizadaVoltar();
+  if (rota === hashIgnorarVoltar) { hashIgnorarVoltar = null; return; }
+  if (rota === pilhaRotas[pilhaRotas.length - 1]) return;
+  if (rota === "home") { pilhaRotas = ["home"]; return; }
+  pilhaRotas.push(rota);
+  if (pilhaRotas.length > 60) pilhaRotas.splice(1, pilhaRotas.length - 60);
+});
+function voltarRota() {
+  const atual = rotaNormalizadaVoltar();
+  if (atual === "home") return false; /* fundo: quem chama sai do app */
+  let destino;
+  if (pilhaRotas.length > 1 && pilhaRotas[pilhaRotas.length - 1] === atual) {
+    pilhaRotas.pop();
+    destino = pilhaRotas[pilhaRotas.length - 1];
+  } else {
+    /* entrada direta na página interna (notificação, link, reload):
+       sobe pro pai da área, com a cadeia montada até a Home */
+    destino = rotaPaiVoltar(atual) || "home";
+    const cadeia = [destino];
+    let pai = rotaPaiVoltar(destino);
+    while (pai) { cadeia.unshift(pai); pai = rotaPaiVoltar(pai); }
+    pilhaRotas = cadeia;
+  }
+  voltarDirecaoPendente = true;
+  hashIgnorarVoltar = destino;
+  location.hash = "#/" + destino;
+  return true;
+}
 window.__synapseVoltar = () => {
-  if (seletorAbertoId) { fecharSeletor(); return true; }
+  /* teclado do sistema aberto: fecha só ele (o Android costuma
+     consumir o voltar pro IME; isto cobre gesto preditivo/Escape) */
+  const ativo = document.activeElement;
+  if (document.body.classList.contains("teclado-aberto") && ativo &&
+      (/^(INPUT|TEXTAREA|SELECT)$/.test(ativo.tagName) || ativo.isContentEditable)) {
+    ativo.blur();
+    return true;
+  }
+  /* subpop-up/seletor: se um abriu sobre outro, volta pro anterior */
+  if (seletorAbertoId) {
+    if (!voltarSubAnterior()) fecharSeletor();
+    return true;
+  }
+  /* teclado de valor próprio aberto dentro do pop-up */
+  if (document.querySelector(".fin-valor-teclado:not(.saindo)")) {
+    fecharTecladosValor(true);
+    return true;
+  }
+  if (folhaAberta && voltarInternoFolha && voltarInternoFolha()) return true;
   if (folhaAberta && voltarArvoreTarefa && voltarArvoreTarefa()) return true;
   if (folhaAberta) { fecharFolha(); return true; }
   const rapido = document.querySelector(".fin-rapido");
@@ -965,7 +1045,16 @@ window.__synapseVoltar = () => {
     return true;
   }
   if (drawer.classList.contains("on")) { fecharMenu(); return true; }
-  return false;
+  /* Home em edição é camada: escolher widget > editar > Home */
+  if (rotaNormalizadaVoltar() === "home" && homeEscolhendo) {
+    homeEscolhendo = false; homeBuscaWidget = ""; telaHome();
+    return true;
+  }
+  if (rotaNormalizadaVoltar() === "home" && homeEditando) {
+    homeEditando = false; telaHome();
+    return true;
+  }
+  return voltarRota();
 };
 addEventListener("keydown", e => {
   if (e.key === "Escape") window.__synapseVoltar();
@@ -1167,7 +1256,34 @@ seletorOverlay.innerHTML = `<div class="seletor-scrim" data-seletor-fechar></div
     <div class="seletor-opcoes"></div>
   </div>`;
 document.body.appendChild(seletorOverlay);
-let seletorAposFechar = [], seletorOrigemFoco = null, subAnterior = null;
+let seletorAposFechar = [], seletorOrigemFoco = null;
+/* v136: pilha do overlay (subpop-up/seletor sobre subpop-up): abrir
+   um por cima guarda o de baixo inteiro (nós, onclick, rolagem);
+   voltar/Cancelar restaura ele em vez de fechar tudo. */
+let pilhaSub = [];
+function empilharSubAtual() {
+  if (!seletorAbertoId || seletorOverlay.hidden) return;
+  const caixa = seletorOverlay.querySelector(".seletor-opcoes");
+  pilhaSub.push({ id: seletorAbertoId,
+    titulo: seletorOverlay.querySelector(".seletor-titulo").textContent,
+    filhos: [...caixa.childNodes], onclick: caixa.onclick,
+    scroll: caixa.scrollTop });
+}
+function voltarSubAnterior() {
+  const anterior = pilhaSub.pop();
+  if (!anterior) return false;
+  const caixa = seletorOverlay.querySelector(".seletor-opcoes");
+  seletorAbertoId = anterior.id;
+  seletorOverlay.querySelector(".seletor-titulo").textContent = anterior.titulo;
+  seletorOverlay.querySelector(".seletor-painel")
+    .setAttribute("aria-label", anterior.titulo);
+  caixa.replaceChildren(...anterior.filhos);
+  caixa.onclick = anterior.onclick;
+  caixa.scrollTop = anterior.scroll;
+  animarTrocaSub(caixa);
+  focarPainelSeletor();
+  return true;
+}
 function focarPainelSeletor() {
   const painel = seletorOverlay.querySelector(".seletor-painel");
   painel.tabIndex = -1;
@@ -1191,7 +1307,7 @@ function fecharSeletor(depois) {
   }
   congelarKb(TEMPO_FECHO_SELETOR + 60);
   seletorAbertoId = null;
-  subAnterior = null;
+  pilhaSub = []; /* fechar o overlay fecha a pilha inteira */
   promover(seletorPainel, "transform", TEMPO_FECHO_SELETOR + 80);
   promover(seletorVeu, "opacity", TEMPO_FECHO_SELETOR + 80);
   seletorOverlay.classList.remove("on");
@@ -1200,6 +1316,8 @@ function fecharSeletor(depois) {
     if (seletorAbertoId) return;
     seletorOverlay.hidden = true;
     seletorPainel.style.transform = ""; seletorVeu.style.opacity = "";
+    const caixaOp = seletorOverlay.querySelector(".seletor-opcoes");
+    if (caixaOp) { caixaOp.innerHTML = ""; caixaOp.onclick = null; }
     if (seletorOrigemFoco && seletorOrigemFoco.isConnected)
       seletorOrigemFoco.focus({ preventScroll: true });
     seletorOrigemFoco = null;
@@ -1222,6 +1340,7 @@ function abrirSeletor(id) {
     const ativo = document.activeElement;
     seletorOrigemFoco = ativo && ativo !== document.body ? ativo : null;
   }
+  if (seletorAbertoId && seletorAbertoId !== id) empilharSubAtual();
   seletorAbertoId = id;
   /* handler de subpop-up anterior nunca sobrevive num seletor */
   seletorOverlay.querySelector(".seletor-opcoes").onclick = null;
@@ -1351,11 +1470,12 @@ document.addEventListener("click", e => {
 function abrirSubPopup(titulo, desenhar) {
   vibrar("leve");
   superficiesGeracao++;
-  const jaAberto = seletorAbertoId === "__sub" && !seletorOverlay.hidden;
+  const jaAberto = !!seletorAbertoId && !seletorOverlay.hidden;
   if (!seletorAbertoId) {
     const ativo = document.activeElement;
     seletorOrigemFoco = ativo && ativo !== document.body ? ativo : null;
   }
+  empilharSubAtual(); /* sub sobre sub/seletor: voltar restaura o de baixo */
   seletorAbertoId = "__sub";
   seletorOverlay.querySelector(".seletor-titulo").textContent = titulo;
   seletorOverlay.querySelector(".seletor-painel")
@@ -1393,14 +1513,8 @@ function subLinhasHTML(linhas) {
 }
 /* confirmação por cima: cancelar volta pro pop-up/formulário intacto */
 function abrirConfirmarSub(titulo, texto, rotuloConfirmar, aoConfirmar) {
-  /* confirmação sobre um subpop-up guarda o anterior: Cancelar
-     volta pra ele, não fecha tudo (promessa da v122) */
-  const caixaAtual = seletorOverlay.querySelector(".seletor-opcoes");
-  const anterior = (seletorAbertoId === "__sub" && !seletorOverlay.hidden)
-    ? { titulo: seletorOverlay.querySelector(".seletor-titulo").textContent,
-        filhos: [...caixaAtual.childNodes], onclick: caixaAtual.onclick,
-        scroll: caixaAtual.scrollTop }
-    : null;
+  /* confirmação sobre um subpop-up: a pilha do overlay guarda o
+     anterior; Cancelar/voltar restaura ele (promessa da v122) */
   abrirSubPopup(titulo, caixa => {
     caixa.innerHTML = `
       <p class="sub-confirmar-texto">${esc(texto)}</p>
@@ -1411,16 +1525,7 @@ function abrirConfirmarSub(titulo, texto, rotuloConfirmar, aoConfirmar) {
     caixa.onclick = e => {
       if (e.target.closest("[data-sub-cancelar]")) {
         vibrar("leve");
-        if (anterior) {
-          seletorOverlay.querySelector(".seletor-titulo").textContent = anterior.titulo;
-          seletorOverlay.querySelector(".seletor-painel")
-            .setAttribute("aria-label", anterior.titulo);
-          caixa.replaceChildren(...anterior.filhos);
-          caixa.onclick = anterior.onclick;
-          caixa.scrollTop = anterior.scroll;
-          animarTrocaSub(caixa);
-          focarPainelSeletor();
-        } else fecharSubPopup();
+        if (!voltarSubAnterior()) fecharSubPopup();
         return;
       }
       if (e.target.closest("[data-sub-confirmar]")) {
@@ -3423,6 +3528,11 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     function desenhar(opcoes = {}) {
       atualizarChips();
       atualizarLinhas();
+      /* v136: painel de chip aberto (calendário/teclado de hora) é
+         camada: voltar fecha só ele, sem sair da tarefa nem da árvore */
+      voltarInternoFolha = painelAberto ? () => {
+        painelAberto = ""; atualizarChips(); desenhar(); return true;
+      } : null;
       if (!painelAberto) {
         if (painelRenderizado !== null && !painelEl.hidden && !semMotion()) {
           const inner = painelEl.querySelector(".tf-painel-inner");
@@ -5773,23 +5883,23 @@ function abrirDetalheObjetivo(id) {
       (historico.length ? subRotuloHTML("Histórico") + subLinhasHTML(historico) : "") +
       `<div class="dock-linhas">
         <button type="button" class="dock-linha" data-obj-guardar>
-          <span>Guardar</span><strong>›</strong></button>
+          <span>Guardar</span><strong></strong></button>
         ${ultimoAporte ? `<button type="button" class="dock-linha" data-obj-de-novo>
           <span>Guardar de novo</span><strong>R$ ${brl(ultimoAporte.valor)}</strong></button>` : ""}
         <button type="button" class="dock-linha" data-obj-resgatar>
-          <span>Resgatar</span><strong>›</strong></button>
+          <span>Resgatar</span><strong></strong></button>
         <button type="button" class="dock-linha" data-obj-editar>
-          <span>Editar</span><strong>›</strong></button>
+          <span>Editar</span><strong></strong></button>
         ${o.estado === "ativo" ? `<button type="button" class="dock-linha" data-obj-estado="pausado">
-          <span>Pausar</span><strong>›</strong></button>
+          <span>Pausar</span><strong></strong></button>
         <button type="button" class="dock-linha" data-obj-estado="concluido">
-          <span>Concluir</span><strong>›</strong></button>` :
+          <span>Concluir</span><strong></strong></button>` :
         `<button type="button" class="dock-linha" data-obj-estado="ativo">
-          <span>Reativar</span><strong>›</strong></button>`}
+          <span>Reativar</span><strong></strong></button>`}
         <button type="button" class="dock-linha" data-obj-estado="arquivado">
-          <span>Arquivar</span><strong>›</strong></button>
+          <span>Arquivar</span><strong></strong></button>
         <button type="button" class="dock-linha" data-obj-apagar>
-          <span>Apagar</span><strong>›</strong></button>
+          <span>Apagar</span><strong></strong></button>
       </div>` + subProntoHTML();
     caixa.onclick = e => {
       const ir = fn => { fecharSubPopup(); setTimeout(fn, 60); };
@@ -6580,12 +6690,35 @@ function finPreviaSimboloHTML(estado) {
       "ft-chip-simbolo")}<span>${esc(nome)}</span></span>`;
 }
 function finLigarSeletorSimbolo(caixa, estado, aoMudar) {
+  let loteGen = 0;
   const desenhar = () => {
+    const gen = ++loteGen;
     caixa.innerHTML = finSeletorSimboloHTML(estado);
+    /* v136 Atlas: 147 símbolos em lotes — só recentes+1ª família no
+       primeiro frame; o resto entra em rAF/idle sem travar a abertura.
+       Buscar revela tudo na hora (handler abaixo chama revelar). */
+    const familias = [...caixa.querySelectorAll("[data-familia]")];
+    const pendentes = familias.slice(2);
+    pendentes.forEach(sec => { sec.hidden = true; sec.dataset.lote = "1"; });
+    const revelar = () => pendentes.forEach(sec => {
+      if (sec.isConnected) { sec.hidden = false; delete sec.dataset.lote; } });
+    caixa._revelarSimbolos = revelar;
+    if (pendentes.length) {
+      let i = 0;
+      const passo = () => {
+        if (gen !== loteGen || !caixa.isConnected) return;
+        const sec = pendentes[i++];
+        if (sec) { sec.hidden = false; delete sec.dataset.lote; }
+        if (i < pendentes.length)
+          (window.requestIdleCallback || requestAnimationFrame)(passo);
+      };
+      requestAnimationFrame(() => requestAnimationFrame(passo));
+    }
     caixa.querySelector("[data-previa-simbolo]").innerHTML =
       finPreviaSimboloHTML(estado);
     const busca = caixa.querySelector("[data-campo-busca-simbolo]");
     busca.addEventListener("input", () => {
+      if (caixa._revelarSimbolos) caixa._revelarSimbolos();
       const q = finNormSimbolo(busca.value).trim();
       caixa.querySelectorAll("[data-sel-simbolo]").forEach(b =>
         b.hidden = !!q && !b.dataset.buscaSimbolo.includes(q));
@@ -7159,6 +7292,8 @@ function finContarSaldoGrande(antes) {
     if (t >= 1) delete el.dataset.atual;
     const [i, c] = brl(Math.abs(v)).split(",");
     inteiro.textContent = i; centavos.textContent = "," + c;
+    inteiro.classList.toggle("longo", i.length > 6 && i.length <= 9);
+    inteiro.classList.toggle("muito-longo", i.length > 9);
     if (moeda) moeda.textContent = (v < 0 ? "−" : "") + "R$";
     el.classList.toggle("negativo", v < 0);
     el._finConta = t < 1 ? requestAnimationFrame(passo) : 0;
@@ -7881,14 +8016,16 @@ function finRedesenharAposFechar(aoMudar) {
   const barrasAntes = finSnapshotBarras();
   const graficoAntes = finGraficoCapturar();
   app.classList.add("fin-sem-replay");
-  setTimeout(() => {
+  /* v136: espera o fecho real (240ms) + 1 frame; render integral
+     nunca no handler do salvar nem atrás da folha saindo */
+  setTimeout(() => requestAnimationFrame(() => {
     aoMudar();
     finContarNumeros(antes);
     finContarSaldoGrande(antes);
     finAnimarBarras(barrasAntes);
     finGraficoAnimar(graficoAntes);
     setTimeout(() => app.classList.remove("fin-sem-replay"), 480);
-  }, 400);
+  }), TEMPO_FECHO_FOLHA + 40);
 }
 function ligarFinMesNav(aoMudar) {
   app.querySelectorAll("[data-fin-mes]").forEach(b =>
@@ -7900,28 +8037,36 @@ function ligarFinMesNav(aoMudar) {
       const graficoAntes = finGraficoCapturar();
       finMes = finSomarMes(finMesFoco(), dir);
       app.classList.add("fin-mes-trocando");
-      aoMudar();
-      if (!finMovReduzido()) {
-        const curva = "cubic-bezier(.22,1,.36,1)";
-        app.querySelectorAll(":scope > *:not(.acesso-rapido)" +
-          ":not(.fin-resumo-mais):not(.kick):not(.titulo)" +
-          ":not(.fin-resumo-titulo):not(.fin-resumo-topo)" +
-          ":not(.fin-saldo-bloco)" +
-          ":not(.fin-mes-nav)").forEach(el => el.animate(
-          [{ opacity: 0.35, transform: `translate3d(${dir * 22}px,0,0)` },
-           { opacity: 1, transform: "none" }],
-          { duration: 340, easing: curva }));
-        const rotulo = app.querySelector(".fin-mes-nome");
-        if (rotulo) rotulo.animate(
-          [{ opacity: 0, transform: `translate3d(${dir * 16}px,0,0)` },
-           { opacity: 1, transform: "none" }],
-          { duration: 300, easing: curva });
-        finGraficoAnimar(graficoAntes);
-      }
-      finContarNumeros(antes);
-      finContarSaldoGrande(antes);
-      finAnimarBarras(barrasAntes);
-      setTimeout(() => app.classList.remove("fin-mes-trocando"), 460);
+      /* v136 Atlas: render integral fora do handler síncrono; o toque
+         pinta primeiro, a troca entra no frame seguinte. Toque rápido
+         coalesce: só o último mês renderiza. */
+      const genMes = (ligarFinMesNav._gen = (ligarFinMesNav._gen || 0) + 1);
+      requestAnimationFrame(() => {
+        if (genMes !== ligarFinMesNav._gen) return;
+        aoMudar();
+        if (!finMovReduzido()) {
+          const curva = "cubic-bezier(.22,1,.36,1)";
+          app.querySelectorAll(":scope > *:not(.acesso-rapido)" +
+            ":not(.fin-resumo-mais):not(.kick):not(.titulo)" +
+            ":not(.fin-resumo-titulo):not(.fin-resumo-topo)" +
+            ":not(.fin-saldo-bloco)" +
+            ":not(.fin-mes-nav)").forEach(el => el.animate(
+            [{ opacity: 0.35, transform: `translate3d(${dir * 22}px,0,0)` },
+             { opacity: 1, transform: "none" }],
+            { duration: 340, easing: curva }));
+          const rotulo = app.querySelector(".fin-mes-nome");
+          if (rotulo) rotulo.animate(
+            [{ opacity: 0, transform: `translate3d(${dir * 16}px,0,0)` },
+             { opacity: 1, transform: "none" }],
+            { duration: 300, easing: curva });
+          finGraficoAnimar(graficoAntes);
+        }
+        finContarNumeros(antes);
+        finContarSaldoGrande(antes);
+        finAnimarBarras(barrasAntes);
+        setTimeout(() => app.classList.remove("fin-mes-trocando"), 460);
+      });
+      return;
     }));
 }
 function finCupomSelosHTML(t){
@@ -8201,7 +8346,7 @@ const finSaldoGrandeHTML = (v, privado) => {
   if (privado) return `<span class="fin-saldo-moeda">R$</span><span class="fin-saldo-inteiro">•••</span>`;
   const txt = brl(Math.abs(v)), [inteiro, centavos] = txt.split(",");
   return `<span class="fin-saldo-moeda">${v < 0 ? "−" : ""}R$</span>` +
-    `<span class="fin-saldo-inteiro">${inteiro}</span>` +
+    `<span class="fin-saldo-inteiro${inteiro.length > 9 ? " muito-longo" : inteiro.length > 6 ? " longo" : ""}">${inteiro}</span>` +
     `<span class="fin-saldo-centavos">,${centavos}</span>`;
 };
 
@@ -8496,6 +8641,8 @@ function ligarTecladoValor() {
           cab.firstChild.textContent = inteiro;
         const small = cab.querySelector("small");
         if (small) small.textContent = "," + cents;
+        cab.classList.toggle("longo", inteiro.length > 5 && inteiro.length <= 8);
+        cab.classList.toggle("muito-longo", inteiro.length > 8);
       }
       if (animar && !finMovReduzido()) {
         const dy = animar === "desce" ? -5 : 5;
@@ -10497,6 +10644,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
     let mesDock = (finParseData($("#ft-data").value) || diaChave()).slice(0, 7);
     const abrirDataHora = () => {
       vibrar("leve");
+      empilharSubAtual(); /* veio do sub de status: voltar restaura ele */
       seletorAbertoId = "__dock-data";
       seletorOverlay.querySelector(".seletor-titulo").textContent = "Data e hora";
       const caixa = seletorOverlay.querySelector(".seletor-opcoes");
@@ -13500,7 +13648,9 @@ function render() {
   const trocou = !primeiraRender && rota !== rotaAnterior;
   /* direção do deslize: avançar entra da direita, voltar da esquerda */
   const ORDEM = Object.keys(ROTAS_SYNAPSE());
-  const dir = ORDEM.indexOf(rota) >= ORDEM.indexOf(rotaAnterior) ? "fwd" : "back";
+  const dir = voltarDirecaoPendente ? "back"
+    : ORDEM.indexOf(rota) >= ORDEM.indexOf(rotaAnterior) ? "fwd" : "back";
+  voltarDirecaoPendente = false;
   primeiraRender = false;
   rotaAnterior = rota;
   desenhar();

@@ -4277,3 +4277,140 @@ button.cfg-linha{width:100%;text-align:left}
 .config-item .item-texto{min-width:0}
 .config-item .config-estado{margin-left:0;justify-self:end;white-space:nowrap}
 .config-item .config-chev{justify-self:end}
+
+/* ===== v136 correção urgente (Prisma+Lupa+Atlas) =====
+   Causa comum: filho flex/grid com min-width:auto e valor nowrap
+   empurrava a página; nada aqui redesenha, só deixa encolher/quebrar. */
+#app>*{min-width:0;max-width:100%}
+#folha-conteudo>*,.seletor-opcoes>*{min-width:0;max-width:100%}
+/* A1 frequentes do rápido nunca vazam pela esquerda */
+.fin-rapido-opcoes{max-width:calc(100vw - 32px)}
+.fin-rapido-opcao{grid-template-columns:minmax(0,1fr) 58px;max-width:100%;width:auto}
+.fin-rapido-frequente{max-width:calc(100vw - 32px);width:auto}
+.fin-rapido-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.fin-rapido-frequente .fin-rapido-nome{max-width:calc(100vw - 136px)}
+/* A2 herói: encolhe por dígitos (classe do JS), centavos sempre dentro */
+.fin-saldo-grande{max-width:100%}
+.fin-resumo-tela .fin-saldo-inteiro.longo{font-size:min(56px,15vw)}
+.fin-resumo-tela .fin-saldo-inteiro.muito-longo{font-size:min(44px,11.5vw)}
+.fin-saldo-grande:has(.fin-saldo-inteiro.longo) .fin-saldo-moeda{font-size:30px}
+.fin-saldo-grande:has(.fin-saldo-inteiro.longo) .fin-saldo-centavos{font-size:27px}
+.fin-saldo-grande:has(.fin-saldo-inteiro.muito-longo) .fin-saldo-moeda{font-size:25px}
+.fin-saldo-grande:has(.fin-saldo-inteiro.muito-longo) .fin-saldo-centavos{font-size:22px}
+/* A3 dock: valor encolhe, título respira */
+.ft-dock-linha{min-width:0}
+.ft-dock-valor-bloco{min-width:0;flex:0 1 auto}
+.ft-dock-valor{white-space:nowrap}
+.ft-dock-valor.longo{font-size:38px}
+.ft-dock-valor.muito-longo{font-size:30px}
+@media (max-height:740px){.ft-dock-valor.longo{font-size:34px}.ft-dock-valor.muito-longo{font-size:27px}}
+/* A4 Analisar / A5 agenda: grade e linhas encolhem */
+.fin-grade{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.fin-cartao{min-width:0}
+.fin-numero{overflow-wrap:anywhere}
+.fin-barra-item{min-width:0;box-sizing:border-box}
+.fin-barra-item .fin-orcamento-topo{min-width:0}
+.fin-barra-item .nome{min-width:0;overflow-wrap:anywhere}
+.fin-barra-item .fin-orcamento-pct{flex:none;text-align:right;overflow-wrap:anywhere}
+.fin-agenda-grupo{grid-template-columns:58px minmax(0,1fr)}
+.fin-agenda-itens{min-width:0}
+.fin-item{min-width:0}
+.fin-item .fin-valor{flex:none}
+.fin-agenda-total{gap:12px;flex-wrap:wrap}
+/* A6/Lupa Configurações: estado quebra, botão cabe, nada clipa à direita */
+.config-item{min-width:0}
+.config-item .item-texto{min-width:0}
+.config-item .nome{overflow-wrap:anywhere}
+.config-estado{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.atu-botao{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.atu-acoes{align-items:stretch}
+.atu-acoes .atu-botao{align-self:flex-start}
+.cfg-chip{max-width:100%;white-space:normal}
+/* M1 nome de conta quebra em vez de truncar sob o FAB */
+.fin-contas-resumo .fin-conta-nome{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.fin-contas-resumo .fin-conta-resumo{padding-right:76px}
+/* M2 chips: nome inteiro quebra dentro do chip */
+.ft-chip{max-width:100%;white-space:normal;text-align:left}
+.ft-chip span{overflow:visible;text-overflow:clip;overflow-wrap:anywhere;min-width:0}
+/* M3/B2 linha-modelo: valor usa o espaço real, quebra se precisar */
+.dock-linha>strong,.sub-linha>strong{max-width:none;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.fin-saude-linhas .sub-linha{gap:14px}
+.fin-saude-linhas .sub-linha strong{flex:none;white-space:nowrap}
+/* M5/B4 respiro de fim de lista pro FAB e percentual sem tortura */
+body.tem-fab #app{padding-bottom:calc(116px + var(--kb,0px) + env(safe-area-inset-bottom,0px))}
+.objetivo-item .objetivo-acoes{padding-right:76px}
+.objetivo-linha,.objetivo-topo{flex-wrap:wrap;row-gap:6px}
+/* B1 rótulo de formulário quebra */
+#folha .form-dupla label{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.form-dupla{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+/* B3/Lupa BUSCAR: respiro entre chips e busca, rótulo sem sobrepor */
+.fin-capsulas{margin-bottom:8px}
+.fin-busca-form{margin-top:22px;clear:both}
+.fin-busca-form label{display:block;margin-bottom:6px}
+/* Lupa valores de categoria: R$ nunca separa do número */
+.fin-categoria .quando{overflow-wrap:anywhere;line-height:1.5}
+.fin-categoria .quando .fin-num{white-space:nowrap}
+.fin-sub{overflow-wrap:anywhere;line-height:1.55}
+/* Lupa tile/frequente: nome inteiro (quebra em 2 linhas, sem reticências) */
+.ft-frequente{width:76px}
+.ft-frequente span{max-width:72px;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25;text-align:center}
+.seletor-cat-texto span{overflow-wrap:anywhere}
+/* Lupa pular/breadcrumb: nada clipado na borda */
+.habito-item{min-width:0}
+.habito-pular{flex:none;white-space:nowrap;padding-right:2px}
+.habito-mais{flex:none;white-space:nowrap}
+.arvore-caminho{flex-wrap:wrap;overflow:visible;white-space:normal;row-gap:2px}
+.arvore-caminho button{max-width:100%;overflow:visible;text-overflow:clip;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.arvore-caminho .arvore-atual{overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+/* Lupa teclado da meta: folha rola e OK sempre alcançável; unidade uma só */
+.qtd-teclas button{min-height:52px}
+.seletor-opcoes:has(.qtd-teclas){overflow-y:auto}
+.qtd-visor{flex-wrap:wrap}
+.qtd-visor span{overflow-wrap:anywhere}
+@media (max-height:820px){
+  .qtd-teclas{gap:6px}
+  .qtd-teclas button{min-height:46px;font-size:24px}
+  .qtd-visor{padding:6px 2px 10px;margin-bottom:10px}
+}
+/* Lupa toast: não cobre título (app desce) e texto quebra */
+#toast{max-width:calc(100vw - 32px);white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+body.toast-on #app{translate:0 118px}
+body.toast-on #app.home{translate:0 64px}
+@media (prefers-reduced-motion:reduce){body.toast-on #app,body.toast-on #app.home{translate:none}}
+/* Atlas: um relógio só — abrir 320/fechar 240 valem também com .on
+   (especificidade antiga .46s/.38s cortava o fecho e a promoção) */
+#folha.on,.seletor-painel,#seletor-overlay.on .seletor-painel{
+  transition:transform var(--t-superficie) var(--curva-entra),
+    bottom var(--t-nivel) var(--curva-move),max-height var(--t-nivel) var(--curva-move)}
+#folha:not(.on),#seletor-overlay:not(.on) .seletor-painel{
+  transition-duration:var(--t-fechar),var(--t-nivel),var(--t-nivel)}
+#drawer,#drawer.on{transition:transform var(--t-superficie) var(--curva-entra),visibility 0s var(--t-fechar)}
+#drawer.on{transition-delay:0s,0s}
+#drawer:not(.on){transition-duration:var(--t-fechar),0s;transition-delay:0s,var(--t-fechar)}
+#drawer .mod,#drawer .config-link,#drawer .home-link{transition-delay:0s}
+/* Atlas blur: um véu por vez de verdade (folha perde o blur sob seletor
+   e sob o rápido; rápido não soma blur sobre folha aberta) */
+body.subpopup-aberto #folha-scrim{-webkit-backdrop-filter:none;backdrop-filter:none}
+body:has(.fin-rapido.on) #folha-scrim{-webkit-backdrop-filter:none;backdrop-filter:none}
+@media (prefers-reduced-transparency:reduce){
+  #folha-scrim,#scrim,.seletor-scrim,.fin-rapido-veu{-webkit-backdrop-filter:none;backdrop-filter:none}}
+/* v136b: frequente nome inteiro quebra; título do dock não esmaga */
+.fin-rapido-nome{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.3;border-radius:22px}
+.ft-dock-linha{flex-wrap:wrap;row-gap:2px}
+.ft-dock-titulo{flex:1 1 140px}
+.ft-dock-valor-bloco{margin-left:auto}
+.ft-dock-valor-bloco{max-width:none;overflow:visible}
+.ft-dock-valor{overflow:visible}
+/* v136c: dock compacto não cresce à toa; busca só respira em Categorias */
+.ft-dock-linha{flex-wrap:nowrap}
+.ft-dock-linha:has(.ft-dock-valor.longo),.ft-dock-linha:has(.ft-dock-valor.muito-longo){flex-wrap:wrap}
+.ft-dock-titulo{flex:1 1 auto}
+.fin-busca-form{margin-top:0}
+.fin-capsulas + .fin-busca-form{margin-top:22px}
+.fin-busca-form label{margin-bottom:0}
+.fin-capsulas + .fin-busca-form label{margin-bottom:6px}
+/* v136d: tile frequente cresce pra largura (rolagem), não pra altura */
+.ft-frequente{width:auto;min-width:64px;max-width:168px}
+.ft-frequente span{max-width:160px;white-space:nowrap;overflow:visible;text-overflow:clip}
+.ft-frequente span{line-height:normal}
+.ft-dock-valor-bloco{flex:none}
