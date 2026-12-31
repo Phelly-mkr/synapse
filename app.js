@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:143 */
-const VERSAO_INSTALADA = 143;
+/* SYNAPSE_VERSAO:144 */
+const VERSAO_INSTALADA = 144;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -27,6 +27,11 @@ const COLECOES_SYNAPSE = ["tarefas", "listas-tarefas", "habitos", "journal",
    pendente e as outras coleções seguem — nada se perde, mas avisa).
    Backup = as mesmas coleções, sem duplicar. */
 const COLECOES_BACKUP = [...COLECOES_SYNAPSE];
+const NOMES_COLECAO = { tarefas: "Tarefas", "listas-tarefas": "Listas",
+  habitos: "Hábitos", journal: "Journal", objetivos: "Objetivos",
+  capturas: "Capturas", "home-blocos": "Home", financas: "Finanças",
+  "modelos-tarefas": "Modelos" };
+const nomeColecao = k => NOMES_COLECAO[k] || k;
 function sanitizarDiagnostico(txt) {
   return String(txt ?? "")
     .replace(/https?:\/\/\S+/gi, "[url]")
@@ -60,12 +65,15 @@ addEventListener("unhandledrejection", e => registrarErro("promessa",
   (e.reason && e.reason.message) || String(e.reason || "rejeição sem detalhe")));
 /* forma esperada de cada coleção: payload fora disso NÃO sobrescreve o local */
 function colecaoValida(k, v) {
+  const itensObjetos = lista => Array.isArray(lista) && lista.length <= 20000 &&
+    lista.every(x => !!x && typeof x === "object" && !Array.isArray(x));
   if (k === "financas")
     return !!v && typeof v === "object" && !Array.isArray(v) &&
       ["contas", "transacoes", "categorias", "orcamentos"].every(
-        c => v[c] === undefined || Array.isArray(v[c]));
+        c => v[c] === undefined || itensObjetos(v[c]));
   if (k === "home-blocos")
-    return !!v && typeof v === "object" && !Array.isArray(v) && Array.isArray(v.widgets);
+    return !!v && typeof v === "object" && !Array.isArray(v) &&
+      itensObjetos(v.widgets);
   if (k === "modelos-tarefas")
     /* forma que a UI consome: sem isto, modelo torto vindo do servidor
        quebrava criarDeModelo (m.tarefas.forEach) depois de aplicado */
@@ -74,7 +82,7 @@ function colecaoValida(k, v) {
       typeof m.id === "string" && m.id.length > 0 && m.id.length <= 128 &&
       typeof m.nome === "string" &&
       Array.isArray(m.tarefas) && m.tarefas.length <= 1000);
-  return Array.isArray(v);
+  return itensObjetos(v);
 }
 /* v141: modelos são coleção de itens com id próprio e uso
    append-mostly. No primeiro contato (e em conflito com os dois lados
@@ -175,6 +183,16 @@ function _checksumTexto(txt) {
   for (let i = 0; i < txt.length; i++) h = (((h << 5) + h) + txt.charCodeAt(i)) >>> 0;
   return h.toString(16);
 }
+const _canonicoTexto = v => JSON.stringify((function ordenar(x) {
+  return Array.isArray(x) ? x.map(ordenar)
+    : (x && typeof x === "object")
+      ? Object.fromEntries(Object.keys(x).sort().map(k => [k, ordenar(x[k])]))
+      : x;
+})(v ?? null));
+const _checksumDados = dados => _checksumTexto(_canonicoTexto(dados));
+const _checksumConfere = (snap) => !!snap &&
+  (snap.checksum === _checksumDados(snap.dados) ||
+   snap.checksum === _checksumTexto(JSON.stringify(snap.dados)));
 function _montarSnapshot(motivo) {
   const dados = {};
   for (const k of COLECOES_BACKUP) {
@@ -182,7 +200,7 @@ function _montarSnapshot(motivo) {
     if (cru !== null) dados[k] = cru;
   }
   return { quando: Date.now(), motivo: String(motivo).slice(0, 60),
-    versao: VERSAO_INSTALADA, checksum: _checksumTexto(JSON.stringify(dados)), dados };
+    versao: VERSAO_INSTALADA, checksum: _checksumDados(dados), dados };
 }
 function _slotSnapshot(motivo) {
   return motivo === "manual" ? "synapse:snapshot-manual" : "synapse:snapshot";
@@ -222,12 +240,11 @@ function infoSnapshot(slot) {
   if (!snap) return null;
   return { quando: snap.quando, motivo: snap.motivo,
     colecoes: Object.keys(snap.dados),
-    integro: snap.checksum === _checksumTexto(JSON.stringify(snap.dados)) };
+    integro: _checksumConfere(snap) };
 }
 function restaurarSnapshot() {
   const snap = _snapshotMaisRecente();
-  if (!snap ||
-      snap.checksum !== _checksumTexto(JSON.stringify(snap.dados))) {
+  if (!snap || !_checksumConfere(snap)) {
     registrarErro("restaurar", "snapshot ausente ou checksum não confere");
     avisarFalha("A cópia local não passou na conferência.", "Nada foi restaurado.");
     return false;
@@ -251,10 +268,14 @@ function restaurarSnapshot() {
     return false;
   }
   const gravadas = [];
+  const vaziaDe = k => k === "financas" ? "{}"
+    : k === "home-blocos" ? "{\"widgets\":[]}" : "[]";
   try {
     for (const k of COLECOES_BACKUP)
-      if (!(k in snap.dados)) { localStorage.removeItem("synapse:" + k);
-        _storeCache.delete(k); }
+      if (!(k in snap.dados)) {
+        localStorage.setItem("synapse:" + k, vaziaDe(k));
+        _storeCache.delete(k); gravadas.push(k);
+      }
     for (const [k, cru] of Object.entries(snap.dados)) {
       localStorage.setItem("synapse:" + k, cru);
       _storeCache.delete(k);
@@ -310,14 +331,15 @@ function exportarCopiaLocal() {
   }
   return { aplicativo: "Synapse", formato: "copia-local", formatoVersao: 1,
     quando: snap.quando, versao: VERSAO_INSTALADA,
-    checksum: _checksumTexto(JSON.stringify(dados)), dados };
+    checksum: _checksumDados(dados), dados };
 }
 /* importar valida TUDO antes de tocar em qualquer coleção e guarda o
    estado atual como snapshot-anterior: importar também tem volta */
 function importarCopiaLocal(obj) {
   if (!obj || obj.formato !== "copia-local" || !obj.dados ||
       typeof obj.dados !== "object" ||
-      obj.checksum !== _checksumTexto(JSON.stringify(obj.dados))) {
+      !(obj.checksum === _checksumDados(obj.dados) ||
+        obj.checksum === _checksumTexto(JSON.stringify(obj.dados)))) {
     registrarErro("importar", "arquivo sem formato/checksum válido");
     return { ok: false, motivo: "Este arquivo não é uma cópia válida do Synapse." };
   }
@@ -337,10 +359,14 @@ function importarCopiaLocal(obj) {
     return { ok: false, motivo: "Sem espaço para guardar o estado atual. Nada foi importado." };
   }
   const gravadas = [];
+  const vaziaDe = k => k === "financas" ? {}
+    : k === "home-blocos" ? { widgets: [] } : [];
   try {
     for (const k of COLECOES_BACKUP)
-      if (!(k in obj.dados)) { localStorage.removeItem("synapse:" + k);
-        _storeCache.delete(k); }
+      if (!(k in obj.dados)) {
+        localStorage.setItem("synapse:" + k, JSON.stringify(vaziaDe(k)));
+        _storeCache.delete(k); gravadas.push(k);
+      }
     for (const [k, valor] of entradas) {
       localStorage.setItem("synapse:" + k, JSON.stringify(valor));
       _storeCache.delete(k); gravadas.push(k);
@@ -419,7 +445,7 @@ function ensaioRestauracaoSnapshot() {
   if (!snap || !snap.dados || typeof snap.dados !== "object")
     return { ok: false, problemas: ["nenhuma cópia guardada"], colecoes: [] };
   const problemas = [];
-  if (snap.checksum !== _checksumTexto(JSON.stringify(snap.dados)))
+  if (!_checksumConfere(snap))
     problemas.push("checksum não confere");
   const colecoes = [];
   for (const [k, cru] of Object.entries(snap.dados)) {
@@ -433,11 +459,19 @@ function ensaioRestauracaoSnapshot() {
       : k === "financas" ? (valor.transacoes || []).length
       : (valor.widgets || []).length;
     colecoes.push({ nome: k, itens });
+    if (k === "financas") {
+      for (const lista of ["transacoes", "contas", "categorias"]) {
+        const ids = (valor[lista] || []).map(x => x && x.id).filter(Boolean);
+        if (new Set(ids).size !== ids.length)
+          problemas.push("finanças: id repetido em " + lista);
+      }
+    }
   }
+  const ausentes = COLECOES_BACKUP.filter(k => !(k in snap.dados));
   if (!colecoes.length && !problemas.length)
     problemas.push("cópia vazia");
   return { ok: !problemas.length, quando: snap.quando,
-    motivo: snap.motivo, versao: snap.versao, colecoes, problemas };
+    motivo: snap.motivo, versao: snap.versao, colecoes, ausentes, problemas };
 }
 /* migração leve de formato local: passo idempotente, cópia antes da
    primeira gravação no formato novo, nenhuma coleção é reescrita
@@ -492,6 +526,7 @@ function vibrar(tipo = "leve") {
 
 /* notificação Linha: linha branca no topo como barra de tempo, texto discreto embaixo, sem caixa */
 function toast(msg, sub = "", acao = null) {
+  try { msg = finMascararTexto(msg); sub = finMascararTexto(sub); } catch {}
   if (/^(Informe|Escreva|Selecione|Valor maior|Valor guardado inválido|Saldo insuficiente|Cadastre uma conta|Resgate o valor)/.test(msg)) vibrar("erro");
   else if (/(salva|salvo|concluída|criad|adicionado|removid|apagad|atingida|guardado|resgatado)/.test(msg)) vibrar("sucesso");
   const t = $("#toast");
@@ -500,7 +535,7 @@ function toast(msg, sub = "", acao = null) {
   elSub.textContent = sub; elSub.hidden = !sub;
   let btnAcao = t.querySelector(".toast-acao");
   if (acao && acao.fn) {
-    if (!btnAcao) { btnAcao = document.createElement("button"); btnAcao.className = "toast-acao"; t.appendChild(btnAcao); }
+    if (!btnAcao) { btnAcao = document.createElement("button"); btnAcao.type = "button"; btnAcao.className = "toast-acao"; t.appendChild(btnAcao); }
     btnAcao.textContent = acao.rotulo || "Desfazer"; btnAcao.hidden = false;
     btnAcao.onclick = () => { btnAcao.hidden = true; t.hidden = true; document.body.classList.remove("toast-on"); acao.fn(); };
   } else if (btnAcao) btnAcao.hidden = true;
@@ -635,54 +670,118 @@ function abrirBuscaGlobal() {
     <div id="busca-global-resultados" class="busca-global-resultados"></div>`, () => {
     const campo = $("#busca-global"), caixa = $("#busca-global-resultados");
     let timer = 0;
+    const expandidos = new Set();
+    const lerRecentes = () => {
+      try {
+        const l = JSON.parse(localStorage.getItem("synapse:busca-recentes") || "[]");
+        return Array.isArray(l) ? l.filter(x => typeof x === "string" && x.trim()).slice(0, 6) : [];
+      } catch { return []; }
+    };
+    const guardarRecente = termo => {
+      const t = String(termo || "").trim();
+      if (t.length < 2) return;
+      try {
+        const l = [t, ...lerRecentes().filter(x =>
+          normalizarBusca(x) !== normalizarBusca(t))].slice(0, 6);
+        localStorage.setItem("synapse:busca-recentes", JSON.stringify(l));
+      } catch {}
+    };
     const ir = rota => { fecharFolha(); location.hash = "#/" + rota; };
     const desenhar = () => {
-      const q = normalizarBusca(campo.value.trim());
-      if (!q) { caixa.innerHTML = ""; return; }
-      const bate = (...partes) => normalizarBusca(partes.join(" ")).includes(q);
-      const f = financas();
-      const grupos = [
-        ["Tarefas", tarefas().filter(t => bate(t.titulo, t.notas, nomeLista(t.lista)))
-          .slice(0, 6).map(t => ({ rotulo: t.titulo, valor: nomeLista(t.lista),
-            acao: () => abrirTarefa(t.id, {}, redesenharRota) }))],
-        ["Hábitos", habitos().filter(h => bate(h.nome))
-          .slice(0, 4).map(h => ({ rotulo: h.nome, valor: "",
-            acao: () => abrirHabito(h.id, redesenharRota) }))],
-        ["Journal", journal().filter(e => bate(e.texto))
-          .slice(0, 4).map(e => ({ rotulo: e.texto, valor: e.quando || "",
-            acao: () => ir("rotina/journal") }))],
-        ["Objetivos", objetivos().filter(o => bate(o.nome))
-          .slice(0, 4).map(o => ({ rotulo: o.nome, valor: "",
-            acao: () => ir("financas/objetivos") }))],
-        ["Transações", (f.transacoes || []).filter(t => bate(t.descricao, t.observacao))
-          .slice(0, 6).map(t => ({ rotulo: t.descricao || "Transação",
-            valor: "R$ " + brl(t.valor), acao: () => ir("financas/transacoes") }))],
-        ["Contas", (f.contas || []).filter(c => bate(c.nome))
-          .slice(0, 4).map(c => ({ rotulo: c.nome, valor: "",
-            acao: () => ir("financas/contas") }))],
-        ["Categorias", (f.categorias || []).filter(c => bate(c.nome))
-          .slice(0, 4).map(c => ({ rotulo: c.nome, valor: "",
-            acao: () => ir("financas/categorias") }))]
-      ].filter(([, itens]) => itens.length);
-      if (!grupos.length) {
-        caixa.innerHTML = `<p class="sub-nota">Nenhum resultado</p>`;
+      const termo = campo.value.trim();
+      const q = normalizarBusca(termo);
+      if (!q) {
+        const recentes = lerRecentes();
+        caixa.innerHTML = recentes.length
+          ? `<div class="sub-rotulo">Recentes</div><div class="dock-linhas">` +
+            recentes.map((r, i) =>
+              `<button type="button" class="dock-linha" data-busca-recente="${i}">` +
+              `<span>${esc(r)}</span><strong></strong></button>`).join("") + `</div>`
+          : "";
+        caixa.querySelectorAll("[data-busca-recente]").forEach(b =>
+          b.addEventListener("click", () => {
+            campo.value = recentes[Number(b.dataset.buscaRecente)];
+            desenhar();
+          }));
         return;
       }
-      caixa.innerHTML = grupos.map(([nome, itens], gi) =>
-        `<div class="sub-rotulo">${esc(nome)}</div><div class="dock-linhas">` +
-        itens.map((it, ii) =>
-          `<button type="button" class="dock-linha" data-busca="${gi}:${ii}">` +
-          `<span>${esc(it.rotulo)}</span><strong>${esc(it.valor)}</strong></button>`).join("") +
-        `</div>`).join("");
+      const bate = (...partes) => normalizarBusca(partes.join(" ")).includes(q);
+      /* relevancia: comeca com o termo vem antes de so conter */
+      const ordenar = (itens, textoDe) => itens
+        .map((item, i) => ({ item, i,
+          peso: normalizarBusca(textoDe(item)).startsWith(q) ? 0 : 1 }))
+        .sort((a, b) => a.peso - b.peso || a.i - b.i).map(x => x.item);
+      const f = financas();
+      const gruposBrutos = [
+        ["Tarefas", ordenar(tarefas().filter(t => bate(t.titulo, t.notas, nomeLista(t.lista),
+            ...(t.checklist || []).map(c => c.texto))), t => t.titulo)
+          .map(t => ({ rotulo: t.titulo,
+            valor: t.feito ? "feita" : nomeLista(t.lista),
+            acao: () => abrirDetalheTarefa(t.id, redesenharRota) }))],
+        ["Hábitos", ordenar(habitos().filter(h => bate(h.nome)), h => h.nome)
+          .map(h => ({ rotulo: h.nome, valor: h.arquivado ? "arquivado" : "",
+            acao: () => abrirHabito(h.id, redesenharRota) }))],
+        ["Pensamentos", ordenar(pensamentos().filter(e => bate(e.texto)), e => e.texto)
+          .map(e => ({ rotulo: e.texto, valor: e.quando || "",
+            acao: () => ir("rotina/journal") }))],
+        ["Journal", ordenar(journal().filter(e => bate(e.texto)), e => e.texto)
+          .map(e => ({ rotulo: e.texto, valor: e.quando || "",
+            acao: () => abrirEscreverJournal(redesenharRota, e) }))],
+        ["Objetivos", ordenar(objetivos().filter(o => bate(o.nome)), o => o.nome)
+          .map(o => ({ rotulo: o.nome, valor: "",
+            acao: () => abrirDetalheObjetivo(o.id) }))],
+        ["Transações", ordenar((f.transacoes || []).filter(t =>
+            bate(t.descricao, t.titulo, t.observacao)), t => t.descricao || t.titulo || "")
+          .map(t => ({ rotulo: (t.descricao || t.titulo || "Transação") +
+              (t.data ? " · " + finDataBR(t.data).slice(0, 5) : ""),
+            valor: finRS(t.valor),
+            acao: () => abrirFormTransacao(t.id, redesenharRota) }))],
+        ["Contas", ordenar((f.contas || []).filter(c => bate(c.nome)), c => c.nome)
+          .map(c => ({ rotulo: c.nome, valor: "",
+            acao: () => abrirFormConta(c.id, redesenharRota) }))],
+        ["Categorias", ordenar((f.categorias || []).filter(c => bate(c.nome)), c => c.nome)
+          .map(c => ({ rotulo: c.nome, valor: c.tipo === "receita" ? "receita" : "despesa",
+            acao: () => abrirFormCategoria(c.id, c.tipo, "", redesenharRota) }))]
+      ].filter(([, itens]) => itens.length);
+      const limiteDe = nome => nome === "Tarefas" || nome === "Transações" ? 6 : 4;
+      const grupos = gruposBrutos.map(([nome, itens]) => [nome,
+        expandidos.has(nome) ? itens : itens.slice(0, limiteDe(nome)),
+        itens.length - (expandidos.has(nome) ? itens.length : Math.min(itens.length, limiteDe(nome)))]);
+      caixa.innerHTML =
+        (grupos.length ? grupos.map(([nome, itens, resto], gi) =>
+          `<div class="sub-rotulo">${esc(nome)}</div><div class="dock-linhas">` +
+          itens.map((it, ii) =>
+            `<button type="button" class="dock-linha" data-busca="${gi}:${ii}">` +
+            `<span>${esc(it.rotulo)}</span><strong>${esc(it.valor)}</strong></button>`).join("") +
+          (resto > 0 ? `<button type="button" class="dock-linha busca-ver-tudo" data-busca-tudo="${esc(nome)}">` +
+            `<span>Ver tudo</span><strong>+${resto}</strong></button>` : "") +
+          `</div>`).join("")
+        : `<p class="sub-nota">Nenhum resultado</p>`) +
+        `<div class="dock-linhas busca-criar-linha">
+          <button type="button" class="dock-linha" data-busca-criar>
+            <span>Criar tarefa “${esc(termo)}”</span><strong>+</strong></button>
+        </div>`;
       caixa.querySelectorAll("[data-busca]").forEach(b =>
         b.addEventListener("click", () => {
           const [gi, ii] = b.dataset.busca.split(":").map(Number);
+          guardarRecente(termo);
           grupos[gi][1][ii].acao();
         }));
+      caixa.querySelectorAll("[data-busca-tudo]").forEach(b =>
+        b.addEventListener("click", () => {
+          expandidos.add(b.dataset.buscaTudo); desenhar();
+        }));
+      const criar = caixa.querySelector("[data-busca-criar]");
+      if (criar) criar.addEventListener("click", () => {
+        guardarRecente(termo);
+        abrirTarefa("", { titulo: termo }, redesenharRota);
+      });
     };
     campo.addEventListener("input", () => {
+      expandidos.clear();
       clearTimeout(timer); timer = setTimeout(desenhar, 120);
     });
+    desenhar();
   }, null, { classe: "dock-area", titulo: "Buscar" });
 }
 fabGlobal.addEventListener("click", e => { if (fabAcao) fabAcao(e); });
@@ -695,11 +794,20 @@ fabGlobal.addEventListener("pointerdown", () => {
 const folha = $("#folha"), folhaScrim = $("#folha-scrim"), folhaConteudo = $("#folha-conteudo");
 let folhaAberta = false, folhaAoFechar = null, folhaGeracao = 0, syncRenderPendente = false, folhaAoMaximizar = null;
 let folhaOrigemFoco = null, superficiesGeracao = 0;
+let folhaAoFecharPendente = null; /* {geracao,fn} do fecho em voo (renovação 2) */
+let folhaBaseCampos = null, folhaBaseGeracao = 0;
+let folhaTituloAtual = "", folhaClasseAtual = "";
 /* fundo inerte enquanto a camada está aberta: toque/teclado não
    vazam pra página atrás do véu; sai no começo do fecho */
 function fundoInerte(ligar) {
+  /* menu aberto por cima mantém o fundo inerte mesmo se a folha fechar */
+  const menuAberto = document.getElementById("drawer")?.classList.contains("on");
   for (const el of [app, document.getElementById("handle"), fabGlobal])
-    if (el) { if (ligar) el.setAttribute("inert", ""); else el.removeAttribute("inert"); }
+    if (el) {
+      if (ligar || menuAberto)
+        el.setAttribute("inert", "");
+      else el.removeAttribute("inert");
+    }
 }
 
 /* ===== horário digital: teclado próprio + chips rápidos — 29/12 =====
@@ -908,6 +1016,61 @@ function dockCabecalho(_cor, rotulo) {
 }
 /* v124: sem maximizar. Tudo se faz no próprio pop-up: chip, aba
    interna ou subpop-up. Arrastar pra cima não mostra mais nada. */
+/* renovação 2 (26): formulário sujo — foto dos campos ao montar;
+   dispensar (véu/arrasto/voltar/fechar) com edição não salva pede
+   confirmação e guarda rascunho local restaurável na próxima
+   abertura da mesma folha. Fecho programático (salvar) nunca trava. */
+const CHAVE_RASCUNHO_FOLHA = "synapse:rascunho-folha";
+function camposFolha() {
+  return [...folhaConteudo.querySelectorAll("input,textarea,select")]
+    .filter(el => !["search", "password", "file"].includes(el.type));
+}
+function fotoCamposFolha() {
+  const foto = {};
+  camposFolha().forEach((el, i) => {
+    foto[el.id || ("campo-" + i)] =
+      (el.type === "checkbox" || el.type === "radio") ? el.checked : el.value;
+  });
+  return foto;
+}
+function folhaSuja() {
+  if (!folhaBaseCampos || folhaBaseGeracao !== folhaGeracao) return false;
+  if (!folhaConteudo.querySelector(".salvar,.tf-salvar,[id$='-salvar']"))
+    return false; /* leitura/busca não é formulário */
+  const atual = fotoCamposFolha();
+  return Object.keys(atual).some(k =>
+    k in folhaBaseCampos
+      ? String(atual[k] ?? "") !== String(folhaBaseCampos[k] ?? "")
+      : !k.startsWith("campo-") && String(atual[k] ?? "") !== "");
+}
+function guardarRascunhoFolha() {
+  try {
+    localStorage.setItem(CHAVE_RASCUNHO_FOLHA, JSON.stringify({
+      titulo: folhaTituloAtual, classe: folhaClasseAtual,
+      quando: Date.now(), campos: fotoCamposFolha()
+    }));
+  } catch {}
+}
+function oferecerRascunhoFolha(geracao) {
+  try {
+    const r = JSON.parse(localStorage.getItem(CHAVE_RASCUNHO_FOLHA) || "null");
+    if (!r || r.titulo !== folhaTituloAtual || r.classe !== folhaClasseAtual ||
+        Date.now() - r.quando > 864e5) return;
+    toast("Rascunho guardado", r.titulo, { rotulo: "Restaurar", fn: () => {
+      if (geracao !== folhaGeracao || !folhaAberta) return;
+      camposFolha().forEach((el, i) => {
+        const chave = el.id || ("campo-" + i);
+        if (!(chave in r.campos)) return;
+        if (el.type === "checkbox" || el.type === "radio")
+          el.checked = !!r.campos[chave];
+        else el.value = r.campos[chave];
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      try { localStorage.removeItem(CHAVE_RASCUNHO_FOLHA); } catch {}
+    }});
+  } catch {}
+}
 function abrirFolha(html, aoMontar, aoFechar = null, opcoes = null) {
   voltarArvoreTarefa = null; /* quem tem pilha registra a sua ao montar */
   voltarInternoFolha = null; /* painel interno (chip) registra o seu */
@@ -920,7 +1083,19 @@ function abrirFolha(html, aoMontar, aoFechar = null, opcoes = null) {
   folha.classList.remove("aquecendo", "aquecendo-fim");
   folhaScrim.classList.remove("aquecendo", "aquecendo-fim");
   const geracao = ++folhaGeracao; /* invalida o fechamento anterior ainda em animação */
+  /* renovação 2 (2+3): reabrir durante o fecho não herda transform/
+     opacity inline do arrasto (folha invisível travada) nem a fila
+     pós-fecho da geração anterior; o aoFechar pendente roda já. */
+  folha.style.transform = ""; folhaScrim.style.opacity = "";
+  folha.removeAttribute("inert");
+  folhaAposFechar = folhaAposFechar.filter(e => e.geracao === geracao);
+  if (folhaAoFecharPendente && folhaAoFecharPendente.geracao !== geracao) {
+    const pendente = folhaAoFecharPendente; folhaAoFecharPendente = null;
+    if (pendente.fn) pendente.fn();
+  }
   folhaAoFechar = aoFechar;
+  folhaBaseCampos = null; folhaBaseGeracao = geracao;
+  folhaClasseAtual = (opcoes && opcoes.classe) || "";
   folha.classList.remove("maximizada");
   folha.className = opcoes && opcoes.classe ? opcoes.classe : "";
   folha.classList.remove("tem-maximizar");
@@ -933,7 +1108,8 @@ function abrirFolha(html, aoMontar, aoFechar = null, opcoes = null) {
   const tituloFolha = (opcoes && opcoes.titulo) ||
     (folhaConteudo.querySelector("h1,h2,.dock-titulo,.folha-titulo") || {}).textContent ||
     "Janela";
-  folha.setAttribute("aria-label", String(tituloFolha).replace(/\s+/g, " ").trim().slice(0, 80));
+  folhaTituloAtual = String(tituloFolha).replace(/\s+/g, " ").trim().slice(0, 80);
+  folha.setAttribute("aria-label", folhaTituloAtual);
   folha.scrollTop = 0;
   folha.hidden = false; folhaScrim.hidden = false;
   folha.setAttribute("aria-hidden", "false");
@@ -955,19 +1131,23 @@ function abrirFolha(html, aoMontar, aoFechar = null, opcoes = null) {
   folhaAberta = true;
   if (window.__synapseDiag) window.__synapseDiag.marcar("abrir-folha");
   folhaConteudo.querySelectorAll("[data-fechar-folha]").forEach(b =>
-    b.addEventListener("click", fecharFolha));
+    b.addEventListener("click", () => fecharFolha(null, { dispensa: true })));
   /* trabalho de montagem fora do quadro que pinta a folha fechada:
      o HTML já está na tela subindo, ligar eventos 1 quadro depois
      não se percebe e o primeiro frame não trava. Folha que nasce
      vazia (detalhe desenha no aoMontar) monta na hora. */
-  if (aoMontar) {
-    if (opcoes && opcoes.montarAntes) aoMontar(folhaConteudo);
-    else if (String(html || "").trim())
-      requestAnimationFrame(() => {
-        if (geracao === folhaGeracao && folhaAberta) aoMontar(folhaConteudo);
-      });
-    else aoMontar(folhaConteudo);
-  }
+  const montar = () => {
+    if (aoMontar) aoMontar(folhaConteudo);
+    if (geracao === folhaGeracao && folhaAberta) {
+      folhaBaseCampos = fotoCamposFolha(); /* base do formulário sujo */
+      oferecerRascunhoFolha(geracao);
+    }
+  };
+  if (aoMontar && !(opcoes && opcoes.montarAntes) && String(html || "").trim())
+    requestAnimationFrame(() => {
+      if (geracao === folhaGeracao && folhaAberta) montar();
+    });
+  else montar();
   /* sem foco automático: teclado só quando ele tocar num campo */
 }
 let folhaAposFechar = [];
@@ -975,16 +1155,31 @@ let folhaAposFechar = [];
    quem salva chama aposFecharFolha(redesenhar) em vez de
    setTimeout(redesenhar, 200) concorrendo com a saída da folha */
 function aposFecharFolha(fn) {
-  if (folhaAberta || !folha.hidden) folhaAposFechar.push(fn);
+  /* fila pertence à geração: reabrir descarta, nunca herda (3) */
+  if (folhaAberta || !folha.hidden)
+    folhaAposFechar.push({ geracao: folhaGeracao, fn });
   else requestAnimationFrame(fn);
 }
-function fecharFolha(depois) {
-  if (typeof depois === "function") folhaAposFechar.push(depois);
+function fecharFolha(depois, opcoes = null) {
+  /* dispensa (véu/arrasto/voltar) com formulário sujo confirma antes;
+     fecho programático de salvar passa direto (26) */
+  if (opcoes && opcoes.dispensa && folhaAberta && folhaSuja()) {
+    folha.style.transform = ""; folhaScrim.style.opacity = "";
+    guardarRascunhoFolha();
+    abrirConfirmarSub("Descartar alterações?",
+      "Você editou este formulário e ainda não salvou. " +
+      "Um rascunho ficou guardado neste aparelho.",
+      "Descartar", () => fecharFolha(depois));
+    return;
+  }
+  if (typeof depois === "function")
+    folhaAposFechar.push({ geracao: folhaGeracao, fn: depois });
   if (seletorAbertoId) fecharSeletor();
   if (!folhaAberta) {
     if (folha.hidden && folhaAposFechar.length) {
-      const fila = folhaAposFechar; folhaAposFechar = [];
-      requestAnimationFrame(() => fila.forEach(f => f()));
+      const fila = folhaAposFechar.filter(e => e.geracao === folhaGeracao);
+      folhaAposFechar = [];
+      requestAnimationFrame(() => fila.forEach(e => e.fn()));
     }
     return;
   }
@@ -998,6 +1193,7 @@ function fecharFolha(depois) {
      sobe e volta. As classes só saem no timeout, já fora da tela. */
   const geracao = folhaGeracao;
   const aoFechar = folhaAoFechar; folhaAoFechar = null;
+  folhaAoFecharPendente = { geracao, fn: aoFechar };
   /* teclado fecha suave junto com a folha, sem corte */
   const ativo = document.activeElement;
   if (ativo && folha.contains(ativo) && ativo.blur) ativo.blur();
@@ -1017,15 +1213,18 @@ function fecharFolha(depois) {
         !folha.contains(document.activeElement))
       folhaOrigemFoco.focus({ preventScroll: true });
     folhaOrigemFoco = null;
+    if (folhaAoFecharPendente && folhaAoFecharPendente.geracao === geracao)
+      folhaAoFecharPendente = null;
     if (aoFechar) aoFechar();
     if (folhaAposFechar.length) {
-      const fila = folhaAposFechar; folhaAposFechar = [];
-      fila.forEach(f => f());
+      const fila = folhaAposFechar.filter(e => e.geracao === geracao);
+      folhaAposFechar = folhaAposFechar.filter(e => e.geracao !== geracao);
+      fila.forEach(e => e.fn());
     }
     if (syncRenderPendente && !folhaAberta) { syncRenderPendente = false; redesenharRota(); }
   });
 }
-folhaScrim.addEventListener("click", fecharFolha);
+folhaScrim.addEventListener("click", () => fecharFolha(null, { dispensa: true }));
 /* ===== v136: voltar (gesto/botão Android, Escape) por camadas =====
    O APK chama __synapseVoltar() e só minimiza se retornar false.
    Ordem, da camada de cima pra baixo: teclado do sistema >
@@ -1112,7 +1311,7 @@ window.__synapseVoltar = () => {
   }
   if (folhaAberta && voltarInternoFolha && voltarInternoFolha()) return true;
   if (folhaAberta && voltarArvoreTarefa && voltarArvoreTarefa()) return true;
-  if (folhaAberta) { fecharFolha(); return true; }
+  if (folhaAberta) { fecharFolha(null, { dispensa: true }); return true; }
   const rapido = document.querySelector(".fin-rapido");
   if (rapido) {
     rapido.querySelector(".fin-rapido-fechar")?.click();
@@ -1138,16 +1337,26 @@ window.__synapseVoltar = () => {
 addEventListener("keydown", e => {
   if (e.key === "Escape") window.__synapseVoltar();
 });
-/* Tab com a folha aberta circula DENTRO dela (aria-modal de verdade);
-   sem foco automático na abertura: só quem usa teclado cai aqui */
+/* Tab circula DENTRO da camada do topo (aria-modal de verdade):
+   seletor/subpop-up > menu > folha (renovação 2, 29). Sem foco
+   automático na abertura: só quem usa teclado cai aqui. */
 addEventListener("keydown", e => {
-  if (e.key !== "Tab" || !folhaAberta || folha.hidden) return;
-  const focaveis = [...folhaConteudo.querySelectorAll(
+  if (e.key !== "Tab") return;
+  const camada = seletorAbertoId && !seletorOverlay.hidden
+      ? seletorOverlay.querySelector(".seletor-painel")
+    : drawer.classList.contains("on") ? drawer
+    : folhaAberta && !folha.hidden ? folhaConteudo : null;
+  if (!camada) return;
+  const focaveis = [...camada.querySelectorAll(
     "button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],[tabindex]:not([tabindex='-1'])")]
     .filter(el => el.offsetParent !== null || el === document.activeElement);
   if (!focaveis.length) { e.preventDefault(); return; }
   const atual = focaveis.indexOf(document.activeElement);
-  if (atual === -1) { e.preventDefault(); focaveis[0].focus(); return; }
+  if (atual === -1) {
+    e.preventDefault();
+    focaveis[e.shiftKey ? focaveis.length - 1 : 0].focus();
+    return;
+  }
   if (e.shiftKey && atual === 0) { e.preventDefault(); focaveis[focaveis.length - 1].focus(); }
   else if (!e.shiftKey && atual === focaveis.length - 1) { e.preventDefault(); focaveis[0].focus(); }
 });
@@ -1249,7 +1458,7 @@ gestoFolha(folha, folhaScrim, {
   /* v141: topo rolável do dock conta como rolagem da folha */
   scrollTop: () => Math.max(folha.scrollTop,
     folha.querySelector(".ft-dock-topo,.o-dock-topo")?.scrollTop || 0),
-  aoFechar: fecharFolha
+  aoFechar: () => fecharFolha(null, { dispensa: true })
 });
 
 
@@ -1348,7 +1557,7 @@ seletorOverlay.innerHTML = `<div class="seletor-scrim" data-seletor-fechar></div
     <div class="seletor-opcoes"></div>
   </div>`;
 document.body.appendChild(seletorOverlay);
-let seletorAposFechar = [], seletorOrigemFoco = null;
+let seletorAposFechar = [], seletorOrigemFoco = null, seletorGeracao = 0;
 /* v136: pilha do overlay (subpop-up/seletor sobre subpop-up): abrir
    um por cima guarda o de baixo inteiro (nós, onclick, rolagem);
    voltar/Cancelar restaura ele em vez de fechar tudo. */
@@ -1364,6 +1573,8 @@ function empilharSubAtual() {
 function voltarSubAnterior() {
   const anterior = pilhaSub.pop();
   if (!anterior) return false;
+  /* arrasto que volta um nível não deixa o painel fora da tela (27) */
+  seletorPainel.style.transform = ""; seletorVeu.style.opacity = "";
   const caixa = seletorOverlay.querySelector(".seletor-opcoes");
   seletorAbertoId = anterior.id;
   seletorOverlay.querySelector(".seletor-titulo").textContent = anterior.titulo;
@@ -1376,10 +1587,26 @@ function voltarSubAnterior() {
   focarPainelSeletor();
   return true;
 }
+/* renovação 2 (27): véu/arrasto voltam UM nível da pilha, igual ao
+   voltar; fechar tudo só no nível zero. */
+function voltarOuFecharSeletor() {
+  if (!voltarSubAnterior()) fecharSeletor();
+}
 function focarPainelSeletor() {
+  /* não rouba foco de campo já focado dentro do subpop-up (29) */
+  if (seletorOverlay.contains(document.activeElement) &&
+      document.activeElement !== document.body) return;
   const painel = seletorOverlay.querySelector(".seletor-painel");
   painel.tabIndex = -1;
   painel.focus({ preventScroll: true });
+}
+/* renovação 2 (2+3+29): abrir zera inline do fecho anterior,
+   descarta fila da geração velha e inerta a folha embaixo. */
+function prepararAberturaSeletor() {
+  seletorGeracao++;
+  seletorAposFechar = seletorAposFechar.filter(e => e.geracao === seletorGeracao);
+  seletorPainel.style.transform = ""; seletorVeu.style.opacity = "";
+  if (folhaAberta) folha.setAttribute("inert", "");
 }
 function animarTrocaSub(caixa) {
   if (reduzMovimento() || !caixa.animate) return;
@@ -1389,14 +1616,17 @@ function animarTrocaSub(caixa) {
     { duration: 240, easing: "cubic-bezier(.22,1,.36,1)" });
 }
 function fecharSeletor(depois) {
-  if (typeof depois === "function") seletorAposFechar.push(depois);
+  if (typeof depois === "function")
+    seletorAposFechar.push({ geracao: seletorGeracao, fn: depois });
   if (!seletorAbertoId) {
     if (seletorOverlay.hidden && seletorAposFechar.length) {
-      const fila = seletorAposFechar; seletorAposFechar = [];
-      requestAnimationFrame(() => fila.forEach(f => f()));
+      const fila = seletorAposFechar.filter(e => e.geracao === seletorGeracao);
+      seletorAposFechar = [];
+      requestAnimationFrame(() => fila.forEach(e => e.fn()));
     }
     return;
   }
+  const geracao = seletorGeracao;
   congelarKb(TEMPO_FECHO_SELETOR + 60);
   seletorAbertoId = null;
   pilhaSub = []; /* fechar o overlay fecha a pilha inteira */
@@ -1410,6 +1640,7 @@ function fecharSeletor(depois) {
     seletorPainel.style.transform = ""; seletorVeu.style.opacity = "";
     const caixaOp = seletorOverlay.querySelector(".seletor-opcoes");
     if (caixaOp) { caixaOp.innerHTML = ""; caixaOp.onclick = null; }
+    if (folhaAberta) folha.removeAttribute("inert");
     if (seletorOrigemFoco && seletorOrigemFoco.isConnected)
       seletorOrigemFoco.focus({ preventScroll: true });
     seletorOrigemFoco = null;
@@ -1417,8 +1648,9 @@ function fecharSeletor(depois) {
        nunca dois backdrop-filter de tela cheia ao mesmo tempo */
     document.body.classList.remove("subpopup-aberto");
     if (seletorAposFechar.length) {
-      const fila = seletorAposFechar; seletorAposFechar = [];
-      fila.forEach(f => f());
+      const fila = seletorAposFechar.filter(e => e.geracao === geracao);
+      seletorAposFechar = seletorAposFechar.filter(e => e.geracao !== geracao);
+      fila.forEach(e => e.fn());
     }
   });
 }
@@ -1433,6 +1665,7 @@ function abrirSeletor(id) {
     seletorOrigemFoco = ativo && ativo !== document.body ? ativo : null;
   }
   if (seletorAbertoId && seletorAbertoId !== id) empilharSubAtual();
+  prepararAberturaSeletor();
   seletorAbertoId = id;
   /* handler de subpop-up anterior nunca sobrevive num seletor */
   seletorOverlay.querySelector(".seletor-opcoes").onclick = null;
@@ -1514,7 +1747,7 @@ function abrirSeletor(id) {
   });
 }
 seletorOverlay.addEventListener("click", e => {
-  if (e.target.closest("[data-seletor-fechar]")) { fecharSeletor(); return; }
+  if (e.target.closest("[data-seletor-fechar]")) { voltarOuFecharSeletor(); return; }
   const criarCat = e.target.closest("[data-seletor-criar-cat]");
   if (criarCat && seletorAbertoId) {
     const def = seletores.get(seletorAbertoId);
@@ -1547,7 +1780,7 @@ const seletorPainel = seletorOverlay.querySelector(".seletor-painel");
 const seletorVeu = seletorOverlay.querySelector(".seletor-scrim");
 gestoFolha(seletorPainel, seletorVeu, {
   scrollTop: () => seletorOverlay.querySelector(".seletor-opcoes").scrollTop,
-  aoFechar: fecharSeletor
+  aoFechar: voltarOuFecharSeletor
 });
 document.addEventListener("click", e => {
   const botao = e.target.closest("[data-seletor]");
@@ -1568,6 +1801,7 @@ function abrirSubPopup(titulo, desenhar) {
     seletorOrigemFoco = ativo && ativo !== document.body ? ativo : null;
   }
   empilharSubAtual(); /* sub sobre sub/seletor: voltar restaura o de baixo */
+  prepararAberturaSeletor();
   seletorAbertoId = "__sub";
   seletorOverlay.querySelector(".seletor-titulo").textContent = titulo;
   seletorOverlay.querySelector(".seletor-painel")
@@ -1666,7 +1900,10 @@ function abrirCalendarioSub(titulo, atualISO, aoEscolher, opcoes = {}) {
       </div>
       <div class="tf-semana"><span>seg</span><span>ter</span><span>qua</span><span>qui</span><span>sex</span><span>sáb</span><span>dom</span></div>
       <div class="tf-mes">${gradeHTML()}</div>
-      ${subProntoHTML()}`;
+      <div class="sub-confirmar-acoes">
+        <button type="button" class="sub-cancelar" data-sub-cancelar-cal>Cancelar</button>
+        <button type="button" class="sub-confirmar" data-sub-pronto>Pronto</button>
+      </div>`;
     const rotulo = caixa.querySelector("[data-sub-mes-rotulo]");
     const grade = caixa.querySelector(".tf-mes");
     const atualizarRotulo = () => {
@@ -1690,8 +1927,10 @@ function abrirCalendarioSub(titulo, atualISO, aoEscolher, opcoes = {}) {
     caixa.onclick = e => {
       const dia = e.target.closest("[data-sub-dia]");
       if (dia) {
+        /* renovação 2 (28): tocar só marca; quem aplica é o Pronto.
+           Cancelar/voltar/véu saem sem mudar o formulário. */
         selecionada = dia.dataset.subDia;
-        vibrar("leve"); aoEscolher(selecionada);
+        vibrar("leve");
         if (selecionada && selecionada.slice(0, 7) !== mesVisivel) {
           const [a1, m1] = mesVisivel.split("-").map(Number);
           const [a2, m2] = selecionada.slice(0, 7).split("-").map(Number);
@@ -1702,7 +1941,12 @@ function abrirCalendarioSub(titulo, atualISO, aoEscolher, opcoes = {}) {
       }
       const mesBtn = e.target.closest("[data-sub-mes]");
       if (mesBtn) { vibrar("leve"); trocarMes(Number(mesBtn.dataset.subMes)); return; }
-      if (e.target.closest("[data-sub-pronto]")) { vibrar("leve"); fecharSubPopup(); }
+      if (e.target.closest("[data-sub-cancelar-cal]")) {
+        vibrar("leve"); voltarOuFecharSeletor(); return;
+      }
+      if (e.target.closest("[data-sub-pronto]")) {
+        vibrar("leve"); aoEscolher(selecionada); fecharSubPopup();
+      }
     };
   });
 }
@@ -1795,9 +2039,77 @@ function expandirGrupo(nome, abrir, animar = true) {
   grupoPendente = { fechar: fechando, animacoes,
     timer: setTimeout(assentarGrupo, dur + 40) };
 }
+let menuGeracao = 0, menuOrigemFoco = null;
+/* selecionada 10: estado seco por area no menu — numero cinza a
+   direita, sem badge e sem vergonha; privado mascara o saldo */
+function atualizarEstadoMenu() {
+  try {
+    const hoje = diaChave();
+    const ts = tarefas();
+    const hojeN = ts.filter(t => !t.feito && String(t.titulo || "").trim() &&
+      !tarefaAtrasada(t, hoje) &&
+      (ocorreEm(t, hoje) || emAndamentoDeOntem(t))).length;
+    const atrN = ts.filter(t => tarefaAtrasada(t, hoje)).length;
+    const inicio = inicioSemana(hoje);
+    const habPend = habitos().filter(h => {
+      if (h.arquivado || !String(h.nome || "").trim()) return false;
+      if (h.freqTipo === "vezes") {
+        const naSemana = Array.from({ length: 7 }, (_, i) => somarDias(inicio, i))
+          .filter(d => habitoFeitoNoDia(h, d)).length;
+        return naSemana < Math.max(1, Number(h.vezesSemana) || 1);
+      }
+      return habitoAgendado(h, hoje) && !habitoFeitoNoDia(h, hoje) && !habitoPulado(h, hoje);
+    }).length;
+    const pensN = pensamentos().length;
+    const f = financas();
+    const saldoTotal = finSaldoTotal(f);
+    const saldo = f.configResumo.privadoAtivo ? "R$ •••"
+      : (saldoTotal < 0 ? "−R$ " : "R$ ") +
+        brl(Math.abs(saldoTotal)).split(",")[0];
+    const pendentesFin = (f.transacoes || []).filter(t => t.status === "pendente").length;
+    const obj = objetivos()[0];
+    const estados = {
+      "rotina/tarefas": [hojeN ? hojeN + " hoje" : "",
+        atrN ? atrN + (atrN === 1 ? " atrasada" : " atrasadas") : ""].filter(Boolean).join(" · "),
+      "rotina/calendario": hojeN ? hojeN + " hoje" : "",
+      "rotina/habitos": habPend ? habPend + (habPend === 1 ? " pendente" : " pendentes") : "",
+      "rotina/journal": pensN ? pensN + (pensN === 1 ? " pensamento" : " pensamentos")
+        : journal().some(e => e.data === hoje) ? "hoje" : "",
+      "financas/resumo": saldo,
+      "financas/contas": (f.contas || []).length
+        ? (f.contas || []).length + ((f.contas || []).length === 1 ? " conta" : " contas") : "",
+      "financas/transacoes": pendentesFin
+        ? pendentesFin + (pendentesFin === 1 ? " pendente" : " pendentes") : "",
+      "financas/objetivos": obj && obj.meta > 0
+        ? (f.configResumo.privadoAtivo ? "••%"
+          : Math.min(100, Math.round(obj.guardado / obj.meta * 100)) + "%") : ""
+    };
+    drawer.querySelectorAll("[data-go]").forEach(b => {
+      const estado = estados[b.dataset.go] || "";
+      let span = b.querySelector(".menu-estado");
+      if (!span) {
+        span = document.createElement("span");
+        span.className = "menu-estado";
+        b.appendChild(span);
+      }
+      span.textContent = estado;
+      span.hidden = !estado;
+    });
+  } catch {}
+}
 function abrirMenu() {
   vibrar("menu");
+  atualizarEstadoMenu();
   menuAquecimento++;
+  /* renovação 2 (3+29): fila velha não herda; fundo inerte sob o menu */
+  menuGeracao++;
+  menuAposFechar = menuAposFechar.filter(e => e.geracao === menuGeracao);
+  if (!drawer.classList.contains("on")) {
+    const ativo = document.activeElement;
+    menuOrigemFoco = ativo && ativo !== document.body ? ativo : null;
+  }
+  for (const el of [app, document.getElementById("handle"), fabGlobal])
+    if (el) el.setAttribute("inert", "");
   drawer.classList.remove("aquecendo", "aquecendo-fim");
   scrim.classList.remove("aquecendo", "aquecendo-fim");
   const atual = rotaAtual();
@@ -1816,28 +2128,45 @@ function abrirMenu() {
   scrim.hidden = false; requestAnimationFrame(() => scrim.classList.add("on"));
   requestAnimationFrame(() => requestAnimationFrame(() =>
     drawer.classList.remove("sem-animar-grupo")));
+  if (!drawer.contains(document.activeElement)) {
+    drawer.tabIndex = -1;
+    drawer.focus({ preventScroll: true });
+  }
 }
 let menuAposFechar = [];
 function fecharMenu(depois) {
-  if (typeof depois === "function") menuAposFechar.push(depois);
+  if (typeof depois === "function")
+    menuAposFechar.push({ geracao: menuGeracao, fn: depois });
   if (!drawer.classList.contains("on")) {
     if (menuAposFechar.length) {
-      const fila = menuAposFechar; menuAposFechar = [];
-      requestAnimationFrame(() => fila.forEach(f => f()));
+      const fila = menuAposFechar.filter(e => e.geracao === menuGeracao);
+      menuAposFechar = [];
+      requestAnimationFrame(() => fila.forEach(e => e.fn()));
     }
     return;
   }
+  const geracao = menuGeracao;
   promover(drawer, "transform", TEMPO_FECHO_MENU + 80);
   promover(scrim, "opacity", TEMPO_FECHO_MENU + 80);
   drawer.classList.remove("on"); drawer.setAttribute("aria-hidden", "true");
+  /* foco sai do drawer antes do aria-hidden valer; fundo volta
+     (se a folha estiver aberta, ela continua mandando no inerte) */
+  if (!folhaAberta)
+    for (const el of [app, document.getElementById("handle"), fabGlobal])
+      if (el) el.removeAttribute("inert");
+  if (drawer.contains(document.activeElement) &&
+      menuOrigemFoco && menuOrigemFoco.isConnected)
+    menuOrigemFoco.focus({ preventScroll: true });
+  menuOrigemFoco = null;
   $("#handle").setAttribute("aria-expanded", "false"); $("#handle").setAttribute("aria-label", "Abrir menu");
   scrim.classList.remove("on");
   aoTerminarTransicao(drawer, "transform", TEMPO_FECHO_MENU, () => {
     if (drawer.classList.contains("on")) return;
     scrim.hidden = true;
     if (menuAposFechar.length) {
-      const fila = menuAposFechar; menuAposFechar = [];
-      fila.forEach(f => f());
+      const fila = menuAposFechar.filter(e => e.geracao === geracao);
+      menuAposFechar = menuAposFechar.filter(e => e.geracao !== geracao);
+      fila.forEach(e => e.fn());
     }
   });
 }
@@ -2185,6 +2514,11 @@ function cabecalhoWidget(tipo, rotulo, classeExtra = "") {
   return `<div class="widget-cab"><span class="widget-area ${classeExtra}">${rotulo ?? w.area}</span>${direita}</div>`;
 }
 const widgetVazio = txt => `<div class="widget-vazio">${txt}</div>`;
+/* selecionada 8: widget sem conteudo vira uma linha (rotulo + vazio
+   + acao), sem ocupar o bloco inteiro */
+const widgetVazioLinha = (tipo, rotulo, txt, acao = "") =>
+  `<div class="widget-vazio-linha">${cabecalhoWidget(tipo, rotulo)}` +
+  `<span class="widget-vazio">${txt}</span>${acao}</div>`;
 
 function pensamentos() {
   const l = store.get("capturas", []);
@@ -2218,16 +2552,17 @@ function widgetSaldoHTML() {
 function widgetObjetivoHTML() {
   const lista = objetivos();
   const o = lista[0];
-  if (!o) return cabecalhoWidget("objetivo") + widgetVazio("Nenhum objetivo.") +
-    `<button class="widget-acao" data-home-criar-objetivo>+ Criar objetivo</button>`;
+  if (!o) return widgetVazioLinha("objetivo", null, "Nenhum objetivo.",
+    `<button class="widget-acao" data-home-criar-objetivo>+ Criar</button>`);
   const pct = o.meta > 0 ? Math.min(100, Math.round(o.guardado / o.meta * 100)) : 0;
+  const privado = finPrivadoAgora();
   return cabecalhoWidget("objetivo") + `
     <div class="widget-objetivo-linha">
       <div class="widget-objetivo-texto">
         <div class="widget-titulo">${esc(o.nome)}</div>
-        <div class="widget-sub">R$ ${Number.isInteger(o.guardado) ? o.guardado : brl(o.guardado)} de R$ ${Number.isInteger(o.meta) ? o.meta : brl(o.meta)}${lista.length > 1 ? ` · +${lista.length - 1}` : ""}</div>
+        <div class="widget-sub">${privado ? "R$ \u2022\u2022\u2022" : `R$ ${Number.isInteger(o.guardado) ? o.guardado : brl(o.guardado)} de R$ ${Number.isInteger(o.meta) ? o.meta : brl(o.meta)}`}${lista.length > 1 ? ` · +${lista.length - 1}` : ""}</div>
       </div>
-      <div class="widget-objetivo-pct">${pct}%</div>
+      <div class="widget-objetivo-pct">${privado ? "\u2022\u2022%" : pct + "%"}</div>
     </div>`;
 }
 function widgetTransacoesHTML() {
@@ -2237,10 +2572,11 @@ function widgetTransacoesHTML() {
     .filter(t => t.data.slice(0, 7) === mes)
     .sort((a, b) => (b.data + (b.hora || "")).localeCompare(a.data + (a.hora || "")))
     .slice(0, 3);
-  return cabecalhoWidget("transacoes") + (ultimas.length
-    ? `<div class="widget-transacoes-lista">${ultimas.map((t, i) =>
-        finTransacaoItemHTML(f, t, i, f.configResumo.privadoAtivo)).join("")}</div>`
-    : widgetVazio("Nenhuma transação no mês."));
+  if (!ultimas.length)
+    return widgetVazioLinha("transacoes", null, "Nenhuma transação no mês.");
+  return cabecalhoWidget("transacoes") +
+    `<div class="widget-transacoes-lista">${ultimas.map((t, i) =>
+      finTransacaoItemHTML(f, t, i, f.configResumo.privadoAtivo)).join("")}</div>`;
 }
 function normalizarBusca(txt) {
   return String(txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -2317,7 +2653,16 @@ function proximaOcorrenciaTarefa(t, agora) {
   if (!t.data || !t.hora) return null;
   if (!t.recorrencia || t.recorrencia === "nenhuma")
     return ocorrenciaTarefa(t, t.data, agora);
+  /* A3: ancora no passado = ocorrencia perdida ainda aberta. Ela e a
+     exibida (Atrasada, ou Agora se cruza a meia-noite), nunca a da
+     semana que vem escondendo a perdida. */
   const ontem = somarDias(diaChave(agora), -1);
+  /* ancora de ontem segue o caminho de ontem (em andamento cruzando
+     a meia-noite e Agora; encerrada, a de hoje e a proxima): A3 so
+     segura a ancora mais antiga que ontem, senao Dormir 21:30-06:00
+     sumia do Agora atras da atrasada de ontem (selo v144) */
+  if (t.data < ontem && ocorreEm(t, t.data))
+    return ocorrenciaTarefa(t, t.data, agora);
   let chave = t.data > ontem ? t.data : ontem;
   const limite = somarDias(chave, 3660);
   while (chave <= limite) {
@@ -2342,9 +2687,9 @@ function widgetAgoraHTML() {
   const lista = ocorrenciasAgora();
   /* sem "Rotina · Agora": o estado (Próxima tarefa/Agora/Atrasada)
      é o único rótulo do widget — pedido dele 30/12 */
-  if (!lista.length) return cabecalhoWidget("agora", "Próxima tarefa") +
-    widgetVazio("Nenhuma tarefa com horário.") +
-    `<button class="widget-acao" data-home-nova-tarefa>+ Nova tarefa</button>`;
+  if (!lista.length) return widgetVazioLinha("agora", "Próxima tarefa",
+    "Nenhuma tarefa com horário.",
+    `<button class="widget-acao" data-home-nova-tarefa>+ Nova</button>`);
   const principal = lista[0];
   const prio = ["alta", "media", "baixa"].includes(principal.t.prioridade)
     ? `<span class="home-prio pri-${principal.t.prioridade}" aria-hidden="true"></span>` : "";
@@ -2355,28 +2700,31 @@ function widgetAgoraHTML() {
       <span class="home-quando">${esc(fmtData(principal.chave) + " · " + rotuloHorarioTarefa(principal.t, true))}</span>
     </button>
     <div class="widget-agora-acoes">
-      <button data-home-agora-concluir="${esc(principal.t.id)}">Concluir</button>
-      <button data-home-agora-adiar="${esc(principal.t.id)}">Adiar pra amanhã</button>
+      <button data-home-agora-concluir="${esc(principal.t.id)}" data-home-ocorrencia="${esc(principal.chave)}">Concluir</button>
+      <button data-home-agora-adiar="${esc(principal.t.id)}" data-home-ocorrencia="${esc(principal.chave)}">Adiar pra amanhã</button>
     </div>`;
 }
 function widgetHojeHTML() {
   const deHoje = tarefasDoDia(diaChave());
-  if (!deHoje.length) return cabecalhoWidget("hoje") + widgetVazio("Nada para hoje.") +
-    `<button class="widget-acao" data-home-nova-tarefa>+ Nova tarefa</button>`;
-  return cabecalhoWidget("hoje") + deHoje.slice(0, 3).map(t => `
+  if (!deHoje.length) return widgetVazioLinha("hoje", null, "Nada para hoje.",
+    `<button class="widget-acao" data-home-nova-tarefa>+ Nova</button>`);
+  const hojeChave = diaChave();
+  return cabecalhoWidget("hoje") + deHoje.slice(0, 3).map(t => {
+    const occHoje = ocorreEm(t, hojeChave) ? hojeChave : somarDias(hojeChave, -1);
+    return `
     <div class="widget-tarefa" data-item-id="${esc(t.id)}">
-      <button class="widget-caixa marca" data-home-concluir="${esc(t.id)}" aria-label="Concluir ${esc(t.titulo)}"></button>
-      <button class="widget-tarefa-nome" data-home-tarefa="${esc(t.id)}" data-home-ocorrencia="${esc(diaChave())}">${esc(t.titulo)}${t.pai ? `<span class="widget-mae-ref"> em ${esc((tarefas().find(x => x.id === t.pai) || {}).titulo || "")}</span>` : ""}</button>
+      <button class="widget-caixa marca" data-home-concluir="${esc(t.id)}" data-home-ocorrencia="${esc(occHoje)}" aria-label="Concluir ${esc(t.titulo)}"></button>
+      <button class="widget-tarefa-nome" data-home-tarefa="${esc(t.id)}" data-home-ocorrencia="${esc(occHoje)}">${esc(t.titulo)}${t.pai ? `<span class="widget-mae-ref"> em ${esc((tarefas().find(x => x.id === t.pai) || {}).titulo || "")}</span>` : ""}</button>
       ${t.hora ? `<span class="widget-tarefa-hora">${t.hora}</span>` : ""}
-    </div>`).join("") +
+    </div>`; }).join("") +
     (deHoje.length > 3 ? `<div class="widget-mais">+ ${deHoje.length - 3} hoje</div>` : "");
 }
 function widgetHabitoHTML() {
   const hoje = diaChave();
   const ativos = habitos().filter(h => !h.arquivado && String(h.nome || "").trim());
   const h = ativos.find(x => habitoAgendado(x, hoje)) || ativos[0];
-  if (!h) return cabecalhoWidget("habito") + widgetVazio("Nenhum hábito.") +
-    `<button class="widget-acao" data-home-novo-habito>+ Novo hábito</button>`;
+  if (!h) return widgetVazioLinha("habito", null, "Nenhum hábito.",
+    `<button class="widget-acao" data-home-novo-habito>+ Novo</button>`);
   const feito = habitoFeitoNoDia(h, hoje);
   const seq = sequencia(h);
   const seqAnterior = homeSeqAnterior; homeSeqAnterior = seq;
@@ -2423,11 +2771,12 @@ function widgetSemanaHTML() {
 function widgetJournalHTML() {
   const entradas = journal();
   const ultima = entradas[0];
+  if (!ultima) return widgetVazioLinha("journal", null, "Nenhuma entrada.",
+    `<button class="widget-acao" data-home-nova-entrada>+ Nova</button>`);
   return cabecalhoWidget("journal") +
-    (ultima ? `<div class="widget-journal-texto">${esc(String(ultima.texto).length > 180 ? String(ultima.texto).slice(0, 180).trimEnd() + "…" : ultima.texto)}</div>
+    `<div class="widget-journal-texto">${esc(String(ultima.texto).length > 180 ? String(ultima.texto).slice(0, 180).trimEnd() + "…" : ultima.texto)}</div>
       <div class="widget-sub">${esc(ultima.quando || "")}</div>
-      ${String(ultima.texto).length > 180 ? `<button class="widget-acao" data-home-rota="rotina/journal">Continuar lendo</button>` : ""}`
-      : widgetVazio("Nenhuma entrada.")) +
+      ${String(ultima.texto).length > 180 ? `<button class="widget-acao" data-home-rota="rotina/journal">Continuar lendo</button>` : ""}` +
     `<button class="widget-acao" data-home-nova-entrada>+ Nova entrada</button>`;
 }
 const WIDGET_HTML = {
@@ -2469,7 +2818,7 @@ function marcaWidget(tipo) {
     case "objetivo": {
       const o = objetivos()[0];
       const pct = o && o.meta > 0 ? Math.min(100, Math.round(o.guardado / o.meta * 100)) : 0;
-      return `${pct}%<span class="mini-sub">anel</span>`;
+      return `${finPrivadoAgora() ? "••" : pct}%<span class="mini-sub">anel</span>`;
     }
     case "transacoes":
       return `<span class="widget-ponto" style="background:#34d399"></span><span class="widget-ponto" style="background:#f87171"></span><span class="mini-sub">últimas</span>`;
@@ -2650,12 +2999,17 @@ function telaHome(opcoes = {}) {
       homeEditando ? "home-concluir" : "home-editar-btn",
       homeEditando ? "Concluir" : "Editar") + `
     <div class="home-widgets">
-      ${blocos.map((tipo, i) => `
-        <section class="home-widget widget-${tipo} tamanho-${WIDGETS_HOME[tipo].tamanho}${homeEditando ? " editavel" : ""}${opcoes.entrar === tipo ? " widget-novo" : ""}"
-          data-widget="${tipo}" style="--i:${i}">
+      ${blocos.map((tipo, i) => {
+        const html = WIDGET_HTML[tipo]();
+        const encolhido = html.includes("widget-vazio-linha");
+        const rota = !homeEditando && WIDGETS_HOME[tipo].rota;
+        return `
+        <section class="home-widget widget-${tipo} tamanho-${WIDGETS_HOME[tipo].tamanho}${homeEditando ? " editavel" : ""}${opcoes.entrar === tipo ? " widget-novo" : ""}${encolhido ? " widget-encolhido" : ""}${rota ? " widget-tocavel" : ""}"
+          data-widget="${tipo}"${rota ? ` data-home-widget-rota="${rota}"` : ""} style="--i:${i}">
           ${homeEditando ? `<button class="widget-tirar" data-widget-tirar="${tipo}" aria-label="Tirar ${WIDGETS_HOME[tipo].nome} da Home">−</button>` : ""}
-          ${WIDGET_HTML[tipo]()}
-        </section>`).join("")}
+          ${html}
+        </section>`;
+      }).join("")}
     </div>
     ${homeEditando ? `<button class="widget-adicionar" id="widget-adicionar">+ Adicionar widget</button>` : ""}`;
   app.scrollTop = scrollAntes;
@@ -2701,11 +3055,14 @@ function telaHome(opcoes = {}) {
     b.addEventListener("click", () => abrirDetalheTarefa(b.dataset.homeTarefa, telaHome,
       { ocorrencia: b.dataset.homeOcorrencia || "" })));
   app.querySelectorAll("[data-home-concluir]").forEach(b =>
-    b.addEventListener("click", () => concluirTarefa(b.dataset.homeConcluir, telaHome, b)));
+    b.addEventListener("click", () => concluirTarefa(b.dataset.homeConcluir, telaHome, b, null,
+      b.dataset.homeOcorrencia || "")));
   app.querySelectorAll("[data-home-agora-concluir]").forEach(b =>
-    b.addEventListener("click", () => concluirTarefa(b.dataset.homeAgoraConcluir, telaHome, null)));
+    b.addEventListener("click", () => concluirTarefa(b.dataset.homeAgoraConcluir, telaHome, null, null,
+      b.dataset.homeOcorrencia || "")));
   app.querySelectorAll("[data-home-agora-adiar]").forEach(b =>
-    b.addEventListener("click", () => adiarTarefa(b.dataset.homeAgoraAdiar, "amanha", telaHome)));
+    b.addEventListener("click", () => adiarTarefa(b.dataset.homeAgoraAdiar, "amanha", telaHome,
+      b.dataset.homeOcorrencia || "")));
   app.querySelectorAll("[data-home-nova-tarefa]").forEach(b =>
     b.addEventListener("click", () => abrirTarefa("", {}, telaHome)));
   const criarObjetivo = app.querySelector("[data-home-criar-objetivo]");
@@ -2743,6 +3100,13 @@ function telaHome(opcoes = {}) {
     }));
   const novaEntrada = app.querySelector("[data-home-nova-entrada]");
   if (novaEntrada) novaEntrada.addEventListener("click", () => abrirEscreverJournal(telaHome));
+  /* selecionada 7: corpo inteiro do widget abre a area; acao
+     interna (concluir, marcar, +) continua sendo so dela */
+  app.querySelectorAll("[data-home-widget-rota]").forEach(secao =>
+    secao.addEventListener("click", e => {
+      if (e.target.closest("button,input,a,select,textarea,[role=button]")) return;
+      location.hash = "#/" + secao.dataset.homeWidgetRota;
+    }));
   if (blocos.includes("transacoes")) ligarFinTransacoes(financas(), telaHome);
 }
 /* o relógio muda o dia e os dados mudam por sync: redesenha direto,
@@ -3078,6 +3442,15 @@ function salvarEstadoRotina() {
     versao: 139, vista: tarefaVista, lista: tarefaListaFiltro, mostrarConcluidas,
     calModo: typeof calModo !== "undefined" ? calModo : "agenda" })); } catch {}
 }
+/* atrasada = ancora aberta no passado (serie encerrada antes da
+   ancora nao e atraso; ancora excluida da serie tambem nao) */
+function tarefaAtrasada(t, hoje = diaChave()) {
+  if (!t || t.feito || !t.data || t.data >= hoje) return false;
+  if (t.recorrenciaFim && t.recorrenciaFim < t.data) return false;
+  if (t.recorrencia && t.recorrencia !== "nenhuma" && !ocorreEm(t, t.data))
+    return false;
+  return true;
+}
 function tarefaCombinaVista(t) {
   const hoje = diaChave();
   if (tarefaBusca) {
@@ -3091,7 +3464,7 @@ function tarefaCombinaVista(t) {
   if (t.feito && !mostrarConcluidas) return false;
   if (tarefaVista === "hoje") return ocorreEm(t, hoje) || emAndamentoDeOntem(t);
   if (tarefaVista === "amanha") return ocorreEm(t, somarDias(hoje, 1));
-  if (tarefaVista === "atrasadas") return t.data && t.data < hoje && !t.feito;
+  if (tarefaVista === "atrasadas") return tarefaAtrasada(t, hoje);
   if (tarefaVista === "sem-data") return !t.data;
   return true;
 }
@@ -3168,7 +3541,7 @@ function ligarItensTarefa(aoMudar) {
       const alvo = occ ? tarefas().find(x => x.id === marcar.dataset.marcar) : null;
       if (alvo && occ > diaChave() && occ !== alvo.data && ocorrenciaValida(alvo, occ))
         concluirOcorrencia(alvo.id, occ, _aoMudarTarefas);
-      else concluirTarefa(marcar.dataset.marcar, _aoMudarTarefas, marcar);
+      else concluirTarefa(marcar.dataset.marcar, _aoMudarTarefas, marcar, null, occ);
       return;
     }
     const recolher = e.target.closest("[data-recolher]");
@@ -3434,18 +3807,76 @@ function desfazerTarefas(snapshot, aoMudar) {
     salvarTarefas(JSON.parse(snapshot)); toast("Desfeito."); if (aoMudar) aoMudar();
   } };
 }
-function adiarTarefa(id, destino, aoMudar) {
+function dataDestinoAdiar(destino, base) {
+  const hoje = diaChave();
+  if (destino === "hoje") return hoje;
+  if (destino === "amanha") return somarDias(hoje, 1);
+  if (destino === "+7") return somarDias(base && base > hoje ? base : hoje, 7);
+  return "";
+}
+function adiarTarefa(id, destino, aoMudar, ocorrencia = "") {
   const lista = tarefas(); const t = lista.find(x => x.id === id); if (!t) return;
   const snapshot = JSON.stringify(lista);
-  t.data = destino === "amanha" ? somarDias(diaChave(), 1)
-    : destino === "+7" ? somarDias(t.data && t.data > diaChave() ? t.data : diaChave(), 7) : "";
-  /* ancora nao pousa em dia excluido da serie (excecao mora la) */
-  if (t.data && t.recorrencia && t.recorrencia !== "nenhuma" &&
-      Array.isArray(t.ocorrenciasExcluidas) && t.ocorrenciasExcluidas.includes(t.data))
-    t.data = proximaDataRecorrente(t, somarDias(t.data, -1));
+  /* A1: recorrente nao muda a serie inteira num gesto rapido. A
+     ocorrencia exibida vira excecao (so este dia) e so ela anda;
+     "tirar a data" tira a data da excecao, a serie segue viva. */
+  if (ehRecorrenteEditavel(t)) {
+    const dia = ocorrenciaValida(t, ocorrencia) ? ocorrencia : t.data;
+    const novaData = dataDestinoAdiar(destino, dia);
+    const excecaoId = materializarEscopoRecorrencia(id, "este-dia", dia);
+    const lista2 = tarefas();
+    const excecao = lista2.find(x => x.id === excecaoId);
+    if (excecao) {
+      excecao.data = novaData;
+      excecao.lembretesDisparados = []; excecao.lembreteDisparado = "";
+      salvarTarefas(lista2);
+    }
+    toast("Tarefa adiada.", novaData ? fmtData(novaData) + " · só este dia" : "Sem data · só este dia",
+      desfazerTarefas(snapshot, aoMudar));
+    if (aoMudar) aoMudar();
+    return;
+  }
+  t.data = dataDestinoAdiar(destino, t.data);
   t.lembretesDisparados = []; t.lembreteDisparado = "";
   salvarTarefas(lista);
   toast("Tarefa adiada.", t.data ? fmtData(t.data) : "Sem data", desfazerTarefas(snapshot, aoMudar));
+  if (aoMudar) aoMudar();
+}
+/* selecionada 4: atrasadas em lote — trazer pra hoje ou adiar pra
+   amanha num toque, com desfazer do lote inteiro. Recorrente entra
+   pela ocorrencia atrasada (excecao), a serie nao anda junto. */
+function moverAtrasadasLote(destino, aoMudar) {
+  const hoje = diaChave();
+  const snapshot = JSON.stringify(tarefas());
+  const ids = tarefas().filter(t => tarefaAtrasada(t, hoje) &&
+    (tarefaListaFiltro === "todas" || t.lista === tarefaListaFiltro)).map(t => t.id);
+  if (!ids.length) return;
+  const novaData = dataDestinoAdiar(destino, hoje);
+  let movidas = 0;
+  for (const id of ids) {
+    const t = tarefas().find(x => x.id === id);
+    if (!t || !tarefaAtrasada(t, hoje)) continue;
+    if (ehRecorrenteEditavel(t)) {
+      const excecaoId = materializarEscopoRecorrencia(id, "este-dia", t.data);
+      const lista = tarefas();
+      const excecao = lista.find(x => x.id === excecaoId);
+      if (!excecao) continue;
+      excecao.data = novaData;
+      excecao.lembretesDisparados = []; excecao.lembreteDisparado = "";
+      salvarTarefas(lista);
+    } else {
+      const lista = tarefas();
+      const atual = lista.find(x => x.id === id);
+      atual.data = novaData;
+      atual.lembretesDisparados = []; atual.lembreteDisparado = "";
+      salvarTarefas(lista);
+    }
+    movidas++;
+  }
+  if (!movidas) return;
+  toast(movidas + (movidas === 1 ? " atrasada movida." : " atrasadas movidas."),
+    (destino === "hoje" ? "Hoje" : "Amanhã"),
+    desfazerTarefas(snapshot, aoMudar));
   if (aoMudar) aoMudar();
 }
 function pularOcorrencia(id, aoMudar, ocorrencia = "") {
@@ -3495,7 +3926,7 @@ function criarDeModelo(modeloId, aoMudar) {
   salvarTarefas(lista); toast("Tarefa criada do modelo.", m.nome + " · sem data");
   if (aoMudar) aoMudar();
 }
-function concluirTarefa(id, aoMudar, el = null, depois = null) {
+function concluirTarefa(id, aoMudar, el = null, depois = null, ocorrencia = "") {
   const atual = tarefas().find(x => x.id === id);
   if (!atual) return;
   if (!atual.feito && (!atual.recorrencia || atual.recorrencia === "nenhuma") && _concluirConfirmado !== id) {
@@ -3519,7 +3950,7 @@ function concluirTarefa(id, aoMudar, el = null, depois = null) {
               salvarTarefas(lista);
             }
             _concluirConfirmado = id;
-            concluirTarefa(id, aoMudar, null, depois);
+            concluirTarefa(id, aoMudar, null, depois, ocorrencia);
             _concluirConfirmado = "";
           });
         };
@@ -3532,29 +3963,59 @@ function concluirTarefa(id, aoMudar, el = null, depois = null) {
     const lista = tarefas();
     const t = lista.find(x => x.id === id);
     if (!t) return;
-    if (!t.feito && t.recorrencia !== "nenhuma") {
-      const ocorrencia = t.data;
+    if (!t.feito && t.recorrencia !== "nenhuma" && ocorrencia &&
+        ocorrencia !== t.data && ocorrenciaValida(t, ocorrencia)) {
+      /* A2: a exibida nao e a ancora (ex.: hoje numa diaria cuja
+         ancora ficou pra tras): conclui so ela, a atrasada continua
+         atrasada e visivel — nada some junto. */
+      const antes = contarOcorrenciasAntes(t, ocorrencia);
+      const restantes = Math.max(0, Number(t.recorrenciaRestantes) || 0);
+      t.ocorrenciasExcluidas = [...new Set([...(t.ocorrenciasExcluidas || []), ocorrencia])].sort();
+      if (restantes > 0 && antes < restantes) t.recorrenciaRestantes = restantes - 1;
       t.historicoOcorrencias = [...(t.historicoOcorrencias || []),
         { data: ocorrencia, feitoEm: new Date().toISOString() }].slice(-24);
-      const proxima = proximaDataRecorrente(t);
-      if ((t.recorrenciaRestantes > 0 && t.recorrenciaRestantes <= 1) ||
+      salvarTarefas(lista);
+      toast("Tarefa concluída.", fmtData(ocorrencia) + (t.hora ? " · " + t.hora : ""),
+        desfazerTarefas(snapshot, aoMudar));
+    } else if (!t.feito && t.recorrencia !== "nenhuma") {
+      const ocorrenciaAncora = t.data;
+      t.historicoOcorrencias = [...(t.historicoOcorrencias || []),
+        { data: ocorrenciaAncora, feitoEm: new Date().toISOString() }].slice(-24);
+      /* A2: ocorrencia perdida entre a ancora e agora nao some calada:
+         conta as puladas, desconta dos restantes e avisa no toast.
+         A de hoje que ainda nao chegou (hora futura) NAO e pulada:
+         ela vira a ancora e continua de pe. */
+      let proxima = proximaDataRecorrente(t);
+      let puladas = 0;
+      if (t.recorrencia !== "apos-concluir") {
+        const agora = new Date(), hoje = diaChave();
+        let guarda = 0;
+        while (guarda++ < 3660 && (proxima < hoje ||
+            (proxima === hoje && t.hora && instanteTarefa(proxima, t.hora) &&
+             instanteTarefa(proxima, t.hora) < agora))) {
+          puladas++;
+          proxima = proximaDataRecorrente(t, proxima);
+        }
+      }
+      const consumidas = 1 + puladas;
+      if ((t.recorrenciaRestantes > 0 && t.recorrenciaRestantes <= consumidas) ||
           (t.recorrenciaFim && proxima > t.recorrenciaFim)) {
         t.feito = true; t.feitoEm = new Date().toISOString();
         salvarTarefas(lista);
-        toast("Série concluída.", t.titulo, desfazerTarefas(snapshot, aoMudar));
+        toast("Série concluída.", t.titulo +
+          (puladas ? " · " + puladas + (puladas === 1 ? " ocorrência pulada" : " ocorrências puladas") : ""),
+          desfazerTarefas(snapshot, aoMudar));
         return;
       }
-      if (t.recorrenciaRestantes > 0) t.recorrenciaRestantes--;
+      if (t.recorrenciaRestantes > 0) t.recorrenciaRestantes -= consumidas;
       t.data = proxima;
-      if (t.recorrencia !== "apos-concluir")
-        while (t.data <= diaChave()) t.data = proximaDataRecorrente(t);
       t.checklist = (t.checklist || []).map(c => ({ ...c, feito: false }));
       /* filha com data própria diferente da ocorrência é planejamento
          dela: não reescrever data, estado nem checklist (modelo final
          da mãe recorrente segue decisão dele). Só renasce quem era da
          ocorrência (mesma data) ou passo sem data. */
       descendentesDe(lista, t.id).forEach(d => {
-        if (d.data && d.data !== ocorrencia) return;
+        if (d.data && d.data !== ocorrenciaAncora) return;
         d.feito = false; d.feitoEm = "";
         if (d.data) { d.data = t.data; d.lembreteDisparado = ""; d.lembretesDisparados = []; }
         d.checklist = (d.checklist || []).map(c => ({ ...c, feito: false }));
@@ -3564,7 +4025,8 @@ function concluirTarefa(id, aoMudar, el = null, depois = null) {
          o lembrete já tocado desta ocorrência não redispara e o da
          próxima (instante futuro) continua armado */
       salvarTarefas(lista);
-      toast("Tarefa concluída.", "Próxima: " + fmtData(t.data) + (t.hora ? " · " + t.hora : ""),
+      toast("Tarefa concluída.", "Próxima: " + fmtData(t.data) + (t.hora ? " · " + t.hora : "") +
+        (puladas ? " · " + puladas + (puladas === 1 ? " ocorrência pulada" : " ocorrências puladas") : ""),
         desfazerTarefas(snapshot, aoMudar));
     } else {
       t.feito = !t.feito;
@@ -3697,7 +4159,7 @@ function telaTarefas() {
   const todas = tarefas();
   const hoje = diaChave();
   const naLista = t => tarefaListaFiltro === "todas" || t.lista === tarefaListaFiltro;
-  const atrasadas = todas.filter(t => naLista(t) && !t.feito && t.data && t.data < hoje).length;
+  const atrasadas = todas.filter(t => naLista(t) && tarefaAtrasada(t, hoje)).length;
   /* v129: Hoje/Amanhã/etc. saem da página e moram num botão de
      filtro (ordem dele 30/12 16:33) — página de tarefas mais limpa */
   const amanha = somarDias(hoje, 1);
@@ -3737,6 +4199,12 @@ function telaTarefas() {
       <button id="t-listas" class="lista-nova">+ Lista</button>
       <span class="tk-listas-indicador" aria-hidden="true"></span>
     </div>
+    ${tarefaVista === "atrasadas" && atrasadas && !tarefaBusca ? `
+    <div class="tk-lote-atrasadas">
+      <span>${atrasadas} ${atrasadas === 1 ? "atrasada" : "atrasadas"}${tarefaListaFiltro !== "todas" ? " em " + esc(nomeLista(tarefaListaFiltro)) : ""}</span>
+      <button type="button" data-lote-atrasadas="hoje">Trazer pra hoje</button>
+      <button type="button" data-lote-atrasadas="amanha">Adiar pra amanhã</button>
+    </div>` : ""}
     <div id="tk-lista-box">${listaTarefasHTML(animarListaTarefas)}</div>`;
   const busca = $("#t-busca"), caixaLista = $("#tk-lista-box");
   const atualizarLista = (animar = false) => {
@@ -3758,6 +4226,8 @@ function telaTarefas() {
   animarListaTarefas = false;
   posicionarIndicadorListas(false);
   $("#t-filtro").addEventListener("click", () => abrirFiltroTarefas(vistas, contagens));
+  app.querySelectorAll("[data-lote-atrasadas]").forEach(b =>
+    b.addEventListener("click", () => moverAtrasadasLote(b.dataset.loteAtrasadas, telaTarefas)));
   app.querySelectorAll("[data-lista]").forEach(b => b.addEventListener("click", () => {
     if (tarefaListaFiltro === b.dataset.lista) return;
     tarefaListaFiltro = b.dataset.lista; salvarEstadoRotina();
@@ -3971,6 +4441,38 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
   };
   let subtarefasExistentes = existente ? filhasDe(todas, t.id) : [];
   let persistirExterno = null;
+  /* A4: fechar sem PRONTO com escopo pendente nao perde a edicao em
+     silencio — vira rascunho local (por tarefa+ocorrencia) e volta
+     ao reabrir, com o PRONTO ainda pedindo o escopo. A assinatura
+     base e a do original, antes do rascunho, pra mudanca continuar
+     sendo mudanca. */
+  const assinaturaBase = JSON.stringify({
+    titulo: t.titulo || "", notas: t.notas || "", lista: estado.lista,
+    prioridade: estado.prioridade, pai: estado.pai, data: estado.data,
+    hora: estado.hora, fim: estado.fim, recorrencia: estado.recorrencia,
+    intervalo: estado.intervalo, recorrenciaFim: estado.recorrenciaFim,
+    recorrenciaRestantes: estado.recorrenciaRestantes,
+    lembretes: estado.lembretes, persistente: estado.persistente,
+    checklist: estado.checklist });
+  const chaveRascunho = "synapse:rascunho-recorrente:" + id + ":" + diaEscopo;
+  let renomeadas = {};
+  let ultimoTexto = { titulo: t.titulo || "", notas: t.notas || "" };
+  if (escopoPendente && id) {
+    try {
+      const rascunho = JSON.parse(localStorage.getItem(chaveRascunho) || "null");
+      if (rascunho && rascunho.dados) {
+        for (const k of Object.keys(estado))
+          if (k in rascunho.dados) estado[k] = rascunho.dados[k];
+        if (Array.isArray(rascunho.novasSubtarefas))
+          estado.novasSubtarefas = rascunho.novasSubtarefas;
+        if (rascunho.renomeadas && typeof rascunho.renomeadas === "object")
+          renomeadas = rascunho.renomeadas;
+        t = { ...t, titulo: rascunho.dados.titulo || t.titulo,
+          notas: rascunho.dados.notas || "" };
+        ultimoTexto = { titulo: t.titulo, notas: t.notas };
+      }
+    } catch {}
+  }
   const caminhoArvore = existente ? ancestraisDe(todas, t) : [];
   let painelAberto = "";
   let mesVisivel = (estado.data || diaChave()).slice(0, 7);
@@ -4014,7 +4516,9 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           : RECORRENCIAS[estado.recorrencia] + (estado.intervalo > 1 ? " · a cada " + estado.intervalo : "")],
         ["lembrete", "Lembretes", (!estado.lembretes.length ? "Sem lembrete"
           : estado.lembretes.length <= 2 ? estado.lembretes.map(rotuloLembreteMin).join(" · ")
-          : estado.lembretes.length + " lembretes") + (estado.persistente && estado.lembretes.length ? " · persistente" : "")],
+          : estado.lembretes.length + " lembretes") +
+          (estado.lembretes.length && !estado.hora ? " · 9h" : "") +
+          (estado.persistente && estado.lembretes.length ? " · persistente" : "")],
         ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]]
       ];
       /* v123 compacto limpo: chip no padrão some (mora no maximizar);
@@ -4279,7 +4783,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         let html = `
         <div class="tf-item tf-sub-existente ${sub.feito ? "feito" : ""}" style="--nivel:${Math.min(nivel, 5)}">
           <button type="button" class="tf-item-marca" data-sub-marcar="${esc(sub.id)}" aria-label="${sub.feito ? "Desmarcar" : "Concluir"} ${esc(sub.titulo)}">${sub.feito ? "✓" : ""}</button>
-          <input data-sub-existente="${esc(sub.id)}" autocomplete="off" aria-label="Nome da subtarefa" value="${esc(sub.titulo)}">
+          <input data-sub-existente="${esc(sub.id)}" autocomplete="off" aria-label="Nome da subtarefa" value="${esc(renomeadas[sub.id] ?? sub.titulo)}">
           ${prog.total ? `<span class="tf-sub-prog">${prog.feitas}/${prog.total}</span>` : ""}
           <button type="button" class="tf-sub-mais" data-sub-filha="${esc(sub.id)}" aria-label="Nova subtarefa de ${esc(sub.titulo)}">+</button>
           <button type="button" class="tf-sub-entrar" data-sub-entrar="${esc(sub.id)}" aria-label="Entrar em ${esc(sub.titulo)}">›</button>
@@ -4308,20 +4812,13 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     }
     /* salvar contínuo por nó: título válido grava a tarefa de verdade;
        rascunhos com título viram filhas SEM data (lista da mãe) */
-    const assinaturaInicial = JSON.stringify({
-      titulo: t.titulo || "", notas: t.notas || "", lista: estado.lista,
-      prioridade: estado.prioridade, pai: estado.pai, data: estado.data,
-      hora: estado.hora, fim: estado.fim, recorrencia: estado.recorrencia,
-      intervalo: estado.intervalo, recorrenciaFim: estado.recorrenciaFim,
-      recorrenciaRestantes: estado.recorrenciaRestantes,
-      lembretes: estado.lembretes, persistente: estado.persistente,
-      checklist: estado.checklist });
+    const assinaturaInicial = assinaturaBase;
     function coletarDados() {
       const campoTitulo = $("#tf-titulo");
-      const titulo = campoTitulo ? campoTitulo.value.trim() : t.titulo;
+      const titulo = campoTitulo ? campoTitulo.value.trim() : ultimoTexto.titulo.trim();
       if (!titulo) return null;
       return {
-        titulo, notas: $("#tf-notas") ? $("#tf-notas").value.trim() : (t.notas || ""),
+        titulo, notas: $("#tf-notas") ? $("#tf-notas").value.trim() : ultimoTexto.notas.trim(),
         lista: estado.lista, prioridade: estado.prioridade, pai: estado.pai,
         data: estado.data, hora: estado.hora, fim: estado.fim,
         recorrencia: estado.recorrencia, intervalo: estado.intervalo,
@@ -4340,7 +4837,35 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       const d = coletarDados(); if (!d) return false;
       const { lembrete, diaAncora, ...comparavel } = d;
       return JSON.stringify(comparavel) !== assinaturaInicial ||
-        estado.novasSubtarefas.some(r => (r.titulo || "").trim());
+        estado.novasSubtarefas.some(r => (r.titulo || "").trim()) ||
+        Object.keys(renomeadas).length > 0;
+    }
+    function limparRascunhoEscopo() {
+      try { localStorage.removeItem(chaveRascunho); } catch {}
+    }
+    function salvarRascunhoEscopo() {
+      if (!escopoPendente || !id) return false;
+      const dados = coletarDados();
+      if (!dados || !mudouRelevante()) { limparRascunhoEscopo(); return false; }
+      try {
+        localStorage.setItem(chaveRascunho, JSON.stringify({
+          dados, novasSubtarefas: estado.novasSubtarefas, renomeadas,
+          quando: Date.now() }));
+        return true;
+      } catch { return false; }
+    }
+    function aplicarRenomeadas() {
+      const entradas = Object.entries(renomeadas);
+      if (!entradas.length) return;
+      const lista = tarefas(); let mudou = false;
+      for (const [subId, titulo] of entradas) {
+        const sub = lista.find(x => x.id === subId);
+        if (sub && titulo.trim() && sub.titulo !== titulo) {
+          sub.titulo = titulo; mudou = true;
+        }
+      }
+      renomeadas = {};
+      if (mudou) salvarTarefas(lista);
     }
     function persistirAtual(dadosProntos = null, destinoId = "") {
       const dados = dadosProntos || coletarDados();
@@ -4391,23 +4916,33 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     }
     function entrarSubtarefa(subId) {
       if (!persistirAtual()) { toast("Informe o nome da tarefa."); return; }
+      salvarRascunhoEscopo();
       vibrar("leve");
       abrirTarefa(subId, {}, aoMudar, aoFechar,
         [...pilha, { id: t.id, scroll: folha.scrollTop }]);
     }
     function voltarPara(destinoId) {
       persistirAtual();
+      salvarRascunhoEscopo();
       const indice = pilha.findIndex(q => q.id === destinoId);
       const novaPilha = indice >= 0 ? pilha.slice(0, indice) : [];
       const scroll = indice >= 0 ? pilha[indice].scroll : 0;
       vibrar("leve");
-      abrirTarefa(destinoId, { escopoResolvido: true }, aoMudar, aoFechar, novaPilha);
+      /* mae com rascunho guardado reabre pedindo escopo, nao resolvida */
+      let temRascunho = false;
+      try {
+        for (let i = 0; i < localStorage.length; i++)
+          if ((localStorage.key(i) || "").startsWith(
+              "synapse:rascunho-recorrente:" + destinoId + ":")) temRascunho = true;
+      } catch {}
+      abrirTarefa(destinoId, { escopoResolvido: !temRascunho }, aoMudar, aoFechar, novaPilha);
       requestAnimationFrame(() => requestAnimationFrame(() => { folha.scrollTop = scroll || 0; }));
     }
     voltarArvoreTarefa = pilha.length ? () => {
       voltarPara(pilha[pilha.length - 1].id); return true;
     } : null;
     persistirExterno = persistirAtual;
+    persistirExterno.rascunho = salvarRascunhoEscopo;
     const minhaGeracao = folhaGeracao; /* listeners delegados antigos não disparam */
     desenhar(); desenharChecklist(); desenharSubtarefas();
 
@@ -4533,7 +5068,9 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     const abrirSubNotas = () => abrirSubPopup("Notas", caixa => {
       caixa.innerHTML = `<textarea id="sub-notas" rows="5" autocomplete="off" aria-label="Notas"
         style="width:100%;box-sizing:border-box;background:#111;border:1px solid #2a2a2a;border-radius:16px;color:#fff;font:inherit;padding:13px;resize:vertical">${esc($("#tf-notas").value)}</textarea>` + subProntoHTML();
-      caixa.querySelector("#sub-notas").addEventListener("input", e => { $("#tf-notas").value = e.target.value; });
+      caixa.querySelector("#sub-notas").addEventListener("input", e => {
+        $("#tf-notas").value = e.target.value; ultimoTexto.notas = e.target.value;
+      });
       caixa.onclick = e => { if (e.target.closest("[data-sub-pronto]")) { vibrar("leve"); fecharSubPopup(); atualizarLinhas(); } };
     });
     const abrirSubSubtarefas = () => abrirSubPopup("Subtarefas", caixa => {
@@ -4766,6 +5303,8 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     });
     folhaConteudo.addEventListener("input", e => {
       if (minhaGeracao !== folhaGeracao) return;
+      if (e.target.id === "tf-titulo") ultimoTexto.titulo = e.target.value;
+      if (e.target.id === "tf-notas") ultimoTexto.notas = e.target.value;
       const campo = e.target.closest("[data-check-texto]");
       if (campo) estado.checklist[Number(campo.dataset.checkTexto)].texto = campo.value;
       const campoSub = e.target.closest("[data-sub-texto]");
@@ -4773,10 +5312,20 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         estado.novasSubtarefas[Number(campoSub.dataset.subTexto)].titulo = campoSub.value;
       const campoExistente = e.target.closest("[data-sub-existente]");
       if (campoExistente && campoExistente.value.trim()) {
-        const lista = tarefas();
-        const sub = lista.find(x => x.id === campoExistente.dataset.subExistente);
-        if (sub && sub.titulo !== campoExistente.value) {
-          sub.titulo = campoExistente.value; salvarTarefas(lista);
+        const subId = campoExistente.dataset.subExistente;
+        if (escopoPendente) {
+          /* A5: mesmo portao da mae — bufferiza, grava no PRONTO
+             (ou no rascunho, se fechar sem PRONTO) */
+          const original = tarefas().find(x => x.id === subId);
+          if (original && original.titulo === campoExistente.value)
+            delete renomeadas[subId];
+          else renomeadas[subId] = campoExistente.value;
+        } else {
+          const lista = tarefas();
+          const sub = lista.find(x => x.id === subId);
+          if (sub && sub.titulo !== campoExistente.value) {
+            sub.titulo = campoExistente.value; salvarTarefas(lista);
+          }
         }
       }
     });
@@ -4868,6 +5417,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           }
           escopoPendente = false;
           persistirAtual(dados, destino);
+          aplicarRenomeadas(); limparRascunhoEscopo();
           if (preset.aoEscopo) preset.aoEscopo(destino);
           if (estado.lembretes.length) pedirPermissaoNotificacao();
           voltarArvoreTarefa = null;
@@ -4877,6 +5427,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         return;
       }
       if (!persistirAtual()) { toast("Informe o nome da tarefa."); return; }
+      aplicarRenomeadas(); limparRascunhoEscopo();
       if (estado.lembretes.length) pedirPermissaoNotificacao();
       const ativo = document.activeElement;
       if (ativo && ativo.blur) ativo.blur();
@@ -4909,6 +5460,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         abrirConfirmarSub("Apagar tarefa", t.titulo + (descendentes
           ? " · com " + descendentes + (descendentes === 1 ? " subtarefa." : " subtarefas.")
           : "."), "Apagar", () => {
+          limparRascunhoEscopo();
           const snapshot = JSON.stringify(tarefas());
           const apagarIds = new Set([id, ...descendentesDe(tarefas(), id).map(d => d.id)]);
           salvarTarefas(tarefas().filter(x => !apagarIds.has(x.id)));
@@ -4918,9 +5470,14 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       });
     }
   }, () => {
-    /* fechar sem PRONTO não perde a árvore: salva contínuo se há título */
+    /* fechar sem PRONTO não perde a árvore: salva contínuo se há
+       título; com escopo pendente e mudança, guarda rascunho e avisa */
     voltarArvoreTarefa = null;
-    if (persistirExterno) persistirExterno(); /* sem título, descarta */
+    const guardou = escopoPendente && persistirExterno &&
+      persistirExterno.rascunho ? persistirExterno.rascunho() : false;
+    if (guardou)
+      toast("Edição guardada.", "Abra a tarefa e toque PRONTO pra escolher o escopo.");
+    else if (persistirExterno) persistirExterno(); /* sem título, descarta */
     if (aoFechar) aoFechar(); else if (aoMudar) aoMudar();
   }, { classe: "dock-area dock-tarefa", montarAntes: true });
 }
@@ -4960,7 +5517,8 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
       chips.push({ texto: RECORRENCIAS[t.recorrencia].toLowerCase(), icone: ICONES_META.repete });
     const lems = lembretesTarefa(t);
     if (lems.length)
-      chips.push({ texto: "lembrete " + lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", ") + (t.persistente ? " · persistente" : ""), icone: ICONES_META.sino });
+      chips.push({ texto: "lembrete " + lems.map(m => rotuloLembreteMin(m).toLowerCase()).join(", ") +
+        (!t.hora ? " · 9h" : "") + (t.persistente ? " · persistente" : ""), icone: ICONES_META.sino });
 
     function ramo(sub, nivel) {
       const filhas = filhasDe(todas, sub.id);
@@ -5069,9 +5627,9 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
           fecharSubPopup();
           aposFecharSubPopup(() => {
             const voltar = () => { desenhar(); adiarPagina(); };
-            if (tipo === "adiar-amanha") adiarTarefa(id, "amanha", voltar);
-            else if (tipo === "adiar-7") adiarTarefa(id, "+7", voltar);
-            else if (tipo === "adiar-sem") adiarTarefa(id, "sem", voltar);
+            if (tipo === "adiar-amanha") adiarTarefa(id, "amanha", voltar, dataExibida);
+            else if (tipo === "adiar-7") adiarTarefa(id, "+7", voltar, dataExibida);
+            else if (tipo === "adiar-sem") adiarTarefa(id, "sem", voltar, dataExibida);
             else if (tipo === "pular") pularOcorrencia(id, voltar, dataExibida);
             else if (tipo === "modelo") salvarModeloTarefa(id);
             else if (tipo === "subir" || tipo === "descer") {
@@ -5099,7 +5657,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
     });
     $("#det-concluir").addEventListener("click", ev => {
       if (ocorrenciaFutura) { concluirOcorrencia(id, dataExibida, () => { desenhar(); adiarPagina(); }); return; }
-      concluirTarefa(id, null, ev.currentTarget, () => { desenhar(); adiarPagina(); });
+      concluirTarefa(id, null, ev.currentTarget, () => { desenhar(); adiarPagina(); }, dataExibida);
     });
     folhaConteudo.querySelectorAll("[data-det-marcar]").forEach(b => b.addEventListener("click", () => {
       concluirTarefa(b.dataset.detMarcar, null, b, () => { desenhar(); adiarPagina(); });
@@ -5220,8 +5778,9 @@ function telaCalendario(opcoes = {}) {
   const mapaHabitos = new Map(diasRange.map(d => [d,
     hs.filter(h => habitoAgendado(h, d))]));
   const entradasJournal = journal();
-  const blocoDia = chave => {
-    const doDia = ordenarTarefas(mapaDia.get(chave) || []);
+  const blocoDia = (chave, excluirIds = null) => {
+    const doDia = ordenarTarefas((mapaDia.get(chave) || [])
+      .filter(t => !excluirIds || !excluirIds.has(t.id)));
     const habitosDia = mapaHabitos.get(chave) || [];
     const journalDia = entradasJournal.filter(e => e.data === chave);
     return `
@@ -5237,15 +5796,17 @@ function telaCalendario(opcoes = {}) {
   };
   let corpo = "";
   if (calModo === "agenda") {
-    const atrasadasCal = ordenarTarefas(todas.filter(t => !t.feito && t.data && t.data < hoje &&
-      (!t.recorrencia || t.recorrencia === "nenhuma" || t.data < hoje)));
+    const atrasadasCal = ordenarTarefas(todas.filter(t => tarefaAtrasada(t, hoje)));
+    /* A8: quem esta no bloco Atrasadas nao repete no bloco do dia
+       (passado nem hoje): um id, um lugar na Agenda. */
+    const idsAtrasadas = new Set(atrasadasCal.map(t => t.id));
     corpo = (atrasadasCal.length ? `<div class="cal-dia cal-atrasadas">
         <div class="cal-dia-topo"><span>Atrasadas · ${atrasadasCal.length}</span></div>
         ${atrasadasCal.map((t, i) => itemTarefaHTML(t, i, todas)).join("")}
       </div>` : "") +
-      diasRange.filter(d => d >= hoje).map(blocoDia).join("") +
+      diasRange.filter(d => d >= hoje).map(d => blocoDia(d, idsAtrasadas)).join("") +
       `<div class="cal-dia-topo cal-passado-topo"><span>Últimos 7 dias</span></div>` +
-      diasRange.filter(d => d < hoje).reverse().map(blocoDia).join("");
+      diasRange.filter(d => d < hoje).reverse().map(d => blocoDia(d, idsAtrasadas)).join("");
   } else if (calModo === "semana") {
     const inicio = diasRange[0];
     corpo = `
@@ -5253,7 +5814,7 @@ function telaCalendario(opcoes = {}) {
         <button id="cal-antes">${iconeSeta("esquerda")}<span>Semana</span></button>
         <button id="cal-hoje">${fmtData(inicio)} – ${fmtData(somarDias(inicio, 6))}</button>
         <button id="cal-depois"><span>Semana</span>${iconeSeta("direita")}</button>
-      </div>` + diasRange.map(blocoDia).join("");
+      </div>` + diasRange.map(d => blocoDia(d)).join("");
   } else {
     const agora = new Date();
     const primeiro = new Date(agora.getFullYear(), agora.getMonth() + calMesOffset, 1, 12);
@@ -5382,21 +5943,61 @@ function habitos() {
     if (!Array.isArray(norm.lembretesDisparados)) norm.lembretesDisparados = [];
     if (!Array.isArray(norm.pulados)) norm.pulados = [];
     if (!norm.parcialAntes || typeof norm.parcialAntes !== "object") norm.parcialAntes = {};
+    /* vigencia (selecionada 15/A9): meta e frequencia da epoca ficam
+       guardadas; mudar hoje nao reescreve o passado. Sem historico,
+       vale a atual pra tudo (legado nao inventa passado). */
+    const vigValida = v => Array.isArray(v) ? v
+      .filter(x => x && typeof x === "object" && /^\d{4}-\d{2}-\d{2}$/.test(x.desde || ""))
+      .sort((a, b) => a.desde.localeCompare(b.desde)) : [];
+    norm.metas = vigValida(norm.metas)
+      .map(x => ({ desde: x.desde, meta: numHabito(x.meta) || 1, unidade: String(x.unidade || "") }))
+      .filter((x, i, a) => i === a.length - 1 || a[i + 1].desde !== x.desde);
+    if (!norm.metas.length) delete norm.metas;
+    norm.freqHistorico = vigValida(norm.freqHistorico)
+      .map(x => ({ desde: x.desde,
+        freqTipo: ["diaria", "dias", "vezes"].includes(x.freqTipo) ? x.freqTipo : "diaria",
+        dias: (Array.isArray(x.dias) ? x.dias : [1,2,3,4,5,6,0]).map(Number).filter(d => d >= 0 && d <= 6),
+        vezesSemana: Math.min(7, Math.max(1, Number(x.vezesSemana) || 3)) }))
+      .filter((x, i, a) => i === a.length - 1 || a[i + 1].desde !== x.desde);
+    if (!norm.freqHistorico.length) delete norm.freqHistorico;
     return norm;
   });
 }
 function salvarHabitos(l) { store.set("habitos", l.map(({ feitos, passoQtd, ...resto }) => resto)); agendarAlarmesNativos(); }
+function _vigenciaEm(lista, chave) {
+  if (!Array.isArray(lista) || !lista.length) return null;
+  let atual = null;
+  for (const x of lista) { if (x.desde <= chave) atual = x; else break; }
+  return atual || lista[0];
+}
+function habitoMetaNoDia(h, chave) {
+  const v = _vigenciaEm(h.metas, chave);
+  return Math.max(1, Number(v ? v.meta : h.metaQtd) || 1);
+}
+function habitoFreqNoDia(h, chave) {
+  return _vigenciaEm(h.freqHistorico, chave) ||
+    { freqTipo: h.freqTipo, dias: h.dias, vezesSemana: h.vezesSemana };
+}
 function habitoAgendado(h, chave) {
-  if (h.freqTipo === "diaria") return true;
-  if (h.freqTipo === "dias") return (h.dias || []).includes(dataDe(chave).getDay());
+  const f = habitoFreqNoDia(h, chave);
+  if (f.freqTipo === "diaria") return true;
+  if (f.freqTipo === "dias") return (f.dias || []).includes(dataDe(chave).getDay());
   return true; /* vezes por semana: qualquer dia conta */
 }
-function habitoFeitoNoDia(h, chave) { return !habitoPulado(h, chave) && (h.registros[chave] || 0) >= Math.max(1, Number(h.metaQtd) || 1); }
+function habitoFeitoNoDia(h, chave) { return !habitoPulado(h, chave) && (h.registros[chave] || 0) >= habitoMetaNoDia(h, chave); }
+/* inicio honesto do habito: criado, ou o registro mais antigo se o
+   criado veio de migracao (A10: nada devido antes de existir) */
+function inicioHabito(h) {
+  const dias = [h.criado, ...Object.keys(h.registros || {}),
+    ...(Array.isArray(h.pulados) ? h.pulados : [])]
+    .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d || "")).sort();
+  return dias[0] || diaChave();
+}
 function habitoPulado(h, chave) { return Array.isArray(h.pulados) && h.pulados.includes(chave); }
 /* marcar sem apagar parcial: parcial guardado volta ao desmarcar;
    ciclo do histórico: vazio/parcial -> feito -> pulado -> vazio */
 function alternarHabitoDia(h, chave) {
-  const meta = Math.max(1, Number(h.metaQtd) || 1);
+  const meta = habitoMetaNoDia(h, chave);
   if (!Array.isArray(h.pulados)) h.pulados = [];
   if (!h.parcialAntes || typeof h.parcialAntes !== "object") h.parcialAntes = {};
   if (habitoPulado(h, chave)) {
@@ -5413,7 +6014,7 @@ function alternarHabitoDia(h, chave) {
 }
 function alternarHabitoHoje(h) { alternarHabitoDia(h, diaChave()); }
 function ciclarHabitoDia(h, chave) {
-  const meta = Math.max(1, Number(h.metaQtd) || 1);
+  const meta = habitoMetaNoDia(h, chave);
   if (!Array.isArray(h.pulados)) h.pulados = [];
   if (habitoPulado(h, chave)) { h.pulados = h.pulados.filter(d => d !== chave); h.registros[chave] = 0; }
   else if (habitoFeitoNoDia(h, chave)) h.pulados.push(chave);
@@ -5507,11 +6108,20 @@ function abrirTecladoQuantidade(op) {
    (pré-preenchido com o atual; digitar substitui). Sem incremento
    preset. Histórico ganha Pulado/Limpar. */
 function abrirRegistroHabito(h, chave, aoMudar, historico = false) {
+  const ontem = somarDias(diaChave(), -1);
+  const ontemPendente = chave === diaChave() && inicioHabito(h) <= ontem &&
+    habitoAgendado(h, ontem) && !habitoFeitoNoDia(h, ontem) && !habitoPulado(h, ontem);
   abrirTecladoQuantidade({
     titulo: "Quantas unidades fez?", valor: numHabito(h.registros && h.registros[chave]),
     unidade: h.unidade || "",
-    acoesExtra: historico ? [["pulado", "Pulado"], ["limpar", "Limpar"]] : null,
+    acoesExtra: historico ? [["pulado", "Pulado"], ["limpar", "Limpar"]]
+      : ontemPendente ? [["ontem", "Registrar ontem"]] : null,
     aoExtra: acao => {
+      if (acao === "ontem") {
+        const atual = habitos().find(x => x.id === h.id);
+        if (atual) abrirRegistroHabito(atual, ontem, aoMudar, true);
+        return;
+      }
       const l = habitos(); const atual = l.find(x => x.id === h.id); if (!atual) return;
       if (!Array.isArray(atual.pulados)) atual.pulados = [];
       if (acao === "pulado") {
@@ -5533,7 +6143,9 @@ function abrirRegistroHabito(h, chave, aoMudar, historico = false) {
 const _cacheSequencia = new Map();
 function _chaveSequencia(h) {
   return [h.id, h.freqTipo, (h.dias || []).join(","), h.vezesSemana,
-    h.metaQtd, diaChave(), JSON.stringify(h.registros)].join("|");
+    h.metaQtd, diaChave(), JSON.stringify(h.registros),
+    JSON.stringify(h.metas || []), JSON.stringify(h.freqHistorico || []),
+    JSON.stringify(h.pulados || [])].join("|");
 }
 function sequencia(h) {
   const chave = _chaveSequencia(h);
@@ -5546,12 +6158,13 @@ function sequencia(h) {
 function sequenciaSemCache(h) {
   const hoje = diaChave();
   if (h.freqTipo === "vezes") {
-    const metaSemana = Math.min(7, Math.max(1, Number(h.vezesSemana) || 1));
     let n = 0, inicio = inicioSemana(hoje);
+    const metaDaSemana = ini => Math.min(7, Math.max(1,
+      Number(habitoFreqNoDia(h, ini).vezesSemana) || 1));
     const contaSemana = ini => Array.from({ length: 7 }, (_, i) => somarDias(ini, i))
       .filter(d => habitoFeitoNoDia(h, d)).length;
-    if (contaSemana(inicio) < metaSemana) inicio = somarDias(inicio, -7);
-    while (contaSemana(inicio) >= metaSemana && n < 520) { n++; inicio = somarDias(inicio, -7); }
+    if (contaSemana(inicio) < metaDaSemana(inicio)) inicio = somarDias(inicio, -7);
+    while (contaSemana(inicio) >= metaDaSemana(inicio) && n < 520) { n++; inicio = somarDias(inicio, -7); }
     return n;
   }
   let n = 0, d = hoje;
@@ -5578,13 +6191,14 @@ function melhorSequenciaSemCache(h) {
   if (!dias.length) return 0;
   if (h.freqTipo === "vezes") {
     /* melhor em semanas (mesma unidade da sequência), não em dias */
-    const metaSemana = Math.min(7, Math.max(1, Number(h.vezesSemana) || 1));
+    const metaSemanaDe = ini => Math.min(7, Math.max(1,
+      Number(habitoFreqNoDia(h, ini).vezesSemana) || 1));
     const semanaAtual = inicioSemana(diaChave());
     let melhor = 0, atual = 0, ini = inicioSemana(dias[0]);
     for (let i = 0; i < 520 && ini <= semanaAtual; i++) {
       const feitos = Array.from({ length: 7 }, (_, j) => somarDias(ini, j))
         .filter(d => habitoFeitoNoDia(h, d)).length;
-      if (feitos >= metaSemana) { atual++; melhor = Math.max(melhor, atual); }
+      if (feitos >= metaSemanaDe(ini)) { atual++; melhor = Math.max(melhor, atual); }
       else if (ini < semanaAtual) atual = 0; /* semana atual aberta não quebra */
       ini = somarDias(ini, 7);
     }
@@ -5605,23 +6219,64 @@ function melhorSequenciaSemCache(h) {
    dias (hoje pendente não conta contra; "vezes" mede contra a meta
    de 4 semanas) */
 function consistencia28(h) {
-  const hoje = diaChave();
+  const hoje = diaChave(), inicio = inicioHabito(h);
   let feitos = 0, devidos = 0;
   for (let i = 27; i >= 0; i--) {
     const d = somarDias(hoje, -i);
+    if (d < inicio) continue; /* A10: antes de existir nao e falha */
     if (habitoFeitoNoDia(h, d)) feitos++;
     if (h.freqTipo !== "vezes" && habitoAgendado(h, d) && !habitoPulado(h, d) &&
         (d < hoje || habitoFeitoNoDia(h, d))) devidos++;
   }
-  if (h.freqTipo === "vezes")
-    devidos = Math.min(28, Math.max(1, Number(h.vezesSemana) || 1) * 4);
+  if (h.freqTipo === "vezes") {
+    const diasVivo = Math.min(28, Math.max(1,
+      Math.round((dataDe(hoje) - dataDe(inicio)) / 86400000) + 1));
+    devidos = Math.min(Math.max(1, Number(h.vezesSemana) || 1) * 4,
+      Math.max(feitos, Math.ceil(diasVivo / 7 * Math.max(1, Number(h.vezesSemana) || 1))));
+  }
   return { feitos, devidos };
+}
+/* tendencia seca, sem vergonha: ultimos 14 x 14 anteriores, so com
+   base dos dois lados; palavra neutra quando o ritmo cai */
+function tendenciaHabito(h) {
+  if (h.freqTipo === "vezes") return "";
+  const hoje = diaChave(), inicio = inicioHabito(h);
+  const janela = (de, ate) => {
+    let feitos = 0, devidos = 0;
+    for (let d = de; d <= ate; d = somarDias(d, 1)) {
+      if (d < inicio) continue;
+      if (habitoFeitoNoDia(h, d)) feitos++;
+      if (habitoAgendado(h, d) && !habitoPulado(h, d) &&
+          (d < hoje || habitoFeitoNoDia(h, d))) devidos++;
+    }
+    return { feitos, devidos };
+  };
+  const atual = janela(somarDias(hoje, -13), hoje);
+  const antes = janela(somarDias(hoje, -27), somarDias(hoje, -14));
+  if (atual.devidos < 3 || antes.devidos < 3) return "";
+  const dif = atual.feitos / atual.devidos - antes.feitos / antes.devidos;
+  return dif >= .15 ? "subindo" : dif <= -.15 ? "ritmo menor" : "estável";
 }
 function resumoHabitoTexto(h) {
   const total = Object.keys(h.registros).filter(d => habitoFeitoNoDia(h, d)).length;
+  const parciais = Object.keys(h.registros).filter(d =>
+    (h.registros[d] || 0) > 0 && !habitoFeitoNoDia(h, d) &&
+    !habitoPulado(h, d)).length;
   const c = consistencia28(h);
-  return `${sequencia(h)} ${h.freqTipo === "vezes" ? "semanas" : "dias"} · melhor ${melhorSequencia(h)}` +
-    (c.devidos ? ` · 28 dias ${c.feitos}/${c.devidos}` : "") + ` · total ${total}`;
+  const seq = sequencia(h), melhor = melhorSequencia(h);
+  const unidade = h.freqTipo === "vezes"
+    ? (seq === 1 ? "semana" : "semanas")
+    : (seq === 1 ? "dia" : "dias");
+  const cabeca = seq === 0 && (melhor >= 1 || total > 0 || parciais > 0)
+      ? `recomeço · melhor ${melhor}`
+    : seq === 1 && melhor > 1 ? `recomeçou · melhor ${melhor}`
+    : `${seq} ${unidade} · melhor ${melhor}`;
+  const tendencia = tendenciaHabito(h);
+  return cabeca +
+    (c.devidos ? ` · 28 dias ${c.feitos}/${c.devidos}` : "") +
+    (tendencia ? ` · ${tendencia}` : "") +
+    (parciais ? ` · parcial em ${parciais} ${parciais === 1 ? "dia" : "dias"}` : "") +
+    ` · total ${total}`;
 }
 function rotuloFrequencia(h) {
   if (h.freqTipo === "diaria") return "todo dia";
@@ -5649,13 +6304,16 @@ function telaHabitos() {
   app.className = "";
   const lista = habitos();
   const ativos = lista.filter(h => !h.arquivado);
-  const hoje = diaChave();
+  const hoje = diaChave(), ontem = somarDias(hoje, -1);
   const inicio = inicioSemana(hoje);
   app.innerHTML = `
     <div class="kick">Rotina</div>
     <h1 class="big titulo">Hábitos.</h1>
     ${ativos.length ? `<div class="lista">${ativos.map((h, idx) => {
       const feito = habitoFeitoNoDia(h, hoje);
+      /* quantitativo registra ontem pelo Preencher (sem apertar a linha) */
+      const ontemPendente = !habitoQuantitativo(h) && inicioHabito(h) <= ontem &&
+        habitoAgendado(h, ontem) && !habitoFeitoNoDia(h, ontem) && !habitoPulado(h, ontem);
       return `
       <div class="item habito-item ${feito ? "feito-hoje" : ""}" data-habito-id="${esc(h.id)}" style="--i:${idx}">
         <button class="marca" data-habito-marcar="${esc(h.id)}" aria-label="${feito ? "Desmarcar" : "Marcar"} ${esc(h.nome)} hoje">${feito ? "✓" : ""}</button>
@@ -5664,6 +6322,7 @@ function telaHabitos() {
           <span class="quando" data-habito-detalhe>${detalheHabitoHTML(h, hoje, inicio)}</span>
         </button>
         ${h.metaQtd > 1 || h.unidade ? `<button class="habito-mais" data-habito-mais="${esc(h.id)}" aria-label="Preencher quantas unidades fez em ${esc(h.nome)}">Preencher</button>` : ""}
+        ${ontemPendente ? `<button class="habito-ontem" data-habito-ontem="${esc(h.id)}" aria-label="Marcar ${esc(h.nome)} ontem">ontem</button>` : ""}
         <button class="habito-pular" data-habito-pular="${esc(h.id)}" aria-label="${habitoPulado(h, hoje) ? "Desfazer pulo de" : "Pular"} ${esc(h.nome)} hoje">${habitoPulado(h, hoje) ? "pulado" : "pular"}</button>
       </div>`;
     }).join("")}</div>`
@@ -5705,6 +6364,16 @@ function telaHabitos() {
     if (!h) return;
     if (habitoQuantitativo(h)) abrirRegistroHabito(h, hoje, telaHabitos);
     else mexer(b, h.id, x => alternarHabitoHoje(x));
+  }));
+  app.querySelectorAll("[data-habito-ontem]").forEach(b => b.addEventListener("click", () => {
+    const l = habitos(); const h = l.find(x => x.id === b.dataset.habitoOntem); if (!h) return;
+    if (habitoQuantitativo(h)) { abrirRegistroHabito(h, ontem, telaHabitos, true); return; }
+    const snapshot = JSON.stringify(l);
+    alternarHabitoDia(h, ontem);
+    salvarHabitos(l); vibrar("sucesso");
+    toast("Ontem marcado.", h.nome, { rotulo: "Desfazer", fn: () => {
+      salvarHabitos(JSON.parse(snapshot)); telaHabitos(); } });
+    telaHabitos();
   }));
   app.querySelectorAll("[data-habito-pular]").forEach(b => b.addEventListener("click", () => {
     const l = habitos(); const h = l.find(x => x.id === b.dataset.habitoPular); if (!h) return;
@@ -5748,7 +6417,7 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
     <div class="historico" aria-label="Últimos 28 dias, tocar pra corrigir">
       ${ultimos28.map(d => `<button data-dia="${d}" title="${esc(fmtData(d))}"
         class="${habitoFeitoNoDia(h, d) ? "feito" : (h.registros[d] || 0) > 0 ? "parcial" : ""} ${habitoPulado(h, d) ? "pulado" : ""} ${habitoAgendado(h, d) ? "" : "fora"} ${d === diaChave() ? "hoje" : ""}"
-        style="--parcial:${Math.min(1, (h.registros[d] || 0) / Math.max(1, Number(h.metaQtd) || 1))}"
+        style="--parcial:${Math.min(1, (h.registros[d] || 0) / habitoMetaNoDia(h, d))}"
         aria-label="${esc(fmtData(d))}${(h.registros[d] || 0) ? ", " + fmtQtd(h.registros[d]) + (h.unidade ? " " + esc(h.unidade) : "") : ""}"></button>`).join("")}
     </div>
 ` : ""}
@@ -5980,7 +6649,30 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
       };
       if (dados.freqTipo === "dias" && !dados.dias.length) { toast("Selecione pelo menos um dia."); return; }
       const l = habitos();
-      if (existente) Object.assign(l.find(x => x.id === id), dados);
+      if (existente) {
+        const atual = l.find(x => x.id === id);
+        /* vigencia: o que mudou vale de hoje em diante; o passado
+           guarda a meta/frequencia da epoca (nada reescreve) */
+        const hoje = diaChave(), inicio = inicioHabito(atual);
+        const registrarVigencia = (campo, antiga, nova) => {
+          const lista = Array.isArray(atual[campo]) && atual[campo].length
+            ? [...atual[campo]] : [{ desde: inicio, ...antiga }];
+          const semHoje = lista.filter(x => x.desde !== hoje);
+          semHoje.push({ desde: hoje, ...nova });
+          atual[campo] = semHoje.sort((a, b) => a.desde.localeCompare(b.desde));
+        };
+        if (dados.metaQtd !== atual.metaQtd || dados.unidade !== atual.unidade)
+          registrarVigencia("metas",
+            { meta: atual.metaQtd, unidade: atual.unidade },
+            { meta: dados.metaQtd, unidade: dados.unidade });
+        if (dados.freqTipo !== atual.freqTipo ||
+            JSON.stringify(dados.dias) !== JSON.stringify(atual.dias) ||
+            dados.vezesSemana !== atual.vezesSemana)
+          registrarVigencia("freqHistorico",
+            { freqTipo: atual.freqTipo, dias: atual.dias, vezesSemana: atual.vezesSemana },
+            { freqTipo: dados.freqTipo, dias: dados.dias, vezesSemana: dados.vezesSemana });
+        Object.assign(atual, dados);
+      }
       else l.push(Object.assign(h, dados));
       salvarHabitos(l);
       if (lembretesH.length) pedirPermissaoNotificacao();
@@ -6069,7 +6761,7 @@ function pedirPermissaoNotificacao() {
    cada ocorrência, não só pela armazenada) */
 function ocorrenciasEntre(t, de, ate) {
   const saida = [];
-  if (!t.data || !t.hora) return saida;
+  if (!t.data) return saida;
   let chave = de < t.data ? t.data : de;
   for (let i = 0; i < 400 && chave <= ate; i++) {
     if (ocorreEm(t, chave)) saida.push(chave);
@@ -6091,17 +6783,18 @@ function montarLembretesAgendados() {
   const pref = preferenciasNotificacao();
   const agora = Date.now(), limite = agora + 14 * 24 * 3600000, itens = [];
   tarefas().forEach(t => {
-    if (t.feito || !t.data || !t.hora) return;
+    if (t.feito || !t.data) return;
     const lems = lembretesTarefa(t);
     if (!lems.length) return;
-    /* recorrente agenda as ocorrências dos próximos 14 dias (mais o
-       alcance do lembrete mais cedo), não só a ocorrência guardada */
+    /* A6: sem hora, o lembrete e do dia inteiro as 9h (declarado no
+       chip e no sub), nunca mudo. */
+    const horaBase = t.hora || "09:00";
     const alcance = Math.ceil(Math.max(...lems) / 1440);
     ocorrenciasEntre(t, diaChave(), somarDias(diaChave(), 14 + alcance)).forEach(chave => {
       lems.forEach(m => {
-        const disparar = new Date(`${chave}T${t.hora}:00`).getTime() - m * 60000;
+        const disparar = new Date(`${chave}T${horaBase}:00`).getTime() - m * 60000;
         if (disparar > agora && disparar < limite)
-          itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(chave) + " · " + rotuloHorarioTarefa(t), tipo: "tarefa", itemId: t.id, persistente: !!t.persistente || pref.persistenteTarefas, adiarMin: pref.adiarMin });
+          itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(chave) + " · " + (t.hora ? rotuloHorarioTarefa(t) : "9h"), tipo: "tarefa", itemId: t.id, persistente: !!t.persistente || pref.persistenteTarefas, adiarMin: pref.adiarMin });
       });
     });
   });
@@ -6159,19 +6852,19 @@ function conferirLembretes() {
   const lista = tarefas();
   let mudou = false;
   lista.forEach(t => {
-    if (t.feito || !t.data || !t.hora) return;
+    if (t.feito || !t.data) return;
     if (!Array.isArray(t.lembretesDisparados)) t.lembretesDisparados = t.lembreteDisparado ? [t.lembreteDisparado] : [];
     const lems = lembretesTarefa(t);
     if (!lems.length) return;
     const alcance = Math.ceil(Math.max(...lems) / 1440);
     ocorrenciasEntre(t, somarDias(diaChave(), -1), somarDias(diaChave(), alcance)).forEach(dataOcc => {
-      const quando = new Date(`${dataOcc}T${t.hora}:00`);
+      const quando = new Date(`${dataOcc}T${t.hora || "09:00"}:00`);
       lems.forEach(m => {
         const disparar = new Date(quando.getTime() - m * 60000);
         const chave = disparar.toISOString();
         if (agora >= disparar && agora - disparar < 12 * 3600000 && !t.lembretesDisparados.includes(chave)) {
           t.lembretesDisparados.push(chave); t.lembreteDisparado = chave; mudou = true;
-          avisar(t.titulo, fmtData(dataOcc) + " · " + rotuloHorarioTarefa(t));
+          avisar(t.titulo, fmtData(dataOcc) + " · " + (t.hora ? rotuloHorarioTarefa(t) : "9h"));
         }
       });
     });
@@ -6209,8 +6902,21 @@ window.__synapseAcaoLembrete = function(acao, tipo, id) {
   if (tipo === "habito") {
     const lista = habitos();
     const h = lista.find(x => x.id === id);
-    if (!h || habitoFeitoNoDia(h, diaChave())) return;
-    alternarHabitoHoje(h);
+    const hoje = diaChave();
+    if (!h || habitoFeitoNoDia(h, hoje)) return;
+    /* A7: quantitativo nao se preenche sozinho num toque da
+       notificacao — abre o registro. Pulado vira feito de verdade,
+       nao so desfaz o pulo dizendo "concluido". */
+    if (habitoQuantitativo(h)) {
+      toast("Registrar quantidade.", h.nome);
+      abrirRegistroHabito(h, hoje, render);
+      return;
+    }
+    if (habitoPulado(h, hoje)) {
+      h.pulados = h.pulados.filter(d => d !== hoje);
+      h.registros[hoje] = habitoMetaNoDia(h, hoje);
+      if (h.parcialAntes) delete h.parcialAntes[hoje];
+    } else alternarHabitoHoje(h);
     salvarHabitos(lista);
     toast("Hábito concluído.", h.nome);
     render();
@@ -6382,6 +7088,17 @@ function abrirEscreverJournal(aoMudar = telaJournal, entrada = null) {
 
 /* finanças: módulo completo abaixo; Objetivos na coleção própria. */
 const brl = v => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/* renovacao-2 item 20: privado e um interruptor so. Toda linha de
+   valor (composicao, objetivo, widget, toast) passa pela mascara;
+   revelar e desligar o olho, nunca tocar no numero. */
+const finPrivadoAgora = () => {
+  try { return !!financas().configResumo.privadoAtivo; } catch { return false; }
+};
+const finRS = v => finPrivadoAgora() ? "R$ \u2022\u2022\u2022" : "R$ " + brl(v);
+const finMascararTexto = txt => finPrivadoAgora()
+  ? String(txt ?? "").replace(/R\$\s*-?[\d.]+,\d{2}/g, "R$ \u2022\u2022\u2022")
+      .replace(/-?\d+(?:[.,]\d+)?%/g, "\u2022\u2022%")
+  : String(txt ?? "");
 const parseValor = txt => { const t = String(txt).trim(); return parseFloat(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); };
 function objetivos() {
   const l = store.get("objetivos", []);
@@ -6427,7 +7144,7 @@ function telaObjetivos() {
     <h1 class="big titulo">Objetivos.</h1>
     ${lista.length ? (() => { const pat = finPatrimonio(f);
       const linha = (rotulo, valor) => `<div class="objetivo-patrimonio-linha">
-        <span>${rotulo}</span><strong>R$ ${brl(valor)}</strong></div>`;
+        <span>${rotulo}</span><strong>${finRS(valor)}</strong></div>`;
       return `<div class="objetivo-patrimonio">
         ${linha("Patrimônio", pat.total)}${linha("Livre", pat.saldo)}
         ${linha("Objetivos", pat.objetivos)}${linha("Investimentos", pat.investimentos)}
@@ -6443,7 +7160,7 @@ function telaObjetivos() {
         const porMes = o.guardado / meses;
         if (!(porMes > 0)) return "";
         const chega = new Date(Date.now() + (o.meta - o.guardado) / porMes * 30.44 * 864e5);
-        return " · R$ " + brl(porMes) + "/mês · " +
+        return " · " + finRS(porMes) + "/mês · " +
           FIN_MESES[chega.getMonth()] + "/" + chega.getFullYear();
       })();
       const pct = o.meta > 0 ? Math.min(100, Math.round(o.guardado / o.meta * 100)) : 0;
@@ -6455,15 +7172,15 @@ function telaObjetivos() {
           ${finSimboloHTML(o)}
           <span class="objetivo-texto">
             <span class="nome">${esc(o.nome)}${o.estado !== "ativo" ? " · " + o.estado : ""}</span>
-            <span class="quando">R$ ${brl(o.guardado)} de R$ ${brl(o.meta)}${falta > 0 ? ` · faltam R$ ${brl(falta)}` : " · meta atingida"}${(() => {
+            <span class="quando">${finRS(o.guardado)} de ${finRS(o.meta)}${falta > 0 ? ` · faltam ${finRS(falta)}` : " · meta atingida"}${(() => {
               if (!o.dataAlvo || falta <= 0) return "";
               const meses = Math.max(1, Math.ceil(
                 (new Date(o.dataAlvo + "T12:00:00") - new Date()) / (30.44 * 864e5)));
               return " · até " + o.dataAlvo.slice(8, 10) + "/" + o.dataAlvo.slice(5, 7) +
-                "/" + o.dataAlvo.slice(0, 4) + " · R$ " + brl(falta / meses) + "/mês";
+                "/" + o.dataAlvo.slice(0, 4) + " · " + finRS(falta / meses) + "/mês";
             })()}${ritmo}</span>
           </span>
-          <span class="objetivo-pct">${pct}%</span>
+          <span class="objetivo-pct">${finPrivadoAgora() ? "\u2022\u2022%" : pct + "%"}</span>
         </button>
         <div class="objetivo-trilho" aria-hidden="true">
           <div class="objetivo-barra" data-fin-barra="obj-${o.id}" data-p="${pct / 100}"
@@ -6475,7 +7192,7 @@ function telaObjetivos() {
           <button class="objetivo-adicionar" data-id="${esc(o.id)}">Guardar</button>
           ${ultimoAporte ? `<button class="objetivo-adicionar objetivo-de-novo"
             data-id="${esc(o.id)}" data-valor="${ultimoAporte.valor}">
-            Guardar de novo R$ ${brl(ultimoAporte.valor)}</button>` : ""}
+            Guardar de novo ${finRS(ultimoAporte.valor)}</button>` : ""}
           <button class="objetivo-adicionar objetivo-detalhe" data-id="${esc(o.id)}">Detalhe</button>
         </div>
       </div>`;
@@ -6532,8 +7249,8 @@ function abrirDetalheObjetivo(id) {
     caixa.innerHTML = `
       <div class="objetivo-detalhe-topo">
         ${finSimboloHTML(o, "objetivo-detalhe-simbolo")}
-        <div><strong>R$ ${brl(o.guardado)}</strong>
-          <small>de R$ ${brl(o.meta)} · ${pct}%</small></div>
+        <div><strong>${finRS(o.guardado)}</strong>
+          <small>de ${finRS(o.meta)} · ${finPrivadoAgora() ? "\u2022\u2022%" : pct + "%"}</small></div>
       </div>
       <div class="objetivo-trilho" aria-hidden="true">
         <div class="objetivo-barra" style="transform:scaleX(${pct / 100})"></div>
@@ -6554,7 +7271,7 @@ function abrirDetalheObjetivo(id) {
         <button type="button" class="dock-linha" data-obj-guardar>
           <span>Guardar</span><strong></strong></button>
         ${ultimoAporte ? `<button type="button" class="dock-linha" data-obj-de-novo>
-          <span>Guardar de novo</span><strong>R$ ${brl(ultimoAporte.valor)}</strong></button>` : ""}
+          <span>Guardar de novo</span><strong>${finRS(ultimoAporte.valor)}</strong></button>` : ""}
         <button type="button" class="dock-linha" data-obj-resgatar>
           <span>Resgatar</span><strong></strong></button>
         <button type="button" class="dock-linha" data-obj-editar>
@@ -6599,11 +7316,16 @@ function abrirDetalheObjetivo(id) {
 }
 
 function objetivoContasHTML(f, selecionada = "") {
-  if (!finContasAtivas(f).length) return `<div class="objetivo-sem-conta">
-    ${f.contas.length ? "Suas contas estão arquivadas. Desarquive ou cadastre uma conta ativa."
+  /* guardar/resgatar so de conta que soma nos totais: de conta fora
+     dos totais o patrimonio subia do nada (P0-7) */
+  const queSomam = f.contas.filter(finContaNosTotais);
+  if (!queSomam.length) return `<div class="objetivo-sem-conta">
+    ${finContasAtivas(f).length
+      ? "Suas contas estão fora dos totais. Ponha uma nos totais pra guardar ou resgatar."
+      : f.contas.length ? "Suas contas estão arquivadas. Desarquive ou cadastre uma conta ativa."
       : "Cadastre uma conta primeiro."}</div>`;
   return `<div class="objetivo-contas" role="radiogroup" aria-label="Conta do objetivo">
-    ${finContasAtivas(f).map((c, i) => {
+    ${queSomam.map((c, i) => {
       const saldo = finSaldoConta(f, c);
       return `<button type="button" class="objetivo-conta ${c.id === selecionada ? "on" : ""}"
         data-objetivo-conta="${esc(c.id)}" role="radio" aria-checked="${c.id === selecionada}"
@@ -6611,7 +7333,7 @@ function objetivoContasHTML(f, selecionada = "") {
         ${finLogoHTML(c)}
         <span class="objetivo-conta-texto"><span class="nome">${esc(c.nome)}</span>
           <span class="fin-conta-tipo">${esc(c.tipo)}</span></span>
-        <span class="objetivo-conta-saldo"><small>saldo</small>R$ ${brl(saldo)}</span>
+        <span class="objetivo-conta-saldo"><small>saldo</small>${finRS(saldo)}</span>
         <span class="objetivo-conta-marca" aria-hidden="true"></span>
       </button>`;
     }).join("")}
@@ -6622,6 +7344,9 @@ function objetivoMovimentoSalvar(id, tipo, valor, contaId) {
   const conta = f.contas.find(c => c.id === contaId);
   if (!conta) return { ok: false, msg: "Selecione a conta.",
     sub: tipo === "guardar" ? "Conta de origem do valor." : "Conta de destino do resgate." };
+  if (!finContaNosTotais(conta)) return { ok: false,
+    msg: "Conta fora dos totais.",
+    sub: conta.nome + " não soma no saldo; guardar ou resgatar por ela quebraria o patrimônio." };
   const lista = objetivos();
   const atual = lista.find(x => x.id === id);
   if (!atual) return { ok: false, msg: "Objetivo não encontrado." };
@@ -6665,7 +7390,7 @@ function abrirCriarObjetivo(aoMudar = telaObjetivos, editarId = "") {
     sub: () => "Objetivo"
   };
   let contaId = editando && editando.contaId ? editando.contaId
-    : finContasAtivas(f)[0] ? finContasAtivas(f)[0].id : "";
+    : (f.contas.find(finContaNosTotais) || {}).id || "";
   abrirFolha(`
     ${dockCabecalho("#64d2ff", "Objetivo")}
     <div class="form objetivo-form">
@@ -6684,7 +7409,7 @@ function abrirCriarObjetivo(aoMudar = telaObjetivos, editarId = "") {
     </div>
     <div class="dock-linhas">
       ${editando ? "" : `<button type="button" class="dock-linha" id="o-linha-guardado"><span>Valor guardado</span><strong id="o-linha-guardado-valor">R$ 0,00</strong></button>`}
-      <button type="button" class="dock-linha" id="o-linha-conta"><span>Conta do guardado</span><strong id="o-linha-conta-valor"></strong></button>
+      <button type="button" class="dock-linha" id="o-linha-conta"><span>Conta · origem e resgate</span><strong id="o-linha-conta-valor"></strong></button>
       <button type="button" class="dock-linha" id="o-linha-data"><span>Data pretendida</span><strong id="o-linha-data-valor">Sem data</strong></button>
     </div>
     <button class="salvar" id="o-salvar">Salvar objetivo</button>`, () => {
@@ -6726,7 +7451,7 @@ function abrirCriarObjetivo(aoMudar = telaObjetivos, editarId = "") {
         toast("Cadastre uma conta primeiro.", "O valor guardado precisa sair de uma conta.");
         return;
       }
-      abrirSubPopup("Conta do guardado", caixa => {
+      abrirSubPopup("Conta · origem e resgate", caixa => {
         const desenharSub = () => {
           caixa.innerHTML = `<div id="o-sub-contas">${objetivoContasHTML(atual, contaId)}</div>` +
             subProntoHTML();
@@ -6819,8 +7544,8 @@ function abrirAdicionarValor(id, aoMudar = telaObjetivos, tipoInicial = "guardar
   if (!o) return;
   const f = financas();
   let tipo = tipoInicial === "resgatar" ? "resgatar" : "guardar";
-  let contaId = (o.contaId && finContasAtivas(f).some(c => c.id === o.contaId))
-    ? o.contaId : finContasAtivas(f)[0] ? finContasAtivas(f)[0].id : "";
+  let contaId = (o.contaId && f.contas.some(c => c.id === o.contaId && finContaNosTotais(c)))
+    ? o.contaId : (f.contas.find(finContaNosTotais) || {}).id || "";
   let chipContaAtual = null;
   /* Dock compacto igual ao mockup aprovado de Finanças: OBJETIVO sem
      pontinho, título em duas linhas à esquerda, valor à direita com
@@ -6845,7 +7570,7 @@ function abrirAdicionarValor(id, aoMudar = telaObjetivos, tipoInicial = "guardar
     </div>
     <div class="o-completo">
       ${dockCabecalho("", "Objetivo")}
-      <div class="dock-titulo-linha"><h2>${esc(o.nome)}</h2><div class="dock-valor-resumo">R$ ${brl(o.guardado)}<small> de R$ ${brl(o.meta)}</small></div></div>
+      <div class="dock-titulo-linha"><h2>${esc(o.nome)}</h2><div class="dock-valor-resumo">${finRS(o.guardado)}<small> de ${finRS(o.meta)}</small></div></div>
       <div class="capsulas" id="o-tipo">
         <button data-tipo-valor="guardar" class="${tipo === "guardar" ? "on" : ""}">Guardar</button>
         <button data-tipo-valor="resgatar" class="${tipo === "resgatar" ? "on" : ""}">Resgatar</button>
@@ -6892,13 +7617,13 @@ function abrirAdicionarValor(id, aoMudar = telaObjetivos, tipoInicial = "guardar
         const saldoAntes = finSaldoConta(f, conta);
         const saldoDepois = saldoAntes + (tipo === "guardar" ? -valor : valor);
         const guardadoDepois = o.guardado + (tipo === "guardar" ? valor : -valor);
-        texto = conta.nome + " R$ " + brl(saldoAntes) + " → R$ " + brl(saldoDepois) +
-          "\n" + o.nome + " R$ " + brl(o.guardado) + " → R$ " +
-          brl(Math.max(0, guardadoDepois));
+        texto = conta.nome + " " + finRS(saldoAntes) + " → " + finRS(saldoDepois) +
+          "\n" + o.nome + " " + finRS(o.guardado) + " → " +
+          finRS(Math.max(0, guardadoDepois));
         erro = (tipo === "guardar" && valor > saldoAntes) ||
           (tipo === "resgatar" && valor > o.guardado);
       } else {
-        texto = "R$ " + brl(o.guardado) + " de R$ " + brl(o.meta);
+        texto = finRS(o.guardado) + " de " + finRS(o.meta);
       }
       const dockValor = $("#o-dock-valor");
       if (dockValor) dockValor.classList.toggle("erro", erro);
@@ -6998,7 +7723,7 @@ function abrirApagarObjetivo(id) {
     abrirSubPopup("Apagar objetivo", caixa => {
       caixa.innerHTML = subLinhasHTML([
         ["Objetivo", o.nome],
-        ["Guardado", "R$ " + brl(o.guardado) + " de R$ " + brl(o.meta)]
+        ["Guardado", finRS(o.guardado) + " de " + finRS(o.meta)]
       ]) + subNotaHTML("Resgatar antes de apagar") +
       `<button type="button" class="salvar dock-data-pronto" data-o-resgatar-antes>Resgatar para uma conta</button>`;
       caixa.onclick = e => {
@@ -7012,7 +7737,7 @@ function abrirApagarObjetivo(id) {
   }
   const movs = financas().transacoes.filter(t => t.objetivoId === id).length;
   abrirConfirmarSub("Apagar objetivo",
-    o.nome + " · R$ " + brl(o.guardado) + " de R$ " + brl(o.meta) + "." +
+    o.nome + " · " + finRS(o.guardado) + " de " + finRS(o.meta) + "." +
     (movs ? " Os " + movs + " movimento(s) guardar/resgatar ficam no histórico da conta, sem objetivo. Arquivar mantém tudo ligado." : ""),
     "Apagar", () => {
       salvarObjetivos(objetivos().filter(x => x.id !== id));
@@ -7443,10 +8168,20 @@ function finLigarSeletorSimbolo(caixa, estado, aoMudar) {
   return desenhar;
 }
 
-const finDataValida = v => /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "";
-const finHoraValida = v => /^\d{2}:\d{2}$/.test(v || "") ? v : "";
-/* três datas: lançamento (registrou), vencimento (t.data, o mês que
-   conta) e efetivação (mexeu no saldo). Saldo só muda na efetivação. */
+const finDataValida = v => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || "")) return "";
+  const [a, m, d] = v.split("-").map(Number);
+  const dt = new Date(a, m - 1, d, 12);
+  return dt.getFullYear() === a && dt.getMonth() === m - 1 &&
+    dt.getDate() === d ? v : "";
+};
+const finHoraValida = v => {
+  const m = /^(\d{2}):(\d{2})$/.exec(v || "");
+  return m && Number(m[1]) <= 23 && Number(m[2]) <= 59 ? v : "";
+};
+/* três datas legíveis (item 18): lançamento = registrou;
+   vencimento = o mês que conta (t.data espelha dataVencimento);
+   efetivação = mexeu no saldo. Saldo só muda na efetivação. */
 const finDataEfetivacao = t => finDataValida(t.dataEfetivacao) || t.data;
 const finJaEfetivou = t => t.status !== "pendente" && finDataEfetivacao(t) <= diaChave();
 /* somar meses com âncora de dia: 31/01 -> 28/02 -> 31/03 (nunca pula
@@ -7889,8 +8624,9 @@ function finFormatarNum(v, formato) {
   return "R$ " + brl(v);
 }
 function finNumHTML(chave, valor, formato = "brl", classe = "") {
-  if (finPrivadoAtivo && formato.startsWith("brl"))
-    return `<span class="fin-num ${classe}">R$ •••</span>`;
+  if (finPrivadoAtivo)
+    return `<span class="fin-num ${classe}">${formato === "pct" ? "••%"
+      : formato === "inteiro" ? "•••" : "R$ •••"}</span>`;
   return `<span class="fin-num ${classe}" data-fin-num="${chave}" ` +
     `data-valor="${valor}" data-formato="${formato}">${finFormatarNum(valor, formato)}</span>`;
 }
@@ -8020,7 +8756,8 @@ function finSaldoPrevistoMes(f, mes) {
   const candidatas = f.transacoes
     .filter(t => t.status === "pendente" ||
       finDataEfetivacao(t) > agg.hoje)
-    .map(t => [t, t.status === "pendente" ? t.data : finDataEfetivacao(t)]);
+    .map(t => [t, t.status === "pendente" ? (t.dataVencimento || t.data)
+      : finDataEfetivacao(t)]);
   let previsto = finSaldoTotal(f) + candidatas
     .filter(([, ref]) => cfg.acumularFuturo ? ref <= fimMes : ref.slice(0, 7) === mes)
     .reduce((s, [t]) => {
@@ -8302,9 +9039,12 @@ function finPatrimonio(f) {
 /* ===== Cofre v133: motor P1/P2 (correções do existente) ===== */
 const finCent = v => Math.round((Number(v) || 0) * 100);
 const finDeCent = c => c / 100;
-/* conta fora dos totais é separada de fora do Resumo: aparece marcada,
-   mas não entra no saldo — e o detalhamento explica a diferença */
-const finContaNosTotais = c => c.incluirResumo && !c.arquivada && !c.ignorarTotais;
+/* renovacao-2 item 21: visibilidade e soma sao decisoes separadas.
+   incluirResumo = aparece na lista do Resumo; ignorarTotais = nao
+   soma. Fora do Resumo soma sem aparecer (como o rotulo sempre
+   prometeu); fora dos totais aparece sem somar. Arquivada: nem um
+   nem outro. A composicao do Saldo lista a escondida que soma. */
+const finContaNosTotais = c => !c.arquivada && !c.ignorarTotais;
 function finPendentesVencidas(f, hoje = diaChave()) {
   return f.transacoes.filter(t => t.status === "pendente" &&
     !t.objetivoId && t.dataVencimento < hoje)
@@ -8352,22 +9092,36 @@ function finLivreDetalhe(f, mes) {
 function finPrevistoDetalhe(f, mes) {
   const cfg = f.configResumo, agg = finAgg(f), fimMes = mes + "-31";
   let receber = 0, pagar = 0, transferencias = 0;
+  /* recibo (item 9): cada parcela do Previsto com nome e data,
+     na mesma regra do motor — a soma das linhas fecha o numero */
+  const itens = [];
   const candidatas = f.transacoes
     .filter(t => t.status === "pendente" || finDataEfetivacao(t) > agg.hoje)
-    .map(t => [t, t.status === "pendente" ? t.data : finDataEfetivacao(t)]);
+    .map(t => [t, t.status === "pendente" ? (t.dataVencimento || t.data)
+      : finDataEfetivacao(t)]);
   for (const [t, ref] of candidatas) {
     if (!(cfg.acumularFuturo ? ref <= fimMes : ref.slice(0, 7) === mes)) continue;
+    const rotulo = (t.descricao || "Transação") + " · " +
+      finDataBR(ref).slice(0, 5);
     if (t.tipo === "transferencia") {
-      if (agg.idsResumo.has(t.contaId) && !agg.idsResumo.has(t.contaDestinoId))
+      if (agg.idsResumo.has(t.contaId) && !agg.idsResumo.has(t.contaDestinoId)) {
         transferencias -= t.valor;
-      else if (agg.idsResumo.has(t.contaDestinoId) && !agg.idsResumo.has(t.contaId))
+        itens.push({ rotulo, valor: -t.valor, data: ref });
+      } else if (agg.idsResumo.has(t.contaDestinoId) && !agg.idsResumo.has(t.contaId)) {
         transferencias += t.valor;
+        itens.push({ rotulo, valor: t.valor, data: ref });
+      }
       continue;
     }
     if (t.contaId && !agg.idsResumo.has(t.contaId)) continue;
-    if (t.tipo === "receita") receber += t.valor; else pagar += t.valor;
+    if (t.tipo === "receita") { receber += t.valor;
+      itens.push({ rotulo, valor: t.valor, data: ref }); }
+    else { pagar += t.valor;
+      itens.push({ rotulo, valor: -t.valor, data: ref }); }
   }
+  itens.sort((a, b) => a.data.localeCompare(b.data));
   let orcamentos = 0;
+  const orcItens = [];
   if (cfg.orcamentosNoPrevisto && cfg.deduzOrcamentosMarcados) {
     const cobertas = new Set();
     for (const o of f.orcamentos.filter(o => o.deduzirPrevisto && !o.arquivado && o.tipo !== "evento")) {
@@ -8377,18 +9131,57 @@ function finPrevistoDetalhe(f, mes) {
       const pend = finTransMes(f, mes)
         .filter(t => t.status === "pendente" && !t.ignorarOrcamento)
         .reduce((x, t) => x + finValorAssinadoNasCategorias(f, t, ids), 0);
-      orcamentos += Math.max(0, finOrcamentoLimiteMes(o, mes) -
+      const restante = Math.max(0, finOrcamentoLimiteMes(o, mes) -
         finOrcamentoGasto(f, o, mes) - pend);
+      orcamentos += restante;
+      if (restante > 0) orcItens.push({
+        rotulo: "Orçamento · " + (o.nome || finCategoriaNome(f, o.categoriaId) || "sem nome"),
+        valor: restante });
     }
   }
   const saldo = finSaldoTotal(f);
-  return { saldo, receber, pagar, transferencias, orcamentos,
+  return { saldo, receber, pagar, transferencias, orcamentos, itens, orcItens,
     previsto: saldo + receber - pagar + transferencias - orcamentos };
 }
+/* linhas do recibo do Previsto (Resumo e Analisar leem daqui) */
+function finLinhasPrevisto(f, mes) {
+  const d = finPrevistoDetalhe(f, mes);
+  return { detalhe: d, linhas: [
+    finLinhaValor("Saldo agora", d.saldo),
+    ...d.itens.map(i => finLinhaValor(i.rotulo, i.valor,
+      i.valor > 0 ? "+" : "")),
+    ...d.orcItens.map(i => finLinhaValor(i.rotulo, i.valor, "-")),
+    finLinhaValor("Previsto", d.previsto)
+  ] };
+}
+/* composicao do Saldo que fecha: quem soma entra (inclusive a
+   escondida do Resumo, rotulada); quem nao soma entra declarado
+   fora da soma, nunca somado em silencio nem sumido */
+function finLinhasSaldo(f) {
+  const linhas = f.contas.filter(finContaNosTotais).map(c =>
+    finLinhaValor(c.nome + (c.incluirResumo ? "" : " · fora do Resumo"),
+      finSaldoConta(f, c)));
+  const semConta = finAgg(f).semContaEfet;
+  if (Math.abs(semConta) > 0.004)
+    linhas.push(finLinhaValor("Sem conta", semConta));
+  const foraTotais = f.contas
+    .filter(c => !c.arquivada && c.ignorarTotais)
+    .reduce((soma, c) => soma + finSaldoConta(f, c), 0);
+  if (Math.abs(foraTotais) > 0.004)
+    linhas.push(finLinhaValor("Fora dos totais · não soma", foraTotais));
+  linhas.push(finLinhaValor("Saldo agora", finSaldoTotal(f)));
+  return linhas;
+}
 const finLinhaValor = (rotulo, valor, sinal = "") =>
-  [rotulo, (sinal === "-" ? "− " : sinal === "+" ? "+ " : "") +
-    (valor < 0 ? "− " : "") + "R$ " + brl(Math.abs(valor))];
+  [rotulo, finPrivadoAgora() ? "R$ •••"
+    : (sinal === "-" ? "− " : sinal === "+" ? "+ " : "") +
+      (valor < 0 ? "− " : "") + "R$ " + brl(Math.abs(valor))];
 function finAbrirComposicao(titulo, linhas, extrasHTML = "", ligarExtras = null) {
+  /* privado: composicao nasce mascarada mesmo se quem chamou montou
+     a linha com R$ direto (drill, orcamento, itens, conciliacao) */
+  if (finPrivadoAgora())
+    linhas = linhas.map(([rotulo, valor]) =>
+      [finMascararTexto(rotulo), finMascararTexto(valor)]);
   /* da tela, composição é folha; de dentro de pop-up, subpop-up */
   if (!folhaAberta) {
     abrirFolha(`<h2 class="folha-titulo">${esc(titulo)}</h2>` +
@@ -9117,29 +9910,14 @@ function telaFinResumo() {
   });
   const btnSaldo = $("#fin-saldo-agora");
   if (btnSaldo) btnSaldo.addEventListener("click", () => {
-    const atual = financas();
-    const linhas = atual.contas.filter(finContaNoResumo)
-      .map(c => finLinhaValor(c.nome, finSaldoConta(atual, c)));
-    const semConta = finAgg(atual).semContaEfet;
-    if (Math.abs(semConta) > 0.004)
-      linhas.push(finLinhaValor("Sem conta", semConta));
-    linhas.push(finLinhaValor("Saldo agora", finSaldoTotal(atual)));
-    finAbrirComposicao("Saldo agora", linhas);
+    finAbrirComposicao("Saldo agora", finLinhasSaldo(financas()));
   });
   const btnPrevisto = $("#fin-previsto");
   if (btnPrevisto) btnPrevisto.addEventListener("click", () => {
     const abrir = () => {
       const atual = financas();
-      const d = finPrevistoDetalhe(atual, mes);
       const cfgAtual = atual.configResumo;
-      const linhas = [finLinhaValor("Saldo agora", d.saldo)];
-      if (d.receber) linhas.push(finLinhaValor("A receber", d.receber, "+"));
-      if (d.pagar) linhas.push(finLinhaValor("A pagar", d.pagar, "-"));
-      if (d.transferencias)
-        linhas.push(finLinhaValor("Transferências", d.transferencias,
-          d.transferencias < 0 ? "" : "+"));
-      if (d.orcamentos) linhas.push(finLinhaValor("Orçamentos", d.orcamentos, "-"));
-      linhas.push(finLinhaValor("Previsto", d.previsto));
+      const linhas = finLinhasPrevisto(atual, mes).linhas;
       finAbrirComposicao("Previsto · " + nomeMes, linhas,
         `<div class="dock-linhas">
           <button type="button" class="dock-linha" data-prev-orcamentos>
@@ -9182,15 +9960,22 @@ function telaFinResumo() {
   });
   if (cfg.privadoSegurar) {
     const bloco = $("#fin-saldo-bloco");
-    let timer = null;
+    let timer = null, segurou = false;
     const comecar = () => {
-      timer = setTimeout(alternarPrivado, 500);
+      segurou = false;
+      timer = setTimeout(() => { segurou = true; alternarPrivado(); }, 500);
     };
     const cancelar = () => clearTimeout(timer);
     bloco.addEventListener("pointerdown", comecar);
     bloco.addEventListener("pointerup", cancelar);
     bloco.addEventListener("pointerleave", cancelar);
     bloco.addEventListener("pointercancel", cancelar);
+    /* segurar pra ocultar nao pode abrir a composicao no clique
+       que vem logo depois (era o vazamento do P0-3) */
+    bloco.addEventListener("click", e => {
+      if (!segurou) return;
+      segurou = false; e.preventDefault(); e.stopPropagation();
+    }, true);
   }
   app.querySelectorAll("[data-fin-conta-resumo]").forEach(b =>
     b.addEventListener("click", () => {
@@ -9462,7 +10247,7 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
         <button data-valor="totais" class="${incluirResumo && !ignorarTotais ? "on" : ""}">Nos totais</button>
         <button data-valor="fora-totais" class="${ignorarTotais ? "on" : ""}">Fora dos totais</button>
         <button data-valor="fora-resumo" class="${!incluirResumo && !ignorarTotais ? "on" : ""}">Fora do Resumo</button>
-      </div></div>
+      </div><p class="fin-sub" id="fc-visibilidade-nota"></p></div>
       <div class="form-dupla">
       <div><label for="fc-saldo">Saldo inicial</label>
         <input id="fc-saldo" inputmode="decimal" autocomplete="off"
@@ -9539,14 +10324,37 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
         folhaConteudo.querySelectorAll("#fc-tipo button").forEach(x =>
           x.classList.toggle("on", x.dataset.valor === tipo));
       }));
+    const notaVisibilidade = () => {
+      const nota = $("#fc-visibilidade-nota");
+      if (!nota) return;
+      const efeito = ignorarTotais ? "Aparece no Resumo, fora do saldo."
+        : incluirResumo ? "Aparece no Resumo e soma no saldo."
+        : "Não aparece no Resumo, mas soma no saldo.";
+      let previa = "";
+      if (conta) {
+        const atual = financas();
+        const c = atual.contas.find(x => x.id === conta.id);
+        if (c && !c.arquivada) {
+          const somaAntes = finContaNosTotais(c) ? finSaldoConta(atual, c) : 0;
+          const somaDepois = ignorarTotais ? 0 : finSaldoConta(atual, c);
+          const saldoDepois = finSaldoTotal(atual) - somaAntes + somaDepois;
+          if (Math.abs(saldoDepois - finSaldoTotal(atual)) > 0.004)
+            previa = " Saldo vai de " + finRS(finSaldoTotal(atual)) +
+              " pra " + finRS(saldoDepois) + ".";
+        }
+      }
+      nota.textContent = efeito + previa;
+    };
+    notaVisibilidade();
     folhaConteudo.querySelectorAll("#fc-visibilidade button").forEach(b =>
       b.addEventListener("click", () => {
-        /* uma decisão, três opções: nos totais soma; fora dos totais
-           aparece sem somar; fora do Resumo soma sem aparecer */
+        /* uma decisão, três opções: nos totais soma e aparece; fora
+           dos totais aparece sem somar; fora do Resumo soma sem aparecer */
         incluirResumo = b.dataset.valor !== "fora-resumo";
         ignorarTotais = b.dataset.valor === "fora-totais";
         folhaConteudo.querySelectorAll("#fc-visibilidade button").forEach(x =>
           x.classList.toggle("on", x === b));
+        notaVisibilidade();
       }));
     $("#fc-salvar").addEventListener("click", () => {
       const nome = $("#fc-nome").value.trim();
@@ -9610,7 +10418,7 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
       const naoConferidas = daConta.filter(t => !t.conferida && finJaEfetivou(t));
       abrirSubPopup("Conciliação · " + conta.nome, caixa => {
         caixa.innerHTML = subLinhasHTML([
-          ["Saldo no Synapse", "R$ " + brl(saldoSynapse)],
+          ["Saldo no Synapse", finRS(saldoSynapse)],
           ["Efetivadas não conferidas", String(naoConferidas.length)]
         ]) + subRotuloHTML("Saldo no banco") +
         `<div class="form sub-form"><div>
@@ -9626,7 +10434,7 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
           const banco = parseValor(caixa.querySelector("#fco-banco").value);
           const dif = isFinite(banco) ? Math.round((banco - saldoSynapse) * 100) / 100 : NaN;
           caixa.querySelector("#fco-diferenca").textContent = isFinite(dif)
-            ? "Diferença R$ " + brl(dif) +
+            ? "Diferença " + finRS(dif) +
               (Math.abs(dif) < 0.005 ? " · conciliado" : " · conferir lançamentos")
             : "";
           caixa.querySelector("#fco-ajuste").hidden = !(isFinite(dif) && Math.abs(dif) >= 0.005);
@@ -9637,9 +10445,9 @@ function abrirFormConta(id, aoMudar = telaFinContas) {
             u.valor === t.valor && u.data === t.data && u.tipo === t.tipo &&
             u.descricao === t.descricao)).slice(0, 4);
           const linhas = [...cand.map(t => ["Mesmo valor da diferença",
-              (t.descricao || "Transação") + " · R$ " + brl(t.valor) + " · " + finDataBR(t.data)]),
+              (t.descricao || "Transação") + " · " + finRS(t.valor) + " · " + finDataBR(t.data)]),
             ...dup.map(t => ["Possível duplicada",
-              (t.descricao || "Transação") + " · R$ " + brl(t.valor) + " · " + finDataBR(t.data)])];
+              (t.descricao || "Transação") + " · " + finRS(t.valor) + " · " + finDataBR(t.data)])];
           caixa.querySelector("#fco-candidatas").innerHTML = linhas.length
             ? subLinhasHTML(linhas) +
               subNotaHTML("Conferir") : "";
@@ -9996,9 +10804,9 @@ function telaFinTransacoes() {
         const total = sel.reduce((x, t) => x + t.valor, 0);
         const previa = extra => subLinhasHTML([
           ...sel.slice(0, 12).map(t => [t.descricao || "Transação",
-            "R$ " + brl(t.valor) + " · " + finDataBR(t.data)]),
+            finRS(t.valor) + " · " + finDataBR(t.data)]),
           ...(sel.length > 12 ? [["…", sel.length - 12 + " a mais"]] : []),
-          ["Total", "R$ " + brl(total)], ...(extra || [])]);
+          ["Total", finRS(total)], ...(extra || [])]);
         if (acao === "efetivar") {
           const pend = sel.filter(t => t.status === "pendente");
           if (!pend.length) { toast("Nenhuma pendente selecionada."); return; }
@@ -10093,7 +10901,7 @@ function telaFinTransacoes() {
         <div class="folha-titulo">Categorizar ${selecionadas.length}.</div></div></div>
         <div class="dock-linhas">
           <button type="button" class="dock-linha" id="fl-previa">
-            <span>Prévia do lote</span><strong>R$ ${brl(totalLote)}</strong></button>
+            <span>Prévia do lote</span><strong>${finRS(totalLote)}</strong></button>
         </div>
         <div class="form">${seletorHTML("fl-categoria",
           "Categoria · " + (tipoLote === "receita" ? "Receita" : "Despesa"),
@@ -10106,8 +10914,8 @@ function telaFinTransacoes() {
             const comDivisao = selecionadas.filter(t =>
             (t.categoriasDivisao || []).length).length;
           caixa.innerHTML = subLinhasHTML([
-              ...selecionadas.map(t => [t.descricao || "Transação", "R$ " + brl(t.valor)]),
-              ["Total", "R$ " + brl(totalLote)],
+              ...selecionadas.map(t => [t.descricao || "Transação", finRS(t.valor)]),
+              ["Total", finRS(totalLote)],
               ...(comDivisao ? [["Divisão apagada ao categorizar", comDivisao + " transação(ões)"]] : [])
             ]) + (comDivisao ? subNotaHTML("Divisão apagada · desfazer disponível") : "") + subProntoHTML();
             caixa.onclick = e => {
@@ -10353,8 +11161,9 @@ function abrirOpcoesNovaTransacao(aoMudar = telaFinTransacoes, origem = null, co
     <div class="fin-rapido-opcoes" role="menu" aria-label="Tipo de lançamento">
       ${frequentesOpcoes.map((t, i) => `
         <button type="button" role="menuitem" class="fin-rapido-frequente"
-          data-fin-frequente="${esc(t.id)}" style="--ordem:${3 + i};--volta:0">
-          <span class="fin-rapido-nome">${esc(t.descricao)}</span>
+          data-fin-frequente="${esc(t.id)}" style="--ordem:${3 + i};--volta:0"
+          aria-label="Repetir ${esc(t.descricao)} ${esc(finRS(t.valorBase ?? t.valor))}">
+          <span class="fin-rapido-nome">${esc(t.descricao)} · ${esc(finRS(t.valorBase ?? t.valor))}</span>
         </button>`).join("")}
       ${opcoes.map(([tipo, nome, ordem, icone]) => `
         <button type="button" role="menuitem" class="fin-rapido-opcao ${tipo}"
@@ -10413,6 +11222,8 @@ function abrirOpcoesNovaTransacao(aoMudar = telaFinTransacoes, origem = null, co
       fechar();
       abrirFormTransacao("", aoMudar, { ...ctx, tipo: "despesa",
         descricao: t.descricao, categoriaId: t.categoriaId,
+        valor: brl(t.valorBase ?? t.valor),
+        descricaoPix: t.descricaoPix || "",
         contaId: t.contaId || ctx.contaId });
     }));
   camada.querySelectorAll("[data-fin-nova-tipo]").forEach(botao =>
@@ -10536,13 +11347,17 @@ setInterval(cupomRetentarPendentes,60*1000);
    memória de loja/Pix confirmável — sugere marcado, nunca em silêncio */
 function finCategoriasFrequentes(f, tipo, limite = 8) {
   const pontos = new Map();
+  const total = Math.max(1, f.transacoes.length);
   f.transacoes.forEach((t, i) => {
-    if (t.tipo !== tipo) return;
+    if (t.tipo !== tipo || t.objetivoId || t.taxaDeId) return;
     const ids = new Set();
     if (t.categoriaId) ids.add(t.categoriaId);
     for (const d of t.categoriasDivisao || []) ids.add(d.categoriaId);
+    /* uso manda, recencia desempata: a ultima metade do historico
+       pesa o dobro da primeira, sem apagar categoria antiga fiel */
+    const peso = 10 * (0.5 + i / total);
     for (const id of ids)
-      pontos.set(id, (pontos.get(id) || 0) + 10 + i / Math.max(1, f.transacoes.length));
+      pontos.set(id, (pontos.get(id) || 0) + peso);
   });
   const arquivada = c => c.arquivada ||
     (c.paiId && (f.categorias.find(p => p.id === c.paiId) || {}).arquivada);
@@ -10568,7 +11383,10 @@ function finLojasRecentes(f, tipo, limite = 5) {
   const vistos = new Map();
   for (let i = f.transacoes.length - 1; i >= 0 && vistos.size < limite; i--) {
     const t = f.transacoes[i];
-    if (t.tipo !== tipo || !t.descricao || t.objetivoId) continue;
+    /* repetir nasce do que ja aconteceu: pendente, taxa e movimento
+       de objetivo nao viram atalho de lancamento novo */
+    if (t.tipo !== tipo || !t.descricao || t.objetivoId || t.taxaDeId ||
+        t.status === "pendente") continue;
     const chave = finNorm(t.descricao).trim();
     if (!vistos.has(chave)) vistos.set(chave, t);
   }
@@ -10693,6 +11511,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
         <button type="button" class="ft-chip ft-chip-novo" id="ft-chip-efetivacao">Efetivação automática</button>
         <button type="button" class="ft-chip ft-chip-novo" id="ft-chip-recorrencia">Não repete</button>
         <button type="button" class="ft-chip ft-chip-novo" id="ft-chip-detalhes">Detalhes</button>
+        ${trans ? "" : `<button type="button" class="ft-chip ft-chip-novo" id="ft-chip-continuar">Salvar e outra</button>`}
       </div>
       <div class="ft-frequentes" id="ft-frequentes"></div>
       <div class="ft-dock-dica" id="ft-dock-dica" hidden></div>
@@ -10788,7 +11607,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           `<button data-valor="${v}" class="${v === status ? "on" : ""}">${r}</button>`).join("")}
       </div></div>
       <div class="fin-form-secao fin-completo"><span>Datas e efetivação</span></div>
-      <div class="fin-completo"><label for="ft-data">Vencimento</label>
+      <div class="fin-completo"><label for="ft-data">Vencimento · mês que conta</label>
         <input id="ft-data" inputmode="numeric" autocomplete="off"
           value="${esc(rascunho?.data ?? finDataBR(trans ? trans.data : diaChave()))}">
         <div class="capsulas fin-capsulas fin-data-rapida">
@@ -10800,10 +11619,10 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           <span class="seletor-seta" aria-hidden="true">${iconeSeta("baixo")}</span></button>
         <input type="hidden" id="ft-hora" value="${esc(hora)}"></div>
       <div class="form-dupla fin-completo">
-        <div><label for="ft-lancamento">Lançamento</label>
+        <div><label for="ft-lancamento">Lançamento · registrou</label>
           <input id="ft-lancamento" inputmode="numeric" autocomplete="off"
             value="${esc(rascunho?.dataLancamento ?? finDataBR(trans ? trans.dataLancamento : diaChave()))}"></div>
-        <div><label for="ft-efetivacao">Efetivação</label>
+        <div><label for="ft-efetivacao">Efetivação · mexeu no saldo</label>
           <input id="ft-efetivacao" inputmode="numeric" autocomplete="off"
             value="${esc(rascunho?.dataEfetivacao ?? (trans && trans.dataEfetivacao ? finDataBR(trans.dataEfetivacao) : ""))}"></div>
       </div>
@@ -10967,7 +11786,8 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
       caixa.innerHTML = (recentes.length || frequentes.length)
         ? `<div class="ft-frequentes-linha">
           ${recentes.map(t => `<button type="button" class="ft-chip ft-chip-loja"
-            data-loja-recente="${esc(t.id)}">${esc(t.descricao)}</button>`).join("")}
+            data-loja-recente="${esc(t.id)}"
+            aria-label="Repetir ${esc(t.descricao)} ${esc(finRS(t.valorBase ?? t.valor))}">${esc(t.descricao)} · ${esc(finRS(t.valorBase ?? t.valor))}</button>`).join("")}
           ${frequentes.map(c => `<button type="button"
             class="ft-frequente ${c.id === catAtual ? "on" : ""}"
             data-categoria-frequente="${esc(c.id)}" data-fin-frequente="${esc(c.id)}"
@@ -11043,15 +11863,10 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
       const hoje = finDataBR(diaChave());
       const ontemD = new Date(); ontemD.setDate(ontemD.getDate() - 1);
       const amanhaD = new Date(); amanhaD.setDate(amanhaD.getDate() + 1);
-      const rotuloData = status === "pendente"
-        ? (dataTxt === hoje ? "Vence hoje"
-          : dataTxt === finDataBR(diaChave(ontemD)) ? "Venceu ontem"
-          : dataTxt === finDataBR(diaChave(amanhaD)) ? "Vence amanhã"
-          : "Vence " + (dataTxt || "hoje"))
-        : (dataTxt === hoje ? "Hoje"
-          : dataTxt === finDataBR(diaChave(ontemD)) ? "Ontem"
-          : dataTxt === finDataBR(diaChave(amanhaD)) ? "Amanhã"
-          : (dataTxt || "Hoje"));
+      const rotuloData = dataTxt === hoje ? "Vence hoje"
+        : dataTxt === finDataBR(diaChave(ontemD)) ? "Venceu ontem"
+        : dataTxt === finDataBR(diaChave(amanhaD)) ? "Vence amanhã"
+        : "Vence " + (dataTxt || "hoje");
       setTexto($("#ft-chip-data"), hora ? rotuloData + " · " + hora : rotuloData);
       const horaTexto = $("#ft-hora-texto");
       if (horaTexto) horaTexto.textContent = hora || "Sem hora";
@@ -11117,7 +11932,15 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
       setTexto(chipDet, extras.length ? "Detalhes · " + extras.join(" · ") : "Detalhes");
       chipDet.classList.toggle("on", extras.length > 0);
       const dica = $("#ft-dock-dica");
-      if (status === "pendente") {
+      const lancTxt = $("#ft-lancamento") ? $("#ft-lancamento").value : "";
+      const efetTxt = $("#ft-efetivacao") ? $("#ft-efetivacao").value : "";
+      if ((lancTxt && lancTxt !== dataTxt) ||
+          (efetTxt && efetTxt !== dataTxt)) {
+        dica.hidden = false;
+        dica.textContent = "Lanç. " + (lancTxt || dataTxt || "hoje") +
+          " · Vence " + (dataTxt || "hoje") + " · Efet. " +
+          (efetTxt || (status === "pendente" ? "ainda não" : dataTxt || "hoje"));
+      } else if (status === "pendente") {
         dica.hidden = false;
         dica.textContent = rotuloStatusAtual() + " · " + rotuloData.toLowerCase() +
           (hora ? " · " + hora : "") + " · " +
@@ -11307,7 +12130,14 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
         if (t.categoriaId) definirCategoria(t.categoriaId, true);
         if (t.contaId) definirConta(t.contaId, true);
         if (t.descricaoPix) $("#ft-descricao-pix").value = t.descricaoPix;
-        vibrar("leve"); atualizarDock();
+        /* repetir em 1 toque: valor da ultima vez entra editavel;
+           salvar continua sendo o toque dele, nada grava sozinho */
+        const campoValor = $("#ft-valor");
+        if (campoValor) {
+          campoValor.value = brl(t.valorBase ?? t.valor);
+          campoValor.dispatchEvent(new Event("valor-externo", { bubbles: true }));
+        }
+        vibrar("leve"); atualizarDock(); atualizarTotal();
       }
     });
     let mesDock = (finParseData($("#ft-data").value) || diaChave()).slice(0, 7);
@@ -11576,7 +12406,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
               abrirSub(encerrar ? "Encerrar série" : "Pular próxima", sub => {
                 sub.innerHTML = alvo.slice(0, 5).map(t =>
                   `<div class="sub-linha"><span>${finDataBR(t.data)}</span>
-                   <strong>R$ ${brl(t.valor)}</strong></div>`).join("") +
+                   <strong>${finRS(t.valor)}</strong></div>`).join("") +
                   (alvo.length > 5
                     ? `<div class="sub-linha"><span>…</span><strong>${alvo.length} no total</strong></div>` : "") +
                   `<div class="dock-linhas">
@@ -11972,6 +12802,13 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
     $("#ft-dock-status").addEventListener("click", abrirStatus);
     $("#ft-chip-efetivacao").addEventListener("click", abrirStatus);
     $("#ft-chip-recorrencia").addEventListener("click", abrirRecorrencia);
+    const chipContinuar = $("#ft-chip-continuar");
+    if (chipContinuar) chipContinuar.addEventListener("click", () => {
+      salvarContinuar = true;
+      garantirFormulario();
+      const salvar = $("#ft-salvar");
+      if (salvar) salvar.click();
+    });
     $("#ft-chip-detalhes").addEventListener("click", () => {
       abaAberta = abaAberta ? null : "itens";
       vibrar("leve"); desenharAba();
@@ -12014,7 +12851,13 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
           if (op && botao) botao.textContent = op[1];
         }
         if (t.contaId && $("#ft-conta")) $("#ft-conta").value = t.contaId;
-        vibrar("leve"); atualizarDock();
+        if (t.descricaoPix && $("#ft-descricao-pix"))
+          $("#ft-descricao-pix").value = t.descricaoPix;
+        if ($("#ft-valor")) {
+          $("#ft-valor").value = brl(t.valorBase ?? t.valor);
+          $("#ft-valor").dispatchEvent(new Event("valor-externo", { bubbles: true }));
+        }
+        vibrar("leve"); atualizarDock(); atualizarTotal();
       }));
     const duplicar = $("#ft-duplicar");
     if (duplicar) duplicar.addEventListener("click", () => {
@@ -12212,6 +13055,8 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
       }catch(e){cupomStatus("Sem acesso à câmera. Use Foto ou cole o link.");}});
     $("#ft-nova-categoria").addEventListener("click", () => criarCategoriaRapida());
     $("#ft-salvar").addEventListener("click", () => {
+      const continuarDepois = salvarContinuar;
+      salvarContinuar = false;
       const descricao = $("#ft-descricao").value.trim();
       const valorBase = parseValor($("#ft-valor").value);
       const encargos = parseValor($("#ft-encargos").value) || 0;
@@ -12353,6 +13198,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
         reembolsoDeId,
         recorrente: trans ? trans.recorrente : recorrencia !== "nao",
         cupom: tipo === "despesa" ? cupom : null };
+      const idsDesteSalvar = [];
       if (trans) {
         /* série: esta / futuras / todas. Editar SÓ esta com mudança
            substantiva desvincula da série (exceção de verdade, achado
@@ -12372,6 +13218,7 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
               (escopoSerie === "todas" || x.parcelaAtual >= trans.parcelaAtual))
           : atual.transacoes.filter(x => x.id === id);
         for (const t of alvos) {
+          idsDesteSalvar.push(t.id);
           const ehEsta = t.id === id;
           Object.assign(t, dados, ehEsta ? {} : {
             data: t.data, dataVencimento: t.dataVencimento,
@@ -12392,7 +13239,9 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
               parcelaAtual: 0, parcelaTotal: 0, recorrente: false });
         }
       } else if (recorrencia === "nao") {
-        atual.transacoes.push({ id: uid(), ...dados,
+        const novaId = uid();
+        idsDesteSalvar.push(novaId);
+        atual.transacoes.push({ id: novaId, ...dados,
           serieId: "", serieTipo: "", parcelaAtual: 0, parcelaTotal: 0 });
       } else {
         /* fixa repete o valor no período escolhido (janela renovável);
@@ -12417,7 +13266,9 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
                (i < centavosTotal % vezes ? 1 : 0)) / 100
             : valor;
           const statusParcela = i === 0 ? status : "pendente";
-          atual.transacoes.push({ id: uid(), ...dados,
+          const ocorrenciaId = uid();
+          idsDesteSalvar.push(ocorrenciaId);
+          atual.transacoes.push({ id: ocorrenciaId, ...dados,
             valor: valorParcela,
             valorBase: recorrencia === "parcelada" ? valorParcela : valorBase,
             /* fixa/repetida repetem o valor inteiro: encargo/desconto
@@ -12440,13 +13291,14 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
             parcelaAtual: i + 1, parcelaTotal: vezes });
         }
       }
-      /* taxa de transferência = despesa vinculada, uma por ocorrência */
+      /* taxa de transferência = despesa vinculada, uma por ocorrência
+         DESTE salvar, pelos ids capturados acima. Nunca procurar por
+         descricao+valor: transferencia antiga igual ganhava taxa que
+         nunca existiu (P0-1). */
       if (tipo === "transferencia") {
-        const transferencias = trans
-          ? atual.transacoes.filter(t => t.id === id)
-          : atual.transacoes.filter(t => t.tipo === "transferencia" &&
-              t.descricao === descricao && t.valor === valor &&
-              !atual.transacoes.some(u => u.taxaDeId === t.id));
+        const idsTaxa = new Set(idsDesteSalvar);
+        const transferencias = atual.transacoes
+          .filter(t => idsTaxa.has(t.id) && t.tipo === "transferencia");
         for (const tr of transferencias) {
           const taxaExistente = atual.transacoes.find(t => t.taxaDeId === tr.id);
           if (encargos > 0) {
@@ -12479,10 +13331,12 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
         (descricao ? " · " + descricao : "") +
         (difItens ? " · itens somam R$ " + brl(somaItens) +
           " (diferença R$ " + brl(difItens) + " do valor; desconto/encargo explica)" : ""));
-      if (salvarContinuar && !trans) {
-        salvarContinuar = false;
+      if (continuarDepois && !trans) {
+        /* contexto inteiro fica: tipo, conta, destino, categoria,
+           vencimento, status e efetivacao — so titulo/valor zeram */
         setTimeout(() => abrirFormTransacao("", aoMudar,
-          { tipo, contaId, categoriaId }), 80);
+          { tipo, contaId, contaDestinoId, categoriaId, status,
+            data: finDataBR(data), efetivacaoAutomatica }), 80);
       } else finRedesenharAposFechar(aoMudar);
     });
     const apagar = $("#ft-apagar");
@@ -12780,7 +13634,7 @@ function abrirFormOrcamento(id, categoriaInicial = "") {
         s + finGastoCategoria(atual, catId, finSomarMes(finMesFoco(), -n)), 0) / 3;
       caixaSug.innerHTML = media > 0
         ? `<button type="button" class="fin-botao-claro" id="fo-usar-media">
-             Média R$ ${brl(media)} · Usar</button>` : "";
+             Média ${finRS(media)} · Usar</button>` : "";
       const usar = caixaSug.querySelector("#fo-usar-media");
       if (usar) usar.addEventListener("click", () => {
         $("#fo-limite").value = brl(Math.round(media * 100) / 100);
@@ -12837,7 +13691,7 @@ function abrirFormOrcamento(id, categoriaInicial = "") {
             : t.valor;
           return [(t.descricao || "Despesa") + " · " + finDataBR(t.data) +
             (Math.abs(parcial - t.valor) > 0.004 ? " · parte no evento" : ""),
-            "R$ " + brl(parcial)];
+            finRS(parcial)];
         })) + subProntoHTML();
         caixa.onclick = e => {
           if (e.target.closest("[data-sub-pronto]")) { vibrar("leve"); fecharSubPopup(); }
@@ -13270,7 +14124,7 @@ function finLigarDrillCategoria(mes) {
           (t.descricao || "Transação") + " · " + finDataBR(t.data) +
             (t.categoriaId && t.categoriaId !== catId
               ? " · " + finCategoriaNome(f, t.categoriaId) : ""),
-          "R$ " + brl(catId ? finValorNasCategorias(t, finIdsCategoriaComSubs(f, catId)) : t.valor)
+          finRS(catId ? finValorNasCategorias(t, finIdsCategoriaComSubs(f, catId)) : t.valor)
         ])) : subNotaHTML("Nenhuma efetivada")) +
         subProntoHTML();
         caixa.onclick = e => {
@@ -13330,7 +14184,7 @@ function telaFinAnalisar() {
   const anterior = finTotaisMes(f, finSomarMes(mes, -1));
   const delta = (atual, antes) => antes > 0
     ? Math.round((atual - antes) / antes * 100) : null;
-  const deltaHTML = d => d === null ? "" :
+  const deltaHTML = d => d === null || f.configResumo.privadoAtivo ? "" :
     `<span class="fin-delta ${d > 0 ? "subiu" : d < 0 ? "caiu" : ""}">${d > 0 ? "+" : ""}${d}%</span>`;
   const meses6 = Array.from({ length: 6 }, (_, i) => finSomarMes(finMesAtual(), i - 5));
   const dados6 = meses6.map(m => ({ mes: m, ...finTotaisMes(f, m) }));
@@ -13420,7 +14274,7 @@ function telaFinAnalisar() {
     <div class="fin-secao"><div class="fin-secao-topo">
       <span>Saúde · ${saude.total === null ? "sem movimento" : finNumHTML("rel-saude", saude.total, "inteiro") + "/100"}</span></div>
       <div class="fin-saude-linhas">${saude.partes.map(([rotulo, pts, max]) =>
-        `<div class="sub-linha"><span>${esc(rotulo)}</span><strong>${pts}/${max}</strong></div>`).join("")}</div></div>
+        `<div class="sub-linha"><span>${esc(finMascararTexto(rotulo))}</span><strong>${f.configResumo.privadoAtivo ? "••" : pts}/${max}</strong></div>`).join("")}</div></div>
     ${finVoltarHome}`;
   ligarFinMesNav(telaFinAnalisar);
   finLigarDrillCategoria(mes);
@@ -13452,14 +14306,7 @@ function telaFinAnalisar() {
         t => finOriginalReembolso(atual, t) ? -t.valor : t.valor);
     }));
   $("#analisar-saldo").addEventListener("click", () => {
-    const atual = financas();
-    const linhas = atual.contas.filter(finContaNoResumo)
-      .map(c => finLinhaValor(c.nome, finSaldoConta(atual, c)));
-    const semConta = finAgg(atual).semContaEfet;
-    if (Math.abs(semConta) > 0.004)
-      linhas.push(finLinhaValor("Sem conta", semConta));
-    linhas.push(finLinhaValor("Saldo agora", finSaldoTotal(atual)));
-    finAbrirComposicao("Saldo agora", linhas);
+    finAbrirComposicao("Saldo agora", finLinhasSaldo(financas()));
   });
   $("#analisar-livre").addEventListener("click", () => {
     const l = finLivreDetalhe(financas(), mes);
@@ -13471,14 +14318,7 @@ function telaFinAnalisar() {
     ]);
   });
   $("#analisar-previsto").addEventListener("click", () => {
-    const d = finPrevistoDetalhe(financas(), mes);
-    finAbrirComposicao("Previsto", [
-      finLinhaValor("Saldo agora", d.saldo),
-      ...(d.receber ? [finLinhaValor("A receber", d.receber, "+")] : []),
-      ...(d.pagar ? [finLinhaValor("A pagar", d.pagar, "-")] : []),
-      ...(d.orcamentos ? [finLinhaValor("Orçamentos", d.orcamentos, "-")] : []),
-      finLinhaValor("Previsto", d.previsto)
-    ]);
+    finAbrirComposicao("Previsto", finLinhasPrevisto(financas(), mes).linhas);
   });
 }
 const telaFinRelatorios = telaFinAnalisar;
@@ -13495,56 +14335,203 @@ function abrirConfirmarApagarFin(titulo, texto, aoConfirmar) {
    entendido vira chip removível, nunca aplicado em silêncio (R13) */
 function interpretarCaptura(textoOriginal) {
   let texto = " " + String(textoOriginal || "").trim() + " ";
-  const out = { titulo: "", data: "", hora: "", recorrencia: "nenhuma", intervalo: 1, partes: [] };
+  const out = { titulo: "", data: "", hora: "", recorrencia: "nenhuma",
+    intervalo: 1, prioridade: "nenhuma", lista: "", partes: [] };
   const diasSemana = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
+  const hoje = diaChave();
   const tirar = (regex, fn) => {
     const m = texto.match(regex);
     if (!m) return false;
-    fn(m); texto = texto.replace(regex, " "); return true;
+    if (fn(m) === false) return false;
+    texto = texto.replace(regex, " "); return true;
   };
+  const parteData = rotulo => out.partes.push({ chave: "data", rotulo: rotulo || fmtData(out.data) });
+  const dataDiaDoMes = dia => {
+    const base = dataDe(hoje);
+    const monta = desloca => {
+      const d = new Date(base.getFullYear(), base.getMonth() + desloca, 1, 12);
+      const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      d.setDate(Math.min(dia, ultimo));
+      return diaChave(d);
+    };
+    return monta(0) >= hoje ? monta(0) : monta(1);
+  };
+  /* #lista so entra se a lista existe (senao o texto fica intacto) */
+  tirar(/#([\p{L}][\p{L}\d_-]*)/u, m => {
+    const alvo = normalizarBusca(m[1]);
+    const lista = listasVisiveis().find(l => normalizarBusca(l.nome) === alvo) ||
+      listasVisiveis().find(l => normalizarBusca(l.nome).startsWith(alvo));
+    if (!lista) return false;
+    out.lista = lista.id;
+    out.partes.push({ chave: "lista", rotulo: lista.nome });
+  });
+  tirar(/!(alta|m[eé]dia|baixa)\b|\bprioridade\s+(alta|m[eé]dia|baixa)\b/i, m => {
+    const nome = normalizarBusca(m[1] || m[2]);
+    out.prioridade = nome === "media" ? "media" : nome;
+    out.partes.push({ chave: "prioridade", rotulo: "prioridade " + nome });
+  });
+  /* daqui a Nh/min define data+hora juntos, antes das outras datas */
+  tirar(/\bdaqui\s+a\s+(\d{1,3})\s*(h|horas?|min(?:utos?)?)\b/i, m => {
+    const n = Number(m[1]);
+    const alvo = new Date(Date.now() + n * (/^h/i.test(m[2]) ? 3600000 : 60000));
+    out.data = diaChave(alvo);
+    out.hora = String(alvo.getHours()).padStart(2, "0") + ":" +
+      String(alvo.getMinutes()).padStart(2, "0");
+    out.partes.push({ chave: "hora", rotulo: "daqui a " + n + (/^h/i.test(m[2]) ? "h" : " min") + " · " + out.hora });
+    parteData();
+  });
   tirar(/\b(?:a\s+cada|de)\s+(\d{1,2})\s+em\s+\1\s+dias\b|\ba\s+cada\s+(\d{1,2})\s+dias\b/i, m => {
     out.recorrencia = "apos-concluir"; out.intervalo = Number(m[1] || m[2]) || 1;
+    if (!out.data) out.data = hoje;
     out.partes.push({ chave: "recorrencia", rotulo: "a cada " + out.intervalo + " dias após concluir" });
+  });
+  if (out.recorrencia === "nenhuma") tirar(/\ba\s+cada\s+(\d{1,2})\s+(semanas?|m[eê]s|meses)\b/i, m => {
+    out.recorrencia = normalizarBusca(m[2]).startsWith("semana") ? "semanal" : "mensal";
+    out.intervalo = Number(m[1]) || 1;
+    if (!out.data) out.data = hoje;
+    out.partes.push({ chave: "recorrencia", rotulo: "a cada " + out.intervalo + " " + m[2] });
   });
   if (out.recorrencia === "nenhuma") tirar(/\btod[oa]\s+(domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado)(?:-feira)?\b/i, m => {
     const alvo = diasSemana[normalizarBusca(m[1])];
-    let d = diaChave();
+    let d = hoje;
     while (dataDe(d).getDay() !== alvo) d = somarDias(d, 1);
     out.data = d; out.recorrencia = "semanal";
     out.partes.push({ chave: "recorrencia", rotulo: "toda " + m[1].toLowerCase() });
   });
-  if (out.recorrencia === "nenhuma") tirar(/\btodo\s+dia\b/i, () => {
-    out.recorrencia = "diaria"; if (!out.data) out.data = diaChave();
-    out.partes.push({ chave: "recorrencia", rotulo: "todo dia" });
+  if (out.recorrencia === "nenhuma") tirar(
+    /\btodo\s+m[eê]s\s+dia\s+(\d{1,2})\b|\bdia\s+(\d{1,2})\s+de\s+todo\s+m[eê]s\b|\btodo\s+dia\s+(\d{1,2})\b/i, m => {
+    const dia = Number(m[1] || m[2] || m[3]);
+    if (dia < 1 || dia > 31) return false;
+    out.recorrencia = "mensal";
+    if (!out.data) out.data = dataDiaDoMes(dia);
+    out.partes.push({ chave: "recorrencia", rotulo: "todo mês dia " + dia });
+  });
+  if (out.recorrencia === "nenhuma") tirar(/\btodo\s+dia\s+[uú]til\b|\bdias\s+[uú]teis\b/i, () => {
+    out.recorrencia = "dias-uteis";
+    if (!out.data) { let d = hoje; while ([0, 6].includes(dataDe(d).getDay())) d = somarDias(d, 1); out.data = d; }
+    out.partes.push({ chave: "recorrencia", rotulo: "dias úteis" });
+  });
+  if (out.recorrencia === "nenhuma") tirar(/\btodo\s+(dia|m[eê]s|ano)\b/i, m => {
+    const qual = normalizarBusca(m[1]);
+    out.recorrencia = qual === "dia" ? "diaria" : qual === "mes" ? "mensal" : "anual";
+    if (!out.data) out.data = hoje;
+    out.partes.push({ chave: "recorrencia", rotulo: "todo " + m[1].toLowerCase() });
+  });
+  if (!out.data) tirar(
+    /\b(?:daqui\s+a|em)\s+(?:(\d{1,3})|(uma?))\s+(dias?|semanas?|m[eê]s|meses)\b/i, m => {
+    const n = m[1] ? Number(m[1]) : 1;
+    const unidade = normalizarBusca(m[3]);
+    if (unidade.startsWith("mes")) {
+      const d = dataDe(hoje); const dia = d.getDate();
+      d.setMonth(d.getMonth() + n, 1);
+      d.setDate(Math.min(dia, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      out.data = diaChave(d);
+    } else out.data = somarDias(hoje, unidade.startsWith("semana") ? n * 7 : n);
+    parteData();
+  });
+  if (!out.data) tirar(/\bfim\s+de\s+semana\s+que\s+vem\b/i, () => {
+    let d = hoje;
+    while (dataDe(d).getDay() !== 6) d = somarDias(d, 1);
+    d = somarDias(d, 7);
+    out.data = d; parteData("fim de semana que vem · " + fmtData(d));
+  });
+  if (!out.data) tirar(/\b(?:semana\s+que\s+vem|pr[oó]xima\s+semana)\b/i, () => {
+    out.data = somarDias(hoje, 7); parteData("semana que vem · " + fmtData(out.data));
+  });
+  if (!out.data) tirar(/\bfim\s+de\s+semana\b/i, () => {
+    let d = hoje;
+    while (dataDe(d).getDay() !== 6) d = somarDias(d, 1);
+    out.data = d; parteData("fim de semana · " + fmtData(d));
+  });
+  if (!out.data) tirar(/\bfim\s+do\s+m[eê]s\b/i, () => {
+    const base = dataDe(hoje);
+    out.data = diaChave(new Date(base.getFullYear(), base.getMonth() + 1, 0, 12));
+    parteData("fim do mês · " + fmtData(out.data));
   });
   tirar(/\bdepois\s+de\s+amanh[aã](?![a-zà-ÿ])/i, () => {
-    if (!out.data) { out.data = somarDias(diaChave(), 2);
-      out.partes.push({ chave: "data", rotulo: fmtData(out.data) }); }
+    if (!out.data) { out.data = somarDias(hoje, 2); parteData(); }
   });
   tirar(/\bamanh[aã](?![a-zà-ÿ])/i, () => {
-    if (!out.data) { out.data = somarDias(diaChave(), 1);
-      out.partes.push({ chave: "data", rotulo: "amanhã" }); }
+    if (!out.data) { out.data = somarDias(hoje, 1); parteData("amanhã"); }
   });
   tirar(/\bhoje\b/i, () => {
-    if (!out.data) { out.data = diaChave();
-      out.partes.push({ chave: "data", rotulo: "hoje" }); }
+    if (!out.data) { out.data = hoje; parteData("hoje"); }
+  });
+  if (!out.data) tirar(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/, m => {
+    const dia = Number(m[1]), mes = Number(m[2]);
+    if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+    let ano = m[3] ? Number(m[3]) : dataDe(hoje).getFullYear();
+    if (ano < 100) ano += 2000;
+    const monta = a => a + "-" + String(mes).padStart(2, "0") + "-" + String(dia).padStart(2, "0");
+    const valida = chave => { const d = dataDe(chave);
+      return d.getMonth() === mes - 1 && d.getDate() === dia; };
+    let chave = monta(ano);
+    if (!valida(chave)) return false;
+    if (!m[3] && chave < hoje) chave = monta(ano + 1);
+    out.data = chave; parteData();
+  });
+  if (!out.data) tirar(/\bdia\s+(\d{1,2})\b/i, m => {
+    const dia = Number(m[1]);
+    if (dia < 1 || dia > 31) return false;
+    const base = dataDe(hoje);
+    const monta = desloca => {
+      const d = new Date(base.getFullYear(), base.getMonth() + desloca, 1, 12);
+      const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      d.setDate(Math.min(dia, ultimo));
+      return diaChave(d);
+    };
+    out.data = monta(0) >= hoje ? monta(0) : monta(1);
+    parteData();
+  });
+  if (!out.data) tirar(
+    /\bpr[oó]xim[oa]\s+(domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado)(?:-feira)?\b|\b(domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado)(?:-feira)?\s+que\s+vem\b/i, m => {
+    const nome = m[1] || m[2];
+    const alvo = diasSemana[normalizarBusca(nome)];
+    let d = somarDias(hoje, 1);
+    while (dataDe(d).getDay() !== alvo) d = somarDias(d, 1);
+    out.data = d; parteData("próxima " + nome.toLowerCase() + " · " + fmtData(d));
   });
   if (!out.data) tirar(/\b(domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado)(?:-feira)?\b/i, m => {
     const alvo = diasSemana[normalizarBusca(m[1])];
-    let d = somarDias(diaChave(), 1);
+    let d = hoje;
     while (dataDe(d).getDay() !== alvo) d = somarDias(d, 1);
-    out.data = d;
-    out.partes.push({ chave: "data", rotulo: fmtData(d) });
+    out.data = d; parteData();
   });
-  tirar(/\b(?:[aà]s\s+)?(\d{1,2})(?:[:h](\d{2}))?\s*h(?:oras?)?\b|\b(?:[aà]s\s+)(\d{1,2}):(\d{2})\b/i, m => {
-    const hh = Number(m[1] || m[3]), mm = Number(m[2] || m[4] || 0);
-    if (hh <= 23 && mm <= 59) {
-      out.hora = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
-      out.partes.push({ chave: "hora", rotulo: out.hora });
-    }
+  if (!out.hora) tirar(/\bmeio[- ]dia\b/i, () => {
+    out.hora = "12:00"; out.partes.push({ chave: "hora", rotulo: "meio-dia" });
+  });
+  if (!out.hora) tirar(/\bmeia[- ]noite\b/i, () => {
+    out.hora = "00:00"; out.partes.push({ chave: "hora", rotulo: "meia-noite" });
+  });
+  if (!out.hora) tirar(
+    /(?:\b[aà]s\s+)?\b(\d{1,2})(?:[:h](\d{2}))?\s*(?:h\s*)?da\s+(manh[aã]|tarde|noite)(?![a-zà-ÿ])/i, m => {
+    let hh = Number(m[1]);
+    const mm = Number(m[2] || 0);
+    const periodo = normalizarBusca(m[3]);
+    if (hh > 12 || mm > 59) return false;
+    if (periodo === "tarde" && hh < 12) hh += 12;
+    if (periodo === "noite") hh = hh === 12 ? 0 : hh + 12;
+    if (periodo === "manha" && hh === 12) hh = 0;
+    out.hora = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+    out.partes.push({ chave: "hora", rotulo: out.hora });
+  });
+  /* hora: "as 3h" e "3h30"/"14:30" sempre; "3h" solto e duracao
+     (treino 3h), nao 03:00 — solto so de 5h em diante (e 0h) */
+  if (!out.hora) tirar(/(?:^|\s)[aà]s\s+(\d{1,2})(?:[:h](\d{2}))?\s*h?(?:oras?)?\b|\b(\d{1,2})[:h](\d{2})\b|\b(\d{1,2})\s*h(?:oras?)?\b/i, m => {
+    const hh = Number(m[1] ?? m[3] ?? m[5]);
+    const mm = Number(m[2] ?? m[4] ?? 0);
+    const solto = m[5] !== undefined;
+    if (hh > 23 || mm > 59) return false;
+    if (solto && hh >= 1 && hh <= 4) return false;
+    out.hora = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+    out.partes.push({ chave: "hora", rotulo: out.hora });
   });
   out.titulo = texto.replace(/\s+/g, " ").replace(/\s+([,.;])/g, "$1").trim();
-  if (!out.titulo) { out.titulo = String(textoOriginal || "").trim(); out.partes = []; out.data = ""; out.hora = ""; out.recorrencia = "nenhuma"; }
+  if (!out.titulo) {
+    out.titulo = String(textoOriginal || "").trim();
+    out.partes = []; out.data = ""; out.hora = "";
+    out.recorrencia = "nenhuma"; out.prioridade = "nenhuma"; out.lista = "";
+  }
   return out;
 }
 function abrirCaptura(tipoInicial = "pensamento") {
@@ -13577,7 +14564,10 @@ function abrirCaptura(tipoInicial = "pensamento") {
       entendido = tipo === "tarefa" ? interpretarCaptura(texto.value) : null;
       const partes = entendido ? entendido.partes.filter(x => !removidos.has(x.chave)) : [];
       caixa.hidden = !partes.length;
-      caixa.innerHTML = partes.map(x =>
+      const previa = partes.length && entendido.titulo &&
+        entendido.titulo !== texto.value.trim()
+        ? `<div class="captura-previa">→ ${esc(entendido.titulo)}</div>` : "";
+      caixa.innerHTML = previa + partes.map(x =>
         `<button type="button" class="captura-chip" data-c-remover="${x.chave}" aria-label="Remover ${esc(x.rotulo)}">${esc(x.rotulo)}<span aria-hidden="true">✕</span></button>`).join("");
       caixa.querySelectorAll("[data-c-remover]").forEach(b => b.addEventListener("click", () => {
         removidos.add(b.dataset.cRemover); vibrar("leve"); desenharEntendido();
@@ -13628,17 +14618,25 @@ function abrirCaptura(tipoInicial = "pensamento") {
       if (tipo === "tarefa") {
         const lido = interpretarCaptura(v);
         const usar = chave => lido.partes.some(x => x.chave === chave) && !removidos.has(chave);
+        const dataFinal = (usar("data") || (usar("recorrencia") && lido.data))
+          ? lido.data : capturaData;
+        const horaFinal = usar("hora") ? lido.hora : "";
+        const listaFinal = usar("lista") ? lido.lista : capturaLista;
         const lista = tarefas();
         lista.push(novaTarefaBase({
           titulo: lido.partes.length ? lido.titulo : v,
-          data: usar("data") || usar("recorrencia") && lido.data ? lido.data : capturaData,
-          hora: usar("hora") ? lido.hora : "",
+          data: dataFinal,
+          hora: horaFinal,
           recorrencia: usar("recorrencia") ? lido.recorrencia : "nenhuma",
           intervalo: usar("recorrencia") ? lido.intervalo : 1,
-          lista: capturaLista }));
+          prioridade: usar("prioridade") ? lido.prioridade : "nenhuma",
+          lista: listaFinal }));
         salvarTarefas(lista);
         fecharFolha();
-        toast("Tarefa salva.", rotuloCapturaData() + " · " + nomeLista(capturaLista));
+        const rotuloFinal = dataFinal
+          ? fmtData(dataFinal).replace(/^./, c => c.toUpperCase()) : "Sem data";
+        toast("Tarefa salva.", rotuloFinal +
+          (horaFinal ? " · " + horaFinal : "") + " · " + nomeLista(listaFinal));
         if (rotaAtual() === "home") aposFecharFolha(telaHome);
         else if (rotaAtual() === "rotina/tarefas") aposFecharFolha(telaTarefas);
         return;
@@ -13697,15 +14695,18 @@ function ponteRecebimentoWeb() {
     SynapseAndroid.iniciarRecebimentoWeb &&
     SynapseAndroid.parteWeb && SynapseAndroid.concluirRecebimentoWeb);
 }
-async function baixarArquivoWeb(nome, prazoMs = 30000) {
+async function baixarArquivoWeb(nome, prazoMs = 30000, opcoes = {}) {
+  const fontes = opcoes.fonte ? [opcoes.fonte] : FONTES_ATUALIZACAO;
+  const teto = opcoes.teto || 20000000;
   const falhas = [];
-  for (const fonte of FONTES_ATUALIZACAO) {
+  for (const fonte of fontes) {
     try {
       const r = await fetchComPrazo(fonte + nome + "?t=" + Date.now(),
         { cache: "no-store" }, prazoMs);
       if (!r.ok) throw new Error("HTTP " + r.status);
       const texto = await r.text();
       if (!texto) throw new Error("resposta vazia");
+      if (texto.length > teto) throw new Error("arquivo grande demais");
       return texto;
     } catch (e) {
       falhas.push(new URL(fonte).host + ": " +
@@ -13735,16 +14736,42 @@ function enviarPartesWeb(tipo, meta, arquivos) {
   return SynapseAndroid.concluirRecebimentoWeb() || "erro:inesperado";
 }
 async function baixarConjuntoWeb(versaoAlvo) {
-  const nomes = ["index.html", "app.js", "style.css",
-    "manifest.webmanifest"];
-  const arquivos = [];
-  for (const nome of nomes)
-    arquivos.push([nome, await baixarArquivoWeb(nome)]);
-  const appJs = arquivos.find(([n]) => n === "app.js")[1];
-  const m = /SYNAPSE_VERSAO:(\d+)/.exec(appJs.slice(0, 8192));
-  if (!m || Number(m[1]) !== versaoAlvo)
-    throw new Error("versão do conjunto não confere");
-  return enviarPartesWeb("conteudo", String(versaoAlvo), arquivos);
+  /* conjunto de UMA fonte so (item 22): antes cada arquivo percorria
+     as fontes sozinho e index/style de uma versao entravam com o
+     app.js de outra quando o cache das fontes estava defasado.
+     Fonte que nao entrega o conjunto inteiro na versao alvo e
+     descartada inteira; a proxima tenta do zero. */
+  const tetos = { "index.html": 200000, "app.js": 3000000,
+    "style.css": 1500000, "manifest.webmanifest": 100000 };
+  const falhas = [];
+  for (const fonte of FONTES_ATUALIZACAO) {
+    try {
+      const arquivos = [];
+      for (const nome of Object.keys(tetos))
+        arquivos.push([nome, await baixarArquivoWeb(nome, 30000,
+          { fonte, teto: tetos[nome] })]);
+      const de = nome => arquivos.find(([n]) => n === nome)[1];
+      const mApp = /SYNAPSE_VERSAO:(\d+)/.exec(de("app.js").slice(0, 8192));
+      if (!mApp || Number(mApp[1]) !== versaoAlvo)
+        throw new Error("app.js em outra versão");
+      const mIndex = /name="synapse-conteudo" content="(\d+)"/.exec(de("index.html"));
+      if (!mIndex || Number(mIndex[1]) !== versaoAlvo)
+        throw new Error("index.html em outra versão");
+      const mManifest = /\. v(\d+)"/.exec(de("manifest.webmanifest"));
+      if (mManifest && Number(mManifest[1]) !== versaoAlvo)
+        throw new Error("manifest em outra versão");
+      if (de("style.css").length < 10000)
+        throw new Error("style.css incompleto");
+      /* copia local antes de trocar o conteudo: versao ruim nao
+         leva o dado junto (a manual dele nao e tocada) */
+      try { snapshotLocal("antes-ota"); } catch {}
+      return enviarPartesWeb("conteudo", String(versaoAlvo), arquivos);
+    } catch (e) {
+      falhas.push(new URL(fonte).host + ": " +
+        ((e && e.message) || "sem resposta"));
+    }
+  }
+  throw new Error(falhas.join(" · "));
 }
 /* ao abrir: se o servidor tem versão maior, baixa pela página e
    aplica sem ele precisar caçar o botão; digitando, só avisa.
@@ -13843,6 +14870,13 @@ function rotuloPermissaoNotificacao() {
 function telaConfiguracoes() {
   const apk = versaoApkInfo();
   const snap = infoSnapshot();
+  let syncEstado = "";
+  try {
+    const st = JSON.parse(localStorage.getItem("synapse:sync-status") || "{}");
+    if (st.aguardandoBanco) syncEstado = " · aguardando banco";
+    else if (Array.isArray(st.pendentes) && st.pendentes.length)
+      syncEstado = " · sync pendente";
+  } catch {}
   app.className = "";
   app.innerHTML = `
     <div class="kick">Synapse</div>
@@ -13860,7 +14894,7 @@ function telaConfiguracoes() {
       </button>
       <button class="item config-item" style="--i:0" id="cfg-atualizacoes">
         <span class="item-texto"><span class="nome">Atualizações</span></span>
-        <span class="config-estado">Conteúdo ${VERSAO_INSTALADA}${apk ? " · APK " + esc(apk.versionName) : ""}</span>
+        <span class="config-estado">Conteúdo ${VERSAO_INSTALADA}${apk ? " · APK " + esc(apk.versionName) : ""}${syncEstado}</span>
         <span class="config-chev" aria-hidden="true">${iconeSeta("direita")}</span>
       </button>
     </div>`;
@@ -14066,6 +15100,13 @@ function telaCopiaLocal() {
   const snap = infoSnapshot();
   const snapManual = infoSnapshot("synapse:snapshot-manual");
   const snapAuto = infoSnapshot("synapse:snapshot");
+  const ensaio = ensaioRestauracaoSnapshot();
+  let comprovantesKB = 0;
+  try {
+    comprovantesKB = Math.round(financas().transacoes
+      .reduce((soma, t) => soma +
+        (t.comprovante && t.comprovante.dados ? t.comprovante.dados.length : 0), 0) / 1024);
+  } catch {}
   const fmtQuando = ts => ts ? new Date(ts).toLocaleString("pt-BR") : "nunca";
   app.className = "";
   app.innerHTML = `
@@ -14085,8 +15126,14 @@ function telaCopiaLocal() {
         <span class="config-estado">${snap ? (snap.integro ? "Íntegra" : "Não confere") : "—"}</span>
       </div>
       <div class="item config-item cfg-linha">
+        <span class="item-texto"><span class="nome">Ensaio de restauração</span></span>
+        <span class="config-estado">${ensaio.ok
+          ? "Ok · " + ensaio.colecoes.length + " coleções"
+          : "Reprovado"}</span>
+      </div>
+      <div class="item config-item cfg-linha">
         <span class="item-texto"><span class="nome">Espaço neste aparelho</span></span>
-        <span class="config-estado">${Math.round(usoLocalBytes() / 1024)} KB</span>
+        <span class="config-estado">${Math.round(usoLocalBytes() / 1024)} KB${comprovantesKB ? " · comprovantes " + comprovantesKB + " KB" : ""}</span>
       </div>
     </div>
     <div class="atu-status" id="copia-status" role="status" aria-live="polite"></div>
@@ -14107,11 +15154,9 @@ function telaCopiaLocal() {
     const r = ensaioRestauracaoSnapshot();
     status.textContent = r.ok
       ? "Ensaio ok · " + r.colecoes.map(c =>
-          ({ tarefas: "Tarefas", "listas-tarefas": "Listas", habitos: "Hábitos",
-             journal: "Journal", objetivos: "Objetivos", capturas: "Capturas",
-             "home-blocos": "Home", financas: "Finanças",
-             "modelos-tarefas": "Modelos" }[c.nome] || c.nome) +
-          " " + c.itens).join(" · ")
+          nomeColecao(c.nome) + " " + c.itens).join(" · ") +
+          (r.ausentes && r.ausentes.length
+            ? " · sem cópia: " + r.ausentes.map(nomeColecao).join(", ") : "")
       : "Ensaio reprovado · " + r.problemas.join(" · ");
     registrarErro(r.ok ? "ensaio-restauracao-ok" : "ensaio-restauracao-falha",
       r.ok ? r.colecoes.map(c => c.nome).join(",") : r.problemas.join(";"));
@@ -14259,11 +15304,18 @@ function telaAtualizacoes() {
       const respostas = await Promise.allSettled(
         FONTES_ATUALIZACAO.map(lerFonte));
       let maior = null;
-      for (const r of respostas)
+      const motivos = [];
+      respostas.forEach((r, i) => {
         if (r.status === "fulfilled" &&
             r.value > 0 && r.value <= VERSAO_INSTALADA + 50)
           maior = Math.max(maior || 0, r.value);
-      if (maior === null) throw new Error("sem resposta");
+        else motivos.push(new URL(FONTES_ATUALIZACAO[i]).host + ": " +
+          (r.status === "rejected"
+            ? ((r.reason && r.reason.name === "AbortError")
+              ? "tempo esgotado" : (r.reason && r.reason.message) || "sem resposta")
+            : "versão fora do esperado"));
+      });
+      if (maior === null) throw new Error(motivos.join(" · "));
       versaoServidor = maior;
       const servidorEl = $("#atu-servidor");
       if (servidorEl) servidorEl.textContent = String(maior);
@@ -14281,8 +15333,9 @@ function telaAtualizacoes() {
         dizer(`O servidor ainda está servindo a versão ${versaoServidor}. ` +
           "A publicação ainda não chegou lá — tente verificar de novo em alguns minutos.");
       }
-    } catch {
-      dizer("Não consegui verificar. Confira a internet e tente de novo.");
+    } catch (e) {
+      dizer("Não consegui verificar. " +
+        ((e && e.message) || "Confira a internet e tente de novo."));
       vibrar("erro");
     } finally { travar(false); }
   }
@@ -14334,7 +15387,7 @@ function telaAtualizacoes() {
         } else if (estado === "erro") {
           const textos = {
             "em-andamento": "Já estou baixando a atualização. Aguarde alguns segundos.",
-            "fonte-sem-resposta": "Nenhuma fonte respondeu ao download. Se o DNS/AdGuard estiver bloqueando o GitHub, libere raw.githubusercontent.com e phelly-mkr.github.io e tente de novo.",
+            "fonte-sem-resposta": "Nenhuma fonte respondeu ao download. Se o DNS/AdGuard estiver bloqueando, libere raw.githubusercontent.com, phelly-mkr.github.io, cdn.jsdelivr.net e raw.githack.com e tente de novo.",
             "conjunto-incompleto": "O download veio incompleto e foi recusado. Tente de novo.",
             "gravacao": "Não consegui gravar a atualização neste aparelho.",
             "marcador": "A atualização baixou, mas não passou na conferência e foi recusada."
@@ -14480,7 +15533,10 @@ function telaAtualizacoes() {
     const pendentesLista = Array.isArray(st.pendentes) ? st.pendentes : [];
     const pendentes = pendentesLista.length;
     const syncEl = $("#atu-sync");
-    if (syncEl) syncEl.textContent = pendentes ? "Pendente" : "Em dia";
+    if (syncEl) syncEl.textContent = st.aguardandoBanco
+      ? "Aguardando banco · " + nomeColecao(st.aguardandoBanco)
+      : pendentes ? "Pendente · " + pendentesLista.map(nomeColecao).join(", ")
+      : st.ultimoErro ? "Erro · ver Mais" : "Em dia";
     if (!diagAberto) { diagEl.textContent = ""; return; }
     let erros = [];
     try { erros = JSON.parse(localStorage.getItem("synapse:erros") || "[]"); } catch {}
@@ -14496,8 +15552,14 @@ function telaAtualizacoes() {
         " · pop-up sobre a tela " + (e.sobreposicao ? "ok" : "não") : "",
       "Espaço usado neste aparelho: " + Math.round(usoLocalBytes() / 1024) + " KB",
       "Sincronização: " + (pendentes
-        ? "pendente (" + pendentesLista.join(", ") + ")" : "em dia") +
-        " · último ok " + fmtQuando(st.ultimoOkEm),
+        ? "pendente (" + pendentesLista.map(nomeColecao).join(", ") + ")" : "em dia") +
+        " · último ok " + fmtQuando(st.ultimoOkEm) +
+        (st.ultimoPuxarOkEm ? " · última leitura ok " + fmtQuando(st.ultimoPuxarOkEm) : ""),
+      st.aguardandoBanco
+        ? "Aguardando banco: " + nomeColecao(st.aguardandoBanco) +
+          " ainda não é aceito pelo servidor (migração pendente). " +
+          "Fica guardado neste aparelho e sobe sozinho quando liberar."
+        : "",
       st.ultimoErro ? "Último erro de sync: " + st.ultimoErro : "",
       snap ? "Cópia local: " + fmtQuando(snap.quando) + " (" + snap.motivo + ")" +
         (snap.integro ? "" : " — NÃO passou na conferência") : "Cópia local: nenhuma ainda",
@@ -14526,6 +15588,7 @@ function telaAtualizacoes() {
       "Synapse conteúdo v" + VERSAO_INSTALADA +
       (apk ? " · APK " + apk.versionName + " (" + apk.versionCode + ")" : "") +
       " · sync pendente: " + ((Array.isArray(st.pendentes) ? st.pendentes : []).join(",") || "nenhum") +
+      (st.aguardandoBanco ? " · aguardando banco: " + st.aguardandoBanco : "") +
       " · último ok: " + fmtQuando(st.ultimoOkEm) + " · cópia local: " +
       (snap ? fmtQuando(snap.quando) + " íntegra=" + snap.integro : "nenhuma") +
       " · erros: " + erros.slice(-10).map(e2 =>
@@ -14841,9 +15904,12 @@ render();
             mf[a.colecao] = m[a.colecao];
         salvarMeta(mf);
       }
-      gravarStatus({ pendentes: pendentes(meta()),
+      const pendDepoisPuxar = pendentes(meta());
+      gravarStatus({ pendentes: pendDepoisPuxar,
         ...(problema ? { ultimoErro: "payload/gravação em " + new Date().toLocaleTimeString("pt-BR") }
-                     : { ultimoOkEm: Date.now(), ultimoErro: "" }) });
+                     : { ultimoPuxarOkEm: Date.now(),
+                         ...(pendDepoisPuxar.length ? {} : { ultimoOkEm: Date.now() }),
+                         ultimoErro: "" }) });
       if (mudou) {
         if (folhaAberta || !folha.hidden) { syncRenderPendente = true; }
         else if (rotaAtual() === "home") {

@@ -4915,7 +4915,7 @@ body:not(.teclado-aberto) #folha.dock-listas{
   #seletor-overlay:not(.on) .seletor-painel,
   #drawer .subitens,#drawer .grupo-chev{transition:none}}
 
-/* synapse-conteudo:142 */
+/* synapse-conteudo:144 */
 
 /* ===== v141 PRISMA+COFRE: geometria completa (cópia isolada) =====
    1) FAB/alça somem sob folha/menu: nada vaza no canto nem compete
@@ -5035,3 +5035,164 @@ body:has(#folha.on) #handle{
 .lista-cor.on{border-color:#fff;transform:scale(1.08)}
 .lista-cor.sem-cor{background:#1c1c1e;color:#8a8a8a;font-size:18px}
 .sub-opcao-lista.perigo{color:#ff6961}
+
+/* ===== renovação 2 ATLAS+LUPA (1,11,12,13,24,25) =====
+   1) Desfazer clicável: #toast é pointer-events:none, a ação não.
+   Alvo mínimo 48px sem mudar o desenho da linha. */
+#toast .toast-acao{pointer-events:auto;min-height:48px;
+  display:flex;align-items:center;padding:8px 16px 8px 0;margin-top:2px}
+/* 11) alça do menu: alvo 48×48 garantido na última camada */
+#handle{width:48px;height:48px;min-width:48px;min-height:48px}
+/* 12) degrau real da folha/seletor: separação não depende do blur.
+   #141416 sobre o preto da página + hairline forte no topo. */
+/* !important porque a camada v92 força background/border com ele */
+#folha,.seletor-painel{background:#141416!important;
+  border-top:1px solid rgba(255,255,255,.16)!important}
+#folha .salvar::before{background:#141416}
+#folha.fin-transacao-dock:not(.maximizada) .ft-teclado-slot{background:#141416}
+/* 13) Salvar sempre visível: sticky reforçado com teclado e em
+   altura curta, respiro de rolagem pra nenhum campo ficar atrás. */
+#folha{scroll-padding-bottom:112px}
+.seletor-opcoes{scroll-padding-bottom:112px}
+#folha .salvar,.seletor-painel .salvar{position:sticky;bottom:8px;z-index:3;
+  min-height:56px}
+@media (max-height:700px){
+  #folha .salvar,.seletor-painel .salvar{margin-top:16px}
+  #folha .form{gap:16px}
+}
+body.teclado-aberto #folha .salvar,
+body.teclado-aberto .seletor-painel .salvar{bottom:8px}
+/* 24) alvos 48 (área tocável, desenho igual onde é ícone) */
+.fin-resumo-mes button,.fin-mes-nav button,.tf-mes-topo button,
+.tf-intervalo button,.personalizar-ordem button,.fin-categoria-add,
+.ft-chip-qr{width:48px;height:48px;min-width:48px;min-height:48px}
+.ft-chip,.ft-chip-novo,.ft-aba-tabs button,.capsulas button,
+.fin-capsulas button,.tabs button,.tk-listas button,
+.home-editar,.widget-captura-acoes button,.widget-acao,
+.cal-habitos button,.habito-mais,.arvore-caminho button,
+.cal-mes-dia{min-height:48px}
+.fin-cal-dia{height:48px}
+.historico button{position:relative}
+.historico button::after{content:"";position:absolute;inset:-11px}
+.fin-cores button{position:relative}
+.fin-cores button::after{content:"";position:absolute;inset:-6px}
+.folha-fechar{position:relative}
+.folha-fechar::after{content:"";position:absolute;inset:-4px}
+.tf-dia{position:relative}
+.tf-dia::after{content:"";position:absolute;inset:-3px 0}
+.widget-agora-acoes button,.widget-habito-extra button,.habito-pular{
+  min-height:48px;display:inline-flex;align-items:center}
+.lista-cor{width:48px;height:48px}
+/* 24) contraste de rua: texto funcional secundário com piso AA
+   sobre preto (#a8a8a8 ≈ 8,6:1; antes #787878/#6e6e6e < 4,5:1) */
+.toast-sub,.tela-resumo,.widget-mae-ref,.habito-pular,
+.cal-habitos button,.captura-chip span{color:#a8a8a8}
+/* 25) motion restante só transform/opacity: fora padding-top do
+   #app (toast), padding-left do campo de conta e height da barra
+   antiga da alça; o resto do caminho quente já era transform. */
+#app{transition:opacity .16s var(--suave),transform .16s var(--suave)}
+.fin-conta-nome-campo input{transition:none}
+#handle .bar{transition:background-color .2s,transform .3s var(--suave)}
+@media (prefers-reduced-motion:reduce){
+  #app,.fin-conta-nome-campo input,#handle .bar{transition:none}}
+
+/* ===== renovacao-2 RITMO: lote, busca, captura, Home, menu ===== */
+/* atrasadas em lote: faixa seca, sem card */
+.tk-lote-atrasadas{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 4px}
+.tk-lote-atrasadas>span{font-size:13px;color:#8a8a8a;font-variant-numeric:tabular-nums;margin-right:2px}
+.tk-lote-atrasadas button{border:1px solid #333;border-radius:999px;padding:0 14px;min-height:44px;
+  font-size:13.5px;font-weight:500;color:#e8e8e8}
+.tk-lote-atrasadas button:active{background:#fff;color:#000;border-color:#fff}
+/* habito: ontem ao lado do pular, sem apertar o nome */
+.habito-item{grid-template-columns:44px minmax(0,1fr) auto auto}
+.habito-item .habito-ontem{grid-column:3;grid-row:1;justify-self:end;flex:none;white-space:nowrap;
+  min-height:44px;padding:0 2px 0 12px;font-size:12.5px;color:#a8a8a8}
+.habito-item .habito-ontem:active{color:#fff}
+.habito-item .habito-pular{grid-column:4;grid-row:1}
+/* captura: previa do titulo interpretado */
+.captura-previa{flex-basis:100%;font-size:14px;color:#a8a8a8;overflow-wrap:anywhere}
+/* busca: criar do termo + ver tudo */
+.busca-criar-linha{margin-top:16px}
+.busca-global-resultados .busca-ver-tudo>span:first-child{color:#8a8a8a}
+/* Home: vazio encolhe pra uma linha; corpo do widget tocavel */
+.home-widget.widget-encolhido{margin-top:36px} /* selo v144: 24 deixava buraco de 171px ate o FAB na Home vazia (teto 160); 36 distribui sem desfazer a linha unica */
+.widget-vazio-linha{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-height:44px}
+.widget-vazio-linha .widget-cab{flex:none}
+.widget-vazio-linha .widget-vazio{margin-top:0}
+.widget-vazio-linha .widget-acao{margin-top:0;min-height:44px;display:inline-flex;align-items:center}
+.home-widget.widget-tocavel{cursor:pointer}
+.home-widget.widget-tocavel:active{opacity:.72}
+@media (prefers-reduced-motion:reduce){.home-widget.widget-tocavel:active{opacity:1}}
+/* menu: estado seco a direita do subitem */
+#drawer .sub{display:flex;align-items:baseline;width:100%}
+#drawer .menu-estado{margin-left:auto;padding-left:18px;font-size:13px;font-weight:400;
+  color:#787878;letter-spacing:.01em;white-space:nowrap;font-variant-numeric:tabular-nums}
+#drawer .menu-estado[hidden]{display:none}
+
+/* ===== simulações 30 dias: alvos/contraste que a rodada 1 deixou =====
+   A camada Ritmo veio depois da Atlas e rebaixou lote/ontem/widget
+   vazio pra 44; Transações e setas também ficaram abaixo dos 48 da
+   selecionada 24. Desenho igual onde é ícone: só a área cresce. */
+.tk-lote-atrasadas button,
+.habito-item .habito-ontem,
+.widget-vazio-linha .widget-acao,
+.captura-chip,
+.fin-filtrar,
+.fin-chip-ativo{min-height:48px}
+.captura-chip,.fin-filtrar,.fin-chip-ativo{
+  display:inline-flex;align-items:center;justify-content:center}
+.tk-filtro{height:48px}
+.tk-listas button{min-width:48px}
+.fin-olho{width:48px;height:48px}
+.habito-pular{min-width:48px;min-height:48px;justify-content:center}
+.bloco-abrir::after{inset:-14px -11px}
+.widget-caixa::after{inset:-16px}
+.habito-item .marca::after,
+.tk-lista .tarefa-item .marca::after,
+.det-sub .marca::after{inset:-13px}
+[data-habito-registro]{
+  display:inline-block;padding:14px 0;margin:-14px 0}
+.fin-olho{flex:none}
+.widget-acao,.widget-habito-extra button{min-width:48px}
+#drawer .menu-estado{color:#a8a8a8}
+@media (max-width:340px){
+  /* fonte grande: Preencher/ontem + pular na mesma linha espremia o
+     nome pra ~44px e a linha passava de 300px de altura */
+  .habito-item{grid-template-columns:44px minmax(0,1fr) auto}
+  .habito-item .tarefa-abrir{grid-column:2;grid-row:1}
+  .habito-item .habito-pular{grid-column:3;grid-row:1;justify-self:end}
+  .habito-item:has(.habito-mais,.habito-ontem) .tarefa-abrir{grid-column:2/4}
+  .habito-item .habito-mais,
+  .habito-item .habito-ontem{grid-column:2;grid-row:2;justify-self:start}
+  .habito-item:has(.habito-mais,.habito-ontem) .habito-pular{
+    grid-column:3;grid-row:2}
+}
+.habito-item{grid-template-columns:48px minmax(0,1fr) auto auto}
+.habito-item .marca{justify-self:center}
+@media (max-width:340px){
+  .habito-item{grid-template-columns:48px minmax(0,1fr) auto}
+}
+.bloco-abrir{width:48px;height:48px;padding:0;flex:none;
+  margin:-13px -11px -13px -10px}
+
+/* ===== v144 última varredura design: lista curta composta =====
+   Conteúdo curto não encosta no topo deixando metade da tela morta:
+   a lista ocupa o espaço útil e centra o bloco; lista longa cresce
+   e rola igual. Home distribui widgets no espaço útil. */
+#app>.lista{flex:1 1 auto!important;display:flex;flex-direction:column;justify-content:center}
+#tk-lista-box{justify-content:center}
+#tk-lista-box>.lista{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center}
+#app.home .home-blocos{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;margin-top:0;margin-bottom:0}
+#app.home .home-widgets{flex:1 1 auto;align-content:space-evenly}
+#fin-resultado{flex:1 1 auto!important;display:flex;flex-direction:column;justify-content:center}
+#fin-resultado>.vazio{flex:1 1 auto;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px 12px;min-height:160px}
+#app>.fin-secao{flex:1 1 auto!important;display:flex;flex-direction:column;justify-content:center}
+.atu-acoes{margin-top:auto;padding-top:24px}
+#drawer .drawer-inner{justify-content:space-between;padding-top:72px;padding-bottom:36px}
+.config-lista-raiz .config-item{flex:0 1 112px}
+#folha.dock-journal .dock-texto,#folha.dock-captura .dock-texto{min-height:88px}
+.fin-busca-form label{margin-bottom:6px}
+.fin-resumo-vazio{flex:1 1 auto;display:flex;align-items:center;min-height:88px}
+#app>.lista,#tk-lista-box>.lista{justify-content:flex-start}
+#app>.lista>.item,#tk-lista-box>.lista>.item{flex:1 1 auto;align-content:center}
+#app>.lista>.item.tarefa-item,#tk-lista-box>.lista>.item.tarefa-item{align-items:center}
