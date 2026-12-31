@@ -4839,4 +4839,199 @@ body:not(.teclado-aberto) #folha.dock-listas{
 #app.atu-tela #diag-status{margin-top:auto}
 #app.atu-tela .atu-acoes:last-child{margin-bottom:8px}
 
-/* synapse-conteudo:140 */
+
+/* ===== v141 ATLAS: caminho quente só transform/opacity =====
+   Folha/seletor: bottom e max-height saem da transição (a regra
+   #folha.on antiga vencia a v139 por especificidade e animava
+   layout a cada abertura/teclado). Bottom vira constante por
+   superfície e o respiro do teclado entra no translate, que já
+   carrega o --kb: max-height continua acompanhando o --kb, mas
+   instantâneo, sem transição de layout. Acordeão do menu: a
+   altura troca de uma vez e quem anima é o FLIP em transform/
+   opacity no JS (expandirGrupo), vizinhos incluídos. Dock de
+   transação/objetivo: topo rola, teclado e Salvar ficam dentro
+   da folha em altura curta e com teclado. Sem elástico, sombra,
+   vidro ou reflexo novos. */
+#folha,#folha.on,#folha:not(.on){
+  transition:transform var(--t-superficie) var(--curva-entra)}
+#folha:not(.on){transition-duration:var(--t-fechar);
+  transition-timing-function:var(--curva-sai)}
+.seletor-painel,#seletor-overlay.on .seletor-painel{
+  transition:transform var(--t-superficie) var(--curva-entra)}
+#seletor-overlay:not(.on) .seletor-painel{
+  transition-duration:var(--t-fechar);
+  transition-timing-function:var(--curva-sai)}
+#folha.arrastando,.seletor-painel.arrastando{transition:none!important}
+/* bottom constante; respiro com teclado = translate, não bottom */
+#folha,body.teclado-aberto #folha{bottom:0!important}
+#folha{translate:0 calc(-1 * (var(--kb,0px) +
+  min(calc(12px + env(safe-area-inset-bottom,0px)),var(--kb,0px))))}
+.seletor-painel,body.teclado-aberto .seletor-painel{bottom:0!important}
+.seletor-painel{translate:0 calc(-1 * (var(--kb,0px) +
+  min(10px,var(--kb,0px))))}
+/* docks flutuantes já têm respiro próprio constante (10px) */
+#folha.dock-tarefa,#folha.dock-listas,
+#folha.fin-transacao-dock:not(.maximizada){
+  translate:0 calc(-1 * var(--kb,0px))}
+/* acordeão do menu sem animar grid-template-rows */
+#drawer .subitens{transition:none;overflow:hidden}
+#drawer .grupo-chev{transition:transform var(--t-nivel) var(--curva-move),
+  color var(--t-estado)}
+/* Salvar do dock nasce dentro da tela: topo encolhe e rola,
+   teclado (com o Salvar na última tecla) é fixo no fim da folha */
+#folha.fin-transacao-dock:not(.maximizada){
+  display:flex;flex-direction:column;overflow:hidden;
+  max-height:min(94dvh,calc(100dvh - var(--kb,0px) - 20px))}
+#folha.fin-transacao-dock:not(.maximizada) #folha-conteudo{
+  display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#folha.fin-transacao-dock:not(.maximizada) .ft-dock-topo{
+  flex:0 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;
+  overscroll-behavior:contain}
+#folha.fin-transacao-dock:not(.maximizada) .ft-dock-topo::-webkit-scrollbar{
+  display:none}
+#folha.fin-transacao-dock:not(.maximizada) #ft-teclado-slot{flex:none}
+/* cupom aberto volta ao comportamento antigo: folha inteira rola */
+#folha.fin-transacao-dock:not(.maximizada):has(.fin-cupom-painel:not([hidden])){
+  overflow-y:auto}
+#folha.fin-transacao-dock:not(.maximizada):has(.fin-cupom-painel:not([hidden]))
+  #folha-conteudo{display:block}
+#folha.fin-transacao-dock:not(.maximizada):has(.fin-cupom-painel:not([hidden]))
+  .ft-dock-topo{overflow-y:visible}
+/* mesmo molde no dock de guardar/resgatar objetivo */
+#folha.dock-objetivo-movimento:not(.maximizada){
+  display:flex;flex-direction:column;overflow:hidden;
+  max-height:min(92dvh,calc(100dvh - var(--kb,0px) - 20px))}
+#folha.dock-objetivo-movimento:not(.maximizada) #folha-conteudo{
+  display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#folha.dock-objetivo-movimento:not(.maximizada) .o-dock-topo{
+  flex:0 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;
+  overscroll-behavior:contain}
+#folha.dock-objetivo-movimento:not(.maximizada) .o-dock-topo::-webkit-scrollbar{
+  display:none}
+#folha.dock-objetivo-movimento:not(.maximizada) .form{flex:none}
+@media (prefers-reduced-motion:reduce){
+  #folha,#folha.on,#folha:not(.on),.seletor-painel,
+  #seletor-overlay.on .seletor-painel,
+  #seletor-overlay:not(.on) .seletor-painel,
+  #drawer .subitens,#drawer .grupo-chev{transition:none}}
+
+/* synapse-conteudo:141 */
+
+/* ===== v141 PRISMA+COFRE: geometria completa (cópia isolada) =====
+   1) FAB/alça somem sob folha/menu: nada vaza no canto nem compete
+      com o CTA branco (CTA×FAB medido em todos os pop-ups). */
+body:has(#folha.on) .fab-global,
+body:has(#drawer.on) .fab-global,
+body:has(#folha.on) #handle{
+  opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+.fab-global,#handle{transition:opacity .18s var(--suave),visibility .18s}
+/* 2) linha-modelo: rótulo nunca vira coluna de 1 letra quando o valor
+      é nome longo de conta (objetivo/busca/hábito, fonte 1.3). */
+.dock-linha,.sub-linha{
+  grid-template-columns:minmax(148px,1fr) minmax(0,1.15fr) 20px}
+.dock-linha>span:first-child,.sub-linha>span:first-child{
+  overflow-wrap:break-word;word-break:normal}
+.dock-linha>strong,.sub-linha>strong{
+  overflow-wrap:break-word;word-break:normal}
+.busca-global-resultados .dock-linha{
+  grid-template-columns:minmax(0,1fr) auto 20px}
+.busca-global-resultados .dock-linha>strong{
+  max-width:30vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 3) Atualizações: vão interno ≤44 sem buraco no fundo (geometria). */
+#app.atu-tela{min-height:calc(100dvh - 190px)}
+@media (max-height:600px){#app.atu-tela{min-height:0}}
+/* 4) Resumo 320 fonte 1.3: nome/tipo da conta quebram, nunca cortam. */
+.fin-contas-resumo .fin-conta-nome{
+  white-space:normal;overflow:visible;text-overflow:clip;
+  overflow-wrap:break-word;word-break:normal}
+.fin-conta-tipo{overflow-wrap:break-word;word-break:normal}
+/* 5) Contas: "Previsto R$ …" com respiro, alinhado ao valor. */
+.fin-conta-previsto{display:flex;justify-content:flex-end;gap:6px;
+  padding:2px 0 0;text-align:right}
+/* 6) Busca global: caixa na altura do campo, sem buraco interno. */
+.busca-global-caixa .busca{margin-top:0;padding:10px 0;min-height:44px}
+.busca-caixa .busca,.tk-busca .busca{margin-top:0}
+/* 7) Dock transação: chips longos/altura curta rolam por dentro e o
+      teclado+Salvar ficam ancorados visíveis (nunca cortados). */
+#folha.fin-transacao-dock:not(.maximizada){overflow-y:auto;scrollbar-width:none}
+#folha.fin-transacao-dock:not(.maximizada) .ft-teclado-slot{
+  position:sticky;bottom:0;background:#000;padding-bottom:2px}
+@media (max-width:340px){
+  #folha.fin-transacao-dock:not(.maximizada){padding:18px 16px 14px}
+  .ft-chip{padding:8px 11px;font-size:14px;min-height:44px}
+  #folha.fin-transacao-dock:not(.maximizada)
+    .fin-valor-teclado .horario-tecla{height:44px;font-size:23px}
+  .ft-teclado-slot{min-height:calc(4*44px)}}
+/* v141 ajuste medido: #app é fixed (min-height não capa o auto);
+   respiro fixo + fundo menor mantém vão ≤44 e buraco ≤190. */
+#app.atu-tela{min-height:0;padding-bottom:100px}
+#app.atu-tela #diag-status{margin-top:28px}
+/* conta do Resumo: texto com piso, valor quebra antes de espremer */
+.fin-contas-resumo .fin-conta-resumo{
+  grid-template-columns:34px minmax(110px,1fr) minmax(0,auto)}
+.fin-contas-resumo .fin-conta-resumo strong{
+  text-align:right;overflow-wrap:anywhere;word-break:normal;min-width:0}
+/* alvo do detalhe da tarefa ≥44 sem mudar o desenho */
+#det-mais,.det-chips-botao{min-height:44px}
+
+/* ===== v141 INTEGRAÇÃO: Lupa caminho quente + foco + fonte 1.3 =====
+   Árvore/colapso/saída/indicador sem animar layout (FLIP no JS);
+   foco do nome acende de verdade; valor de Analisar/Categorias
+   nunca sai da tela com fonte ampliada; dock de transação fica no
+   molde Atlas (topo rola, Salvar dentro) vencendo a camada visual. */
+.sub-arvore{transition:none}
+.colapsando,.saindo{transition:opacity .26s var(--suave),
+  transform .3s var(--curva-entra)}
+.tk-listas-indicador{transition:transform .32s var(--curva-entra)}
+#folha.dock-tarefa .tf-titulo:focus{
+  border-bottom-color:#fff!important;outline:none}
+#folha.fin-transacao-dock:not(.maximizada){overflow:hidden}
+#folha.fin-transacao-dock:not(.maximizada) .ft-teclado-slot{
+  position:static}
+/* Analisar/Categorias fonte 1.3: rótulo e valor encolhem/quebram
+   dentro da largura, sem rolagem lateral nem valor cortado */
+.fin-previsto-linha{flex-wrap:wrap;row-gap:2px}
+.fin-previsto-linha>span:first-child{flex:0 1 auto;min-width:0;
+  overflow-wrap:break-word;word-break:normal}
+.fin-previsto-linha strong{min-width:0;margin-left:auto;text-align:right;
+  overflow-wrap:anywhere;word-break:normal}
+.fin-barra-item .fin-orcamento-topo .fin-valor{min-width:0;
+  overflow-wrap:anywhere;word-break:normal;white-space:normal}
+.fin-categoria-main .fin-item-texto{min-width:0;flex:1 1 auto}
+.fin-categoria .nome,.fin-categoria .quando{
+  overflow-wrap:anywhere;word-break:normal}
+.fin-categoria .quando .fin-num{white-space:normal;
+  overflow-wrap:anywhere}
+.fin-numero-linha strong{min-width:0;overflow-wrap:anywhere}
+/* Salvar com dois rótulos: um só por estado, nunca os dois */
+.salvar .dock-rotulo-completo{display:none}
+#folha.dock-area.maximizada .salvar .dock-rotulo-compacto{display:none}
+#folha.dock-area.maximizada .salvar .dock-rotulo-completo{display:inline}
+@media (prefers-reduced-motion:reduce){
+  .sub-arvore,.colapsando,.saindo,.tk-listas-indicador{transition:none}}
+/* cartão de Analisar em tela estreita: valor quebra dentro do
+   cartão (fin-num global é nowrap) e datas do gráfico cabem */
+.fin-cartao .fin-numero{min-width:0}
+.fin-cartao .fin-num{white-space:normal;overflow-wrap:anywhere}
+.fin-linha-datas{flex-wrap:wrap;gap:2px 8px}
+.fin-linha-datas span{min-width:0;overflow-wrap:anywhere}
+@media (max-width:340px){
+  .fin-cartao{padding:14px}
+  .fin-cartao .fin-numero{font-size:21px}}
+
+/* v141 duração + hábito sem passo */
+.tf-duracao{font-size:13px;color:#9a9a9a;text-align:center;margin-bottom:14px;letter-spacing:.02em}
+.habito-mais{width:auto;height:40px;padding:0 16px;border-radius:999px;font-size:14px;color:#e8e8e8}
+#folha.dock-tarefa:not(.maximizada) .tf-chip.contexto[data-painel="fim"]{display:flex}
+
+/* v141 listas: cor tinge tarefa, aba e calendário */
+.lista-ponto{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px;flex:none}
+.lista-ponto.grande{width:14px;height:14px;margin-right:12px}
+.lista-qtd{display:block;margin-top:2px}
+.tarefa-item.com-cor-lista .tarefa-marca{border-color:var(--cor-lista)}
+.tarefa-item.com-cor-lista .nome-texto::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--cor-lista);margin-right:8px;vertical-align:2px}
+.lista-cores{display:flex;gap:10px;flex-wrap:wrap;padding:6px 2px 14px}
+.lista-cor{width:44px;height:44px;border-radius:50%;border:2px solid transparent;flex:none}
+.lista-cor.on{border-color:#fff;transform:scale(1.08)}
+.lista-cor.sem-cor{background:#1c1c1e;color:#8a8a8a;font-size:18px}
+.sub-opcao-lista.perigo{color:#ff6961}

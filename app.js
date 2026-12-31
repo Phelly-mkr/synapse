@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:140 */
-const VERSAO_INSTALADA = 140;
+/* SYNAPSE_VERSAO:141 */
+const VERSAO_INSTALADA = 141;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -20,9 +20,13 @@ let entradaHomeJaTocou = false;
    (3) cópia preservada (quarentena/snapshot) antes de qualquer
    sobrescrita. Diagnóstico nunca guarda chave, token nem conteúdo. */
 const COLECOES_SYNAPSE = ["tarefas", "listas-tarefas", "habitos", "journal",
-  "objetivos", "capturas", "home-blocos", "financas"];
-/* backup inclui modelos (dado da UI); sync não, até o schema aceitar */
-const COLECOES_BACKUP = [...COLECOES_SYNAPSE, "modelos-tarefas"];
+  "objetivos", "capturas", "home-blocos", "financas", "modelos-tarefas"];
+/* v141: modelos-tarefas sincroniza (exige a migração
+   supabase-v141-modelos-tarefas.sql ANTES desta versão chegar ao
+   aparelho; sem ela o empurrão é recusado pelo banco, o sujo fica
+   pendente e as outras coleções seguem — nada se perde, mas avisa).
+   Backup = as mesmas coleções, sem duplicar. */
+const COLECOES_BACKUP = [...COLECOES_SYNAPSE];
 function sanitizarDiagnostico(txt) {
   return String(txt ?? "")
     .replace(/https?:\/\/\S+/gi, "[url]")
@@ -62,7 +66,50 @@ function colecaoValida(k, v) {
         c => v[c] === undefined || Array.isArray(v[c]));
   if (k === "home-blocos")
     return !!v && typeof v === "object" && !Array.isArray(v) && Array.isArray(v.widgets);
+  if (k === "modelos-tarefas")
+    /* forma que a UI consome: sem isto, modelo torto vindo do servidor
+       quebrava criarDeModelo (m.tarefas.forEach) depois de aplicado */
+    return Array.isArray(v) && v.length <= 1000 && v.every(m =>
+      !!m && typeof m === "object" && !Array.isArray(m) &&
+      typeof m.id === "string" && m.id.length > 0 && m.id.length <= 128 &&
+      typeof m.nome === "string" &&
+      Array.isArray(m.tarefas) && m.tarefas.length <= 1000);
   return Array.isArray(v);
+}
+/* v141: modelos são coleção de itens com id próprio e uso
+   append-mostly. No primeiro contato (e em conflito com os dois lados
+   não-vazios) a união por id evita o último-a-escrever apagar os
+   modelos do outro aparelho; apagar modelo pode "voltar" só nesse
+   conflito — ele apaga de novo, perda não. Mesmo id com conteúdo
+   diferente: os dois ficam, o remoto ganha id derivado determinístico
+   (re-fundir não duplica). Remoto vazio NÃO funde: apagar tudo no
+   outro aparelho é decisão respeitada (cópia local preserva). */
+function fundirModelosTarefas(local, remoto) {
+  const ordenar = v => Array.isArray(v) ? v.map(ordenar)
+    : (v && typeof v === "object")
+      ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenar(v[k])]))
+      : v;
+  const canon = v => JSON.stringify(ordenar(v));
+  const saida = [...local];
+  const porId = new Map(saida.map(m => [m.id, m]));
+  for (const m of remoto) {
+    const existente = porId.get(m.id);
+    if (!existente) { saida.push(m); porId.set(m.id, m); continue; }
+    if (canon(existente) === canon(m)) continue;
+    const derivado = { ...m, id: m.id + "-remoto" };
+    const jaTem = porId.get(derivado.id);
+    if (!jaTem) { saida.push(derivado); porId.set(derivado.id, derivado); }
+    else if (canon(jaTem) !== canon(derivado)) {
+      let n = 2, candidato = { ...m, id: m.id + "-remoto-" + n };
+      while (porId.has(candidato.id) &&
+             canon(porId.get(candidato.id)) !== canon(candidato))
+        candidato = { ...m, id: m.id + "-remoto-" + (++n) };
+      if (!porId.has(candidato.id)) {
+        saida.push(candidato); porId.set(candidato.id, candidato);
+      }
+    }
+  }
+  return saida;
 }
 const _quarentenaAvisada = new Set();
 const _storeCache = new Map();
@@ -1199,7 +1246,9 @@ function gestoFolha(el, veu, opcoes) {
   el.addEventListener("touchcancel", () => terminar(true), { passive: true });
 }
 gestoFolha(folha, folhaScrim, {
-  scrollTop: () => folha.scrollTop,
+  /* v141: topo rolável do dock conta como rolagem da folha */
+  scrollTop: () => Math.max(folha.scrollTop,
+    folha.querySelector(".ft-dock-topo,.o-dock-topo")?.scrollTop || 0),
   aoFechar: fecharFolha
 });
 
@@ -1253,7 +1302,9 @@ gestoFolha(folha, folhaScrim, {
       const caixaFolha = e.target.closest("#folha");
       const reserva = caixaFolha && caixaFolha.querySelector(".salvar") ? 92 : 16;
       const limite = (vv ? vv.offsetTop + vv.height : innerHeight) - reserva;
-      const caixa = e.target.closest("#folha") || app;
+      /* v141: no dock compacto quem rola é o topo, não a folha */
+      const caixa = e.target.closest(".ft-dock-topo,.o-dock-topo") ||
+        e.target.closest("#folha") || app;
       let delta = 0;
       if (r.bottom > limite) delta = r.bottom - limite;
       else if (r.top < 12) delta = r.top - 12;
@@ -1662,13 +1713,87 @@ function abrirCalendarioSub(titulo, atualISO, aoEscolher, opcoes = {}) {
 /* menu lateral que vai e volta, expandido: Home, Rotina, Finanças */
 const drawer = $("#drawer"), scrim = $("#scrim");
 let menuAquecimento = 0; /* geração: abrir o menu cancela o aquecimento */
-function expandirGrupo(nome, abrir) {
-  drawer.querySelectorAll(".grupo").forEach(g => {
-    const eh = g.dataset.grupo === nome;
-    const deveAbrir = eh && abrir;
-    g.classList.toggle("aberto", deveAbrir);
-    g.querySelector(".grupo-titulo").setAttribute("aria-expanded", String(deveAbrir));
+/* v141 ATLAS: acordeão do menu em FLIP (só transform/opacity).
+   A altura (grid 0fr/1fr) troca de uma vez, sem transição de
+   layout; quem se move são os filhos do menu, do lugar visual
+   de antes pro lugar final, e o miolo do grupo desliza dentro
+   do recorte. Grupo que fecha mantém a classe até o fim do
+   movimento e só então colapsa, no mesmo quadro em que os
+   transforms saem: vizinho nenhum salta. Toque repetido no
+   meio assenta o movimento anterior e parte do lugar visual
+   atual. Abertura do menu/aquecimento continuam instantâneos
+   (animar=false ou drawer fechado), reduced-motion também. */
+let grupoPendente = null; /* {fechar:[grupo], animacoes:[], timer} */
+function assentarGrupo() {
+  if (!grupoPendente) return;
+  const p = grupoPendente; grupoPendente = null;
+  clearTimeout(p.timer);
+  p.animacoes.forEach(a => { try { a.cancel(); } catch {} });
+  p.fechar.forEach(g => g.classList.remove("aberto"));
+}
+function expandirGrupo(nome, abrir, animar = true) {
+  const grupos = [...drawer.querySelectorAll(".grupo")];
+  const alvo = grupos.map(g => g.dataset.grupo === nome && abrir);
+  const aplicarAria = () => grupos.forEach((g, i) =>
+    g.querySelector(".grupo-titulo")
+      .setAttribute("aria-expanded", String(alvo[i])));
+  const filhos = [...drawer.querySelector(".drawer-inner").children];
+  /* lugar visual atual, antes de assentar movimento em voo */
+  const antes = filhos.map(el => el.getBoundingClientRect().top);
+  assentarGrupo();
+  const mudou = grupos.some((g, i) =>
+    g.classList.contains("aberto") !== alvo[i]);
+  if (!mudou) { aplicarAria(); return; }
+  if (!animar || reduzMovimento() ||
+      !drawer.classList.contains("on") ||
+      drawer.classList.contains("sem-animar-grupo") ||
+      !drawer.animate) {
+    grupos.forEach((g, i) => g.classList.toggle("aberto", alvo[i]));
+    aplicarAria();
+    return;
+  }
+  aplicarAria();
+  const estavaAberto = grupos.map(g => g.classList.contains("aberto"));
+  const fechando = grupos.filter((g, i) => estavaAberto[i] && !alvo[i]);
+  /* layout final medido uma vez; depois o grupo que fecha volta
+     a ocupar o espaço até o movimento terminar */
+  grupos.forEach((g, i) => g.classList.toggle("aberto", alvo[i]));
+  const final = filhos.map(el => el.getBoundingClientRect().top);
+  fechando.forEach(g => g.classList.add("aberto"));
+  const layout = filhos.map(el => el.getBoundingClientRect().top);
+  const dur = abrir ? TEMPO_ABRIR : TEMPO_FECHO_MENU;
+  const curva = abrir ? "cubic-bezier(.22,1,.36,1)"
+                      : "cubic-bezier(.32,.72,.2,1)";
+  const animacoes = [];
+  filhos.forEach((el, i) => {
+    const de = antes[i] - layout[i], para = final[i] - layout[i];
+    if (Math.abs(de - para) < .5) return;
+    promover(el, "transform", dur + 80);
+    animacoes.push(el.animate(
+      [{ transform: `translate3d(0,${de}px,0)` },
+       { transform: `translate3d(0,${para}px,0)` }],
+      { duration: dur, easing: curva, fill: "forwards" }));
   });
+  grupos.forEach((g, i) => {
+    const inner = g.querySelector(".subitens-inner");
+    const h = inner.getBoundingClientRect().height;
+    if (!h) return;
+    if (alvo[i] && !estavaAberto[i]) {
+      promover(inner, "transform", dur + 80);
+      animacoes.push(inner.animate(
+        [{ transform: `translate3d(0,${-h}px,0)`, opacity: 0 },
+         { transform: "translate3d(0,0,0)", opacity: 1 }],
+        { duration: dur, easing: curva, fill: "forwards" }));
+    } else if (fechando.includes(g)) {
+      promover(inner, "transform", dur + 80);
+      animacoes.push(inner.animate(
+        [{ transform: "translate3d(0,0,0)", opacity: 1 },
+         { transform: `translate3d(0,${-h}px,0)`, opacity: 0 }],
+        { duration: dur, easing: curva, fill: "forwards" }));
+    }
+  });
+  grupoPendente = { fechar: fechando, animacoes,
+    timer: setTimeout(assentarGrupo, dur + 40) };
 }
 function abrirMenu() {
   vibrar("menu");
@@ -1683,8 +1808,8 @@ function abrirMenu() {
      altura fica só pro toque manual no título do grupo. */
   drawer.classList.add("sem-animar-grupo");
   const area = atual.split("/")[0];
-  if (area === "configuracoes") expandirGrupo("", false);
-  else expandirGrupo(area === "financas" ? "financas" : "rotina", true);
+  if (area === "configuracoes") expandirGrupo("", false, false);
+  else expandirGrupo(area === "financas" ? "financas" : "rotina", true, false);
   promover(drawer, "transform", TEMPO_ABRIR + 80); promover(scrim, "opacity", TEMPO_ABRIR + 80);
   drawer.classList.add("on"); drawer.setAttribute("aria-hidden", "false");
   $("#handle").setAttribute("aria-expanded", "true"); $("#handle").setAttribute("aria-label", "Fechar menu");
@@ -1721,8 +1846,11 @@ scrim.addEventListener("click", fecharMenu);
 drawer.querySelectorAll(".grupo-titulo").forEach(b =>
   b.addEventListener("click", () => {
     vibrar("leve");
-    const grupo = b.closest(".grupo");
-    expandirGrupo(b.dataset.expande, !grupo.classList.contains("aberto"));
+    /* aria-expanded é a verdade do alvo: a classe .aberto do
+       grupo que fecha só sai no fim do FLIP, e ler a classe aqui
+       invertia o toque repetido no meio do movimento */
+    expandirGrupo(b.dataset.expande,
+      b.getAttribute("aria-expanded") !== "true");
   }));
 drawer.querySelectorAll("[data-go]").forEach(b =>
   b.addEventListener("click", () => {
@@ -1765,7 +1893,7 @@ function aquecerMenu() {
   } catch {}
   drawer.classList.add("aquecendo");
   scrim.hidden = false; scrim.classList.add("aquecendo");
-  expandirGrupo("rotina", true);
+  expandirGrupo("rotina", true, false);
   void drawer.offsetHeight; /* força layout/pintura agora, não no toque */
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (geracao !== menuAquecimento) return; /* ele abriu o menu: cancela */
@@ -1911,17 +2039,77 @@ function aposFecharSubPopup(fn) {
   };
   setTimeout(checar, 50);
 }
-/* redesenho após fecho: helper aposFecharFolha do núcleo (transitionend) */
+/* v141 FLIP de altura (achado Lupa: grid/height/margin animados em
+   caminho quente). A altura troca de uma vez; quem anima é só
+   transform/opacity: vizinhos deslizam do lugar visual antigo pro
+   final e o conteúdo entra/sai com fade+deslize curto dentro do
+   recorte. Mesmo molde do acordeão do menu (Atlas). */
+const CURVA_FLIP = "cubic-bezier(.22,1,.36,1)";
+function flipVizinhos(el, mudar, dur = 300, conteudo = true) {
+  if (!el || semMotion() || !el.animate) { mudar(); return; }
+  const pai = el.parentElement;
+  const irmaos = pai ? [...pai.children] : [];
+  const antes = irmaos.map(n => n.getBoundingClientRect().top);
+  const hAntes = el.offsetHeight;
+  mudar();
+  irmaos.forEach((n, i) => {
+    if (n === el || !n.isConnected) return;
+    const dy = antes[i] - n.getBoundingClientRect().top;
+    if (Math.abs(dy) < .5) return;
+    promover(n, "transform", dur + 80);
+    n.animate([{ transform: `translate3d(0,${dy}px,0)` },
+               { transform: "translate3d(0,0,0)" }],
+      { duration: dur, easing: CURVA_FLIP });
+  });
+  if (conteudo && el.isConnected && !el.hidden &&
+      Math.abs(el.offsetHeight - hAntes) >= 2) {
+    promover(el, "transform,opacity", dur + 80);
+    el.animate([{ opacity: .35, transform: "translate3d(0,6px,0)" },
+                { opacity: 1, transform: "translate3d(0,0,0)" }],
+      { duration: dur, easing: CURVA_FLIP });
+  }
+}
+/* sair da lista (apagar/concluir): o elemento segura a altura até o
+   fim, some em fade/deslize e os vizinhos de baixo sobem em FLIP pro
+   lugar final; no assentamento o redesenho remove de verdade e os
+   transforms saem no mesmo quadro — nenhum salto, nenhum layout
+   animado. */
+function flipSair(nos, aoTerminar, dur = 300) {
+  const vivos = nos.filter(Boolean);
+  if (!vivos.length || semMotion() || !vivos[0].animate) {
+    if (aoTerminar) aoTerminar(); return;
+  }
+  const ultimo = vivos[vivos.length - 1];
+  const pai = ultimo.parentElement;
+  const gap = pai ? parseFloat(getComputedStyle(pai).rowGap) || 0 : 0;
+  const desloc = vivos.reduce((soma, n) => {
+    const cs = getComputedStyle(n);
+    return soma + n.offsetHeight +
+      (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+  }, 0) + gap * vivos.length;
+  const vizinhos = [];
+  let n = ultimo.nextElementSibling;
+  while (n) { vizinhos.push(n); n = n.nextElementSibling; }
+  vivos.forEach(v => {
+    promover(v, "transform,opacity", dur + 80);
+    v.animate([{ opacity: 1, transform: "translate3d(0,0,0)" },
+               { opacity: 0, transform: "translate3d(14px,0,0)" }],
+      { duration: dur, easing: CURVA_FLIP, fill: "forwards" });
+  });
+  const anims = vizinhos.map(v => {
+    promover(v, "transform", dur + 80);
+    return v.animate([{ transform: "translate3d(0,0,0)" },
+      { transform: `translate3d(0,${-desloc}px,0)` }],
+      { duration: dur, easing: CURVA_FLIP, fill: "forwards" });
+  });
+  setTimeout(() => {
+    if (aoTerminar) aoTerminar();
+    anims.forEach(a => { try { a.cancel(); } catch {} });
+  }, dur);
+}
 function colapsarElemento(el, aoTerminar) {
   if (!el || semMotion()) { if (aoTerminar) aoTerminar(); return; }
-  el.style.height = el.offsetHeight + "px";
-  const cs = getComputedStyle(el);
-  const extra = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) +
-    parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
-  el.style.setProperty("--colapso-margem", (-extra) + "px");
-  el.classList.add("colapsando");
-  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("colapsou")));
-  setTimeout(() => { if (aoTerminar) aoTerminar(); }, 300);
+  flipSair([el], aoTerminar, 300);
 }
 /* FLIP: captura posições, redesenha, vizinhos deslizam pro lugar novo */
 function flipCapturar(seletor, chave) {
@@ -1945,28 +2133,12 @@ function flipAplicar(antes, seletor, chave) {
     }));
   });
 }
-/* mostrar/ocultar bloco com altura suave (frequência, captura) */
+/* mostrar/ocultar bloco (frequência, captura): altura instantânea,
+   vizinhos em FLIP, bloco em fade/deslize — sem animar height */
 function mostrarBloco(el, mostrar) {
   if (!el) return;
-  if (semMotion()) { el.hidden = !mostrar; return; }
   if (mostrar === !el.hidden) return;
-  if (mostrar) {
-    el.hidden = false;
-    const alvo = el.scrollHeight;
-    el.style.height = "0px"; el.style.opacity = "0"; el.style.overflow = "hidden";
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      el.style.transition = "height .3s var(--saida),opacity .26s var(--suave)";
-      el.style.height = alvo + "px"; el.style.opacity = "1";
-      setTimeout(() => { el.style.height = ""; el.style.opacity = ""; el.style.overflow = ""; el.style.transition = ""; }, 340);
-    }));
-  } else {
-    el.style.height = el.offsetHeight + "px"; el.style.overflow = "hidden";
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      el.style.transition = "height .28s var(--saida),opacity .22s var(--suave)";
-      el.style.height = "0px"; el.style.opacity = "0";
-      setTimeout(() => { el.hidden = true; el.style.height = ""; el.style.opacity = ""; el.style.overflow = ""; el.style.transition = ""; }, 300);
-    }));
-  }
+  flipVizinhos(el, () => { el.hidden = !mostrar; }, mostrar ? 300 : 260);
 }
 const WIDGETS_HOME = {
   captura:    { area: "Captura",             nome: "Captura",    grupo: "Captura · Journal", desc: "Pensamento · tarefa",   tamanho: "inteiro", rota: "" },
@@ -2074,9 +2246,12 @@ function normalizarBusca(txt) {
   return String(txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 function tarefasDoDia(chave) {
-  /* filha com data própria é item do dia em toda vista (R4) */
+  /* filha com data própria é item do dia em toda vista (R4);
+     duração que cruza a meia-noite segue no dia de hoje até o fim */
+  const agora = new Date();
   return ordenarTarefas(tarefas()
-    .filter(t => !t.feito && String(t.titulo || "").trim() && ocorreEm(t, chave)));
+    .filter(t => !t.feito && String(t.titulo || "").trim() &&
+      (ocorreEm(t, chave) || (chave === diaChave(agora) && emAndamentoDeOntem(t, agora)))));
 }
 /* Agora e próximas: o widget de tarefa da Home anterior, no quadro
    limpo. Uma ocorrência por tarefa — a de agora/atrasada ou a
@@ -2092,6 +2267,40 @@ function instanteTarefa(data, hora) {
   if (dt.getFullYear() !== a || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
   return dt;
 }
+/* duração nativa início/fim: fim <= início cruza a meia-noite e
+   termina no dia seguinte (Dormir 21:30-06:00 = 8h30). A ocorrência
+   mora no dia do início; de madrugada ela segue "Agora" e entra na
+   vista Hoje/Home até o fim. */
+function minutosHora(hora) {
+  const m = /^(\d{2}):(\d{2})$/.exec(hora || "");
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+function cruzaMeiaNoite(t) {
+  const i = minutosHora(t && t.hora), f = minutosHora(t && t.fim);
+  return i !== null && f !== null && f <= i;
+}
+function duracaoTarefaMin(t) {
+  const i = minutosHora(t && t.hora), f = minutosHora(t && t.fim);
+  if (i === null || f === null) return 0;
+  return f > i ? f - i : f - i + 1440;
+}
+function fmtDuracao(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? h + "h" + (m ? String(m).padStart(2, "0") : "") : m + " min";
+}
+function rotuloHorarioTarefa(t, comDuracao = false) {
+  if (!t || !t.hora) return "";
+  let r = t.hora + (t.fim ? "–" + t.fim + (cruzaMeiaNoite(t) ? " (+1 dia)" : "") : "");
+  if (comDuracao && t.fim) r += " · " + fmtDuracao(duracaoTarefaMin(t));
+  return r;
+}
+function emAndamentoDeOntem(t, agora = new Date()) {
+  if (!t || t.feito || !cruzaMeiaNoite(t)) return false;
+  const ontem = somarDias(diaChave(agora), -1);
+  if (!ocorreEm(t, ontem)) return false;
+  const occ = ocorrenciaTarefa(t, ontem, agora);
+  return !!(occ && agora >= occ.inicio && occ.fim && agora < occ.fim);
+}
 function ocorrenciaTarefa(t, chave, agora) {
   const inicio = instanteTarefa(chave, t.hora);
   if (!inicio) return null;
@@ -2099,7 +2308,7 @@ function ocorrenciaTarefa(t, chave, agora) {
   if (fim && fim <= inicio) fim = new Date(fim.getTime() + 86400000);
   const estado = agora < inicio ? "Próxima tarefa"
     : (fim && agora < fim) || agora - inicio < 60000 ? "Agora" : "Atrasada";
-  const quando = fmtData(chave) + " · " + t.hora + (t.fim ? "–" + t.fim : "") +
+  const quando = fmtData(chave) + " · " + rotuloHorarioTarefa(t, true) +
     (t.recorrencia && t.recorrencia !== "nenhuma"
       ? " · ↻ " + RECORRENCIAS[t.recorrencia].toLowerCase() : "");
   return { t, chave, inicio, fim, estado, quando };
@@ -2141,9 +2350,9 @@ function widgetAgoraHTML() {
     ? `<span class="home-prio pri-${principal.t.prioridade}" aria-hidden="true"></span>` : "";
   return cabecalhoWidget("agora", `${prio}${principal.estado}`,
       principal.estado === "Atrasada" ? "atrasada" : "") + `
-    <button class="home-proxima" data-home-tarefa="${esc(principal.t.id)}">
+    <button class="home-proxima" data-home-tarefa="${esc(principal.t.id)}" data-home-ocorrencia="${esc(principal.chave)}">
       <span class="big home-tarefa-titulo">${esc(principal.t.titulo)}</span>
-      <span class="home-quando">${esc(fmtData(principal.chave) + " · " + principal.t.hora + (principal.t.fim ? "–" + principal.t.fim : ""))}</span>
+      <span class="home-quando">${esc(fmtData(principal.chave) + " · " + rotuloHorarioTarefa(principal.t, true))}</span>
     </button>
     <div class="widget-agora-acoes">
       <button data-home-agora-concluir="${esc(principal.t.id)}">Concluir</button>
@@ -2157,7 +2366,7 @@ function widgetHojeHTML() {
   return cabecalhoWidget("hoje") + deHoje.slice(0, 3).map(t => `
     <div class="widget-tarefa" data-item-id="${esc(t.id)}">
       <button class="widget-caixa marca" data-home-concluir="${esc(t.id)}" aria-label="Concluir ${esc(t.titulo)}"></button>
-      <button class="widget-tarefa-nome" data-home-tarefa="${esc(t.id)}">${esc(t.titulo)}${t.pai ? `<span class="widget-mae-ref"> em ${esc((tarefas().find(x => x.id === t.pai) || {}).titulo || "")}</span>` : ""}</button>
+      <button class="widget-tarefa-nome" data-home-tarefa="${esc(t.id)}" data-home-ocorrencia="${esc(diaChave())}">${esc(t.titulo)}${t.pai ? `<span class="widget-mae-ref"> em ${esc((tarefas().find(x => x.id === t.pai) || {}).titulo || "")}</span>` : ""}</button>
       ${t.hora ? `<span class="widget-tarefa-hora">${t.hora}</span>` : ""}
     </div>`).join("") +
     (deHoje.length > 3 ? `<div class="widget-mais">+ ${deHoje.length - 3} hoje</div>` : "");
@@ -2180,9 +2389,9 @@ function widgetHabitoHTML() {
       ? `${fmtQtd(h.registros[hoje] || 0)}/${fmtQtd(h.metaQtd)}${h.unidade ? " " + esc(h.unidade) : ""}`
       : habitoPulado(h, hoje) ? "pulado" : feito ? "feito" : "pendente"}${seq > 1 ? ` · ${seq} ${h.freqTipo === "vezes" ? "semanas" : "dias"}` : ""}</div>
     ${h.metaQtd > 1 || h.unidade
-      ? `<button class="widget-acao" data-home-habito-mais="${esc(h.id)}">+${fmtQtd(passoHabito(h))}${h.unidade ? " " + esc(h.unidade) : ""}</button>`
+      ? `<button class="widget-acao" data-home-habito-mais="${esc(h.id)}">Preencher</button>`
       : `<button class="widget-acao" data-home-habito-marcar="${esc(h.id)}">${feito ? "Desmarcar" : "+ Marcar"}</button>`}
-    ${extras.map(x => `<div class="widget-habito-extra"><span>${esc(x.nome)}</span><button data-home-habito-marcar="${esc(x.id)}" aria-label="Marcar ${esc(x.nome)} hoje">${habitoPulado(x, hoje) ? "pulado" : (x.metaQtd > 1 || x.unidade) ? "+" + fmtQtd(passoHabito(x)) + (x.unidade ? " " + esc(x.unidade) : "") + " · " + fmtQtd(x.registros[hoje] || 0) + "/" + fmtQtd(x.metaQtd) : habitoFeitoNoDia(x, hoje) ? "✓ feito" : "+ marcar"}</button></div>`).join("")}`;
+    ${extras.map(x => `<div class="widget-habito-extra"><span>${esc(x.nome)}</span><button data-home-habito-marcar="${esc(x.id)}" aria-label="Marcar ${esc(x.nome)} hoje">${habitoPulado(x, hoje) ? "pulado" : (x.metaQtd > 1 || x.unidade) ? "preencher · " + fmtQtd(x.registros[hoje] || 0) + "/" + fmtQtd(x.metaQtd) + (x.unidade ? " " + esc(x.unidade) : "") : habitoFeitoNoDia(x, hoje) ? "✓ feito" : "+ marcar"}</button></div>`).join("")}`;
 }
 function widgetCalendarioHTML() {
   const agora = new Date();
@@ -2489,7 +2698,8 @@ function telaHome(opcoes = {}) {
   const verPensamentos = app.querySelector("[data-home-pensamentos]");
   if (verPensamentos) verPensamentos.addEventListener("click", () => { location.hash = "#/rotina/journal"; });
   app.querySelectorAll("[data-home-tarefa]").forEach(b =>
-    b.addEventListener("click", () => abrirDetalheTarefa(b.dataset.homeTarefa, telaHome)));
+    b.addEventListener("click", () => abrirDetalheTarefa(b.dataset.homeTarefa, telaHome,
+      { ocorrencia: b.dataset.homeOcorrencia || "" })));
   app.querySelectorAll("[data-home-concluir]").forEach(b =>
     b.addEventListener("click", () => concluirTarefa(b.dataset.homeConcluir, telaHome, b)));
   app.querySelectorAll("[data-home-agora-concluir]").forEach(b =>
@@ -2509,8 +2719,8 @@ function telaHome(opcoes = {}) {
       if (!h) return;
       const seqAntes = sequencia(h);
       const feitoAntes = habitoFeitoNoDia(h, hoje);
-      if (h.metaQtd > 1 || h.unidade) somarHabitoDia(h, hoje, passoHabito(h));
-      else alternarHabitoHoje(h);
+      if (habitoQuantitativo(h)) { abrirRegistroHabito(h, hoje, telaHome); return; }
+      alternarHabitoHoje(h);
       salvarHabitos(lista); vibrar("sucesso");
       /* atualiza só o widget vivo: sequência conta, texto troca, sem redesenho */
       const seqDepois = sequencia(h);
@@ -2522,18 +2732,14 @@ function telaHome(opcoes = {}) {
       const sub = secao.querySelector("[data-home-habito-sub]");
       if (sub) sub.textContent = (feito ? "feito hoje" : "pendente hoje") +
         (seqDepois > 1 ? ` · ${seqDepois} ${h.freqTipo === "vezes" ? "semanas" : "dias"} seguidos` : "");
-      b.textContent = (h.metaQtd > 1 || h.unidade)
-        ? `+${fmtQtd(passoHabito(h))}${h.unidade ? " " + h.unidade : ""}`
-        : feito ? "Desmarcar hoje" : "+ Marcar hoje";
+      b.textContent = feito ? "Desmarcar hoje" : "+ Marcar hoje";
       pulso(secao.querySelector("[data-home-seq]"));
       assinaturaHomeAtual = assinaturaHome();
     }));
   app.querySelectorAll("[data-home-habito-mais]").forEach(b =>
     b.addEventListener("click", () => {
-      const lista = habitos(); const h = lista.find(x => x.id === b.dataset.homeHabitoMais);
-      if (!h) return;
-      somarHabitoDia(h, diaChave(), passoHabito(h));
-      salvarHabitos(lista); vibrar("sucesso"); telaHome();
+      const h = habitos().find(x => x.id === b.dataset.homeHabitoMais);
+      if (h) abrirRegistroHabito(h, diaChave(), telaHome);
     }));
   const novaEntrada = app.querySelector("[data-home-nova-entrada]");
   if (novaEntrada) novaEntrada.addEventListener("click", () => abrirEscreverJournal(telaHome));
@@ -2591,20 +2797,31 @@ function lembretesHabito(h) {
 }
 
 
+/* v141 listas: cor editável mora no item da coleção listas-tarefas
+   (sync/backup já carregam a coleção inteira); cor tinge a caixa e o
+   ponto das tarefas da lista e os pontos do calendário. */
+const CORES_LISTA = ["#ffd60a", "#30d158", "#64d2ff", "#bf5af2",
+  "#ff6482", "#ff9f0a", "#ff453a", "#f5f5f7"];
 function listasTarefas() {
   let listas = store.get("listas-tarefas", null);
   if (!Array.isArray(listas) || !listas.length) { listas = [{ id: "entrada", nome: "Entrada" }]; store.set("listas-tarefas", listas); }
-  return listas.filter(l => l && l.id && l.nome);
+  return listas.filter(l => l && l.id && l.nome).map(l =>
+    CORES_LISTA.includes(l.cor) ? l : { ...l, cor: "" });
 }
 function listasVisiveis() { return listasTarefas().filter(l => !l.arquivada); }
 function salvarListas(l) { store.set("listas-tarefas", l); }
 function nomeLista(id) { const l = listasTarefas().find(x => x.id === id); return l ? l.nome : "Entrada"; }
+function corLista(id) {
+  const l = listasTarefas().find(x => x.id === id);
+  return l && CORES_LISTA.includes(l.cor) ? l.cor : "";
+}
 
 function novaTarefaBase(p = {}) {
   const base = Object.assign({
     id: uid(), titulo: "", notas: "", lista: "entrada", pai: "",
     data: "", hora: "", fim: "", prioridade: "nenhuma",
     checklist: [], recorrencia: "nenhuma", intervalo: 1, recorrenciaFim: "", recorrenciaRestantes: 0, diaAncora: 0, historicoOcorrencias: [],
+    serieId: "", ocorrenciaDe: "", ocorrenciaOriginal: "", serieDesde: "", ocorrenciasExcluidas: [],
     lembrete: "", lembretes: [], persistente: false, feito: false, feitoEm: "", ordem: Date.now(), lembreteDisparado: "", lembretesDisparados: []
   }, p);
   base.id = String(base.id || uid());
@@ -2626,6 +2843,17 @@ function novaTarefaBase(p = {}) {
   base.lembretes = lembretesTarefa(base);
   base.lembrete = base.lembretes.length ? String(base.lembretes[0]) : "";
   if (!Array.isArray(base.lembretesDisparados)) base.lembretesDisparados = base.lembreteDisparado ? [base.lembreteDisparado] : [];
+  /* v141 escopo de recorrencia: serieId liga serie/excecao/continuacao;
+     ocorrenciasExcluidas e o EXDATE da serie (dia destacado, pulado ou
+     concluido fora da ancora). Campo vazio nao persiste: tarefa comum
+     segue byte a byte como na v140 e a versao antiga preserva os campos
+     (Object.assign) ao sincronizar, so nao os interpreta. */
+  base.ocorrenciasExcluidas = [...new Set((Array.isArray(base.ocorrenciasExcluidas)
+    ? base.ocorrenciasExcluidas : []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d || "")))].sort();
+  if (!base.ocorrenciasExcluidas.length) delete base.ocorrenciasExcluidas;
+  for (const campo of ["serieId", "ocorrenciaDe", "ocorrenciaOriginal", "serieDesde"]) {
+    if (base[campo]) base[campo] = String(base[campo]); else delete base[campo];
+  }
   return base;
 }
 function tarefas() {
@@ -2696,6 +2924,66 @@ function tarefasRecolhidas() {
 }
 /* expandir/recolher: o ramo mora no DOM (.sub-arvore) e só a classe
    muda no elemento vivo — chevron gira, itens animam só ao abrir */
+/* v141: expandir/recolher subtarefas em FLIP. Abrir: a classe sai de
+   uma vez, o miolo desliza de dentro do recorte e os vizinhos descem
+   em transform. Fechar: o ramo segura a altura até o fim (miolo sobe
+   e some, vizinhos sobem pro lugar final) e só então colapsa, no
+   mesmo quadro em que os transforms saem. Toque repetido assenta o
+   movimento anterior e parte do lugar visual atual. */
+const arvorePendente = new WeakMap();
+function alternarArvoreFlip(arvore, abrindo) {
+  if (!arvore) return;
+  const pai = arvore.parentElement;
+  const irmaos = pai ? [...pai.children] : [];
+  const antes = irmaos.map(n => n.getBoundingClientRect().top);
+  const pend = arvorePendente.get(arvore);
+  if (pend) {
+    clearTimeout(pend.timer);
+    pend.anims.forEach(a => { try { a.cancel(); } catch {} });
+    if (pend.fechando) arvore.classList.add("fechada");
+    arvorePendente.delete(arvore);
+  }
+  if (semMotion() || !arvore.animate) {
+    arvore.classList.toggle("fechada", !abrindo); return;
+  }
+  const dur = abrindo ? 320 : 260;
+  const inner = arvore.querySelector(".sub-arvore-inner");
+  const h = inner ? inner.getBoundingClientRect().height ||
+    arvore.getBoundingClientRect().height : 0;
+  /* layout final medido uma vez; fechando, o ramo volta a ocupar o
+     espaço até o movimento terminar */
+  arvore.classList.toggle("fechada", !abrindo);
+  const final = irmaos.map(n => n.getBoundingClientRect().top);
+  if (!abrindo) arvore.classList.remove("fechada");
+  const layout = irmaos.map(n => n.getBoundingClientRect().top);
+  const anims = [];
+  irmaos.forEach((n, i) => {
+    if (n === arvore) return;
+    const de = antes[i] - layout[i], para = final[i] - layout[i];
+    if (Math.abs(de - para) < .5) return;
+    promover(n, "transform", dur + 80);
+    anims.push(n.animate(
+      [{ transform: `translate3d(0,${de}px,0)` },
+       { transform: `translate3d(0,${para}px,0)` }],
+      { duration: dur, easing: CURVA_FLIP, fill: "forwards" }));
+  });
+  if (inner && h) {
+    promover(inner, "transform,opacity", dur + 80);
+    anims.push(inner.animate(abrindo
+      ? [{ transform: `translate3d(0,${-h}px,0)`, opacity: 0 },
+         { transform: "translate3d(0,0,0)", opacity: 1 }]
+      : [{ transform: "translate3d(0,0,0)", opacity: 1 },
+         { transform: `translate3d(0,${-h}px,0)`, opacity: 0 }],
+      { duration: dur, easing: CURVA_FLIP, fill: "forwards" }));
+  }
+  const assentar = () => {
+    arvorePendente.delete(arvore);
+    if (!abrindo) arvore.classList.add("fechada");
+    anims.forEach(a => { try { a.cancel(); } catch {} });
+  };
+  arvorePendente.set(arvore,
+    { fechando: !abrindo, anims, timer: setTimeout(assentar, dur + 40) });
+}
 function alternarRecolhida(id) {
   const conj = tarefasRecolhidas();
   if (conj.has(id)) conj.delete(id); else conj.add(id);
@@ -2751,6 +3039,8 @@ function arvoreTarefasHTML(todas) {
 /* recorrente ocorre nos dias seguintes mesmo antes de concluir a de hoje:
    rotina diária de hoje também aparece amanhã (vista Amanhã e calendário) */
 function ocorreEm(t, chave) {
+  if (Array.isArray(t.ocorrenciasExcluidas) && t.ocorrenciasExcluidas.includes(chave))
+    return false; /* dia destacado/pulado/concluido fora da serie */
   if (!t.data || !chave || chave < t.data) return t.data === chave;
   if (t.recorrenciaFim && chave > t.recorrenciaFim) return false;
   if (!t.recorrencia || t.recorrencia === "nenhuma" || t.recorrencia === "apos-concluir") return t.data === chave;
@@ -2799,7 +3089,7 @@ function tarefaCombinaVista(t) {
   if (tarefaBusca) return true; /* busca atravessa as vistas */
   if (tarefaVista === "concluidas") return t.feito;
   if (t.feito && !mostrarConcluidas) return false;
-  if (tarefaVista === "hoje") return ocorreEm(t, hoje);
+  if (tarefaVista === "hoje") return ocorreEm(t, hoje) || emAndamentoDeOntem(t);
   if (tarefaVista === "amanha") return ocorreEm(t, somarDias(hoje, 1));
   if (tarefaVista === "atrasadas") return t.data && t.data < hoje && !t.feito;
   if (tarefaVista === "sem-data") return !t.data;
@@ -2831,7 +3121,7 @@ function metaTarefaHTML(t, todas, opcoes = {}) {
   }
   const hoje = diaChave();
   if (t.data && t.data !== hoje) partes.push(`<span class="meta-item${!t.feito && t.data < hoje ? " meta-atrasada" : ""}">${esc(fmtData(t.data))}</span>`);
-  if (t.hora) partes.push(`<span class="meta-item meta-hora">${esc(t.hora + (t.fim ? "–" + t.fim : ""))}</span>`);
+  if (t.hora) partes.push(`<span class="meta-item meta-hora">${esc(rotuloHorarioTarefa(t))}</span>`);
   if (t.recorrencia && t.recorrencia !== "nenhuma")
     partes.push(`<span class="meta-item meta-icone" title="Repete: ${esc(RECORRENCIAS[t.recorrencia].toLowerCase())}" aria-label="Repete ${esc(RECORRENCIAS[t.recorrencia].toLowerCase())}">${ICONES_META.repete}</span>`);
   const prog = progressoSubtarefas(todas, t);
@@ -2850,10 +3140,11 @@ function pontoPrioridade(t) {
     ? `<span class="prio-ponto pri-${t.prioridade}" title="Prioridade ${esc(PRIORIDADES[t.prioridade].toLowerCase())}" aria-label="Prioridade ${esc(PRIORIDADES[t.prioridade].toLowerCase())}"></span>` : "";
 }
 function itemTarefaHTML(t, idx, todas, nivel = 0, opcoes = {}) {
+  const cor = corLista(t.lista);
   return `
-  <div data-item-id="${esc(t.id)}" class="item tarefa-item pri-${t.prioridade} ${t.feito ? "feito" : ""} ${nivel ? "filha" : ""} ${t.prioridade === "alta" && !t.feito ? "prio-alta-item" : ""}" style="--i:${Math.min(idx, 8)};--nivel:${Math.min(nivel, 5)}">
-    <button class="marca tarefa-marca" data-marcar="${esc(t.id)}" aria-label="${t.feito ? "Desmarcar" : "Concluir"} ${esc(t.titulo)}">${t.feito ? "✓" : ""}</button>
-    <button class="tarefa-abrir" data-abrir="${esc(t.id)}">
+  <div data-item-id="${esc(t.id)}" class="item tarefa-item pri-${t.prioridade} ${t.feito ? "feito" : ""} ${nivel ? "filha" : ""} ${t.prioridade === "alta" && !t.feito ? "prio-alta-item" : ""} ${cor ? "com-cor-lista" : ""}" style="--i:${Math.min(idx, 8)};--nivel:${Math.min(nivel, 5)}${cor ? ";--cor-lista:" + cor : ""}">
+    <button class="marca tarefa-marca" data-marcar="${esc(t.id)}"${opcoes.ocorrencia ? ` data-marcar-ocorrencia="${esc(opcoes.ocorrencia)}"` : ""} aria-label="${t.feito ? "Desmarcar" : "Concluir"} ${esc(t.titulo)}">${t.feito ? "✓" : ""}</button>
+    <button class="tarefa-abrir" data-abrir="${esc(t.id)}"${opcoes.ocorrencia ? ` data-abrir-ocorrencia="${esc(opcoes.ocorrencia)}"` : ""}>
       <span class="nome"><span class="nome-texto">${esc(t.titulo)}</span></span>
       ${metaTarefaHTML(t, todas, opcoes)}
     </button>
@@ -2870,7 +3161,16 @@ function ligarItensTarefa(aoMudar) {
   _delegacaoTarefas = true;
   app.addEventListener("click", e => {
     const marcar = e.target.closest("[data-marcar]");
-    if (marcar) { concluirTarefa(marcar.dataset.marcar, _aoMudarTarefas, marcar); return; }
+    if (marcar) {
+      /* calendario em dia futuro: marca aquela ocorrencia, nao a ancora.
+         Hoje/atrasada segue o concluir de sempre (ancora avanca). */
+      const occ = marcar.dataset.marcarOcorrencia || "";
+      const alvo = occ ? tarefas().find(x => x.id === marcar.dataset.marcar) : null;
+      if (alvo && occ > diaChave() && occ !== alvo.data && ocorrenciaValida(alvo, occ))
+        concluirOcorrencia(alvo.id, occ, _aoMudarTarefas);
+      else concluirTarefa(marcar.dataset.marcar, _aoMudarTarefas, marcar);
+      return;
+    }
     const recolher = e.target.closest("[data-recolher]");
     if (recolher) {
       vibrar("leve");
@@ -2890,17 +3190,26 @@ function ligarItensTarefa(aoMudar) {
       recolher.setAttribute("aria-label",
         (recolher.getAttribute("aria-label") || "")
           .replace(/^(Expandir|Recolher)/, abrindo ? "Recolher" : "Expandir"));
-      arvore.classList.toggle("fechada", !abrindo);
+      alternarArvoreFlip(arvore, abrindo);
       return;
     }
     const abrir = e.target.closest("[data-abrir]");
-    if (abrir) abrirDetalheTarefa(abrir.dataset.abrir, _aoMudarTarefas);
+    if (abrir) {
+      /* filtro Hoje/Amanha: o dia da vista e a ocorrencia em foco */
+      let occ = abrir.dataset.abrirOcorrencia || "";
+      if (!occ && (tarefaVista === "hoje" || tarefaVista === "amanha")) {
+        const alvo = tarefas().find(x => x.id === abrir.dataset.abrir);
+        const diaVista = tarefaVista === "hoje" ? diaChave() : somarDias(diaChave(), 1);
+        if (alvo && ocorrenciaValida(alvo, diaVista)) occ = diaVista;
+      }
+      abrirDetalheTarefa(abrir.dataset.abrir, _aoMudarTarefas, { ocorrencia: occ });
+    }
   });
 }
-function proximaDataRecorrente(t) {
+function proximaDataRecorrenteBruta(t, baseData = "") {
   const n = Math.max(1, Number(t.intervalo) || 1);
   if (t.recorrencia === "apos-concluir") return somarDias(diaChave(), n);
-  const base = t.data || diaChave();
+  const base = baseData || t.data || diaChave();
   if (t.recorrencia === "diaria") return somarDias(base, n);
   if (t.recorrencia === "dias-uteis") {
     let d = base, faltam = n;
@@ -2916,6 +3225,206 @@ function proximaDataRecorrente(t) {
   d.setDate(Math.min(diaOriginal, ultimoDia));
   return diaChave(d);
 }
+function proximaDataRecorrente(t, baseData = "") {
+  /* dia excluido (destacado/pulado/concluido) nunca vira a ancora:
+     concluir e pular saltam por cima dele sem consumir restantes
+     de novo (a conta ja saiu quando o dia saiu da serie). */
+  const excluidas = Array.isArray(t.ocorrenciasExcluidas) ? t.ocorrenciasExcluidas : [];
+  let proxima = proximaDataRecorrenteBruta(t, baseData);
+  let guarda = 0;
+  while (excluidas.includes(proxima) && guarda++ < 366)
+    proxima = t.recorrencia === "apos-concluir"
+      ? somarDias(proxima, Math.max(1, Number(t.intervalo) || 1))
+      : proximaDataRecorrenteBruta(t, proxima);
+  return proxima;
+}
+
+/* ===== v141: editar recorrente com escopo =====
+   Modelo (sem colecao nova, sync na colecao tarefas de sempre):
+   - Todos: edita o objeto da serie no lugar (comportamento v140).
+     Excecao ja destacada e dia ja excluido nao voltam pra serie.
+   - So este dia: a ocorrencia vira tarefa propria (recorrencia
+     nenhuma, ocorrenciaDe/ocorrenciaOriginal apontam pra serie) e o
+     dia entra em ocorrenciasExcluidas da serie (EXDATE). Calendario,
+     Home, filtro e lembretes leem ocorreEm/ocorrenciasEntre, entao o
+     dia aparece uma vez so, ja com os campos editados, e o lembrete
+     dele sai da excecao. Se era a ancora, a serie avanca pra proxima
+     ocorrencia (subtarefas da ocorrencia renascem como no concluir)
+     ou encerra se era a ultima.
+   - Este e os proximos: serie nova (serieDesde) a partir do dia, com
+     fim/restantes/excluidas futuras herdados; a original e truncada
+     na vespera (recorrenciaFim) e encerra de vez se o dia era a
+     ancora. Historico fica na original.
+   Subtarefa da ocorrencia (mesma data da ancora/do dia, ou sem data)
+   acompanha o destino: clonada com estado preservado se o dia e a
+   ancora, zerada se e futuro (como renasce no concluir); no corte na
+   ancora ela e movida, nao clonada. Subtarefa com data propria e
+   planejamento dela: fica na serie original, intacta (regra v132).
+   restantes = ocorrencias que a serie ainda produz, ancora incluida,
+   excluidas fora. Dia que sai da serie consome 1 se estava na conta. */
+function ehRecorrenteEditavel(t) {
+  return !!(t && !t.feito && t.data && t.recorrencia && t.recorrencia !== "nenhuma");
+}
+function ocorrenciaValida(t, chave) {
+  return !!(t && /^\d{4}-\d{2}-\d{2}$/.test(chave || "") && chave >= t.data &&
+    ocorreEm(t, chave));
+}
+function contarOcorrenciasAntes(t, ocorrencia) {
+  let conta = 0, chave = t.data, guarda = 0;
+  while (chave && chave < ocorrencia && guarda++ < 5000) {
+    if (ocorreEm(t, chave)) conta++;
+    chave = somarDias(chave, 1);
+  }
+  return conta;
+}
+function subtarefaDaOcorrencia(f, ancora, ocorrencia) {
+  return !f.data || f.data === ancora || f.data === ocorrencia;
+}
+function clonarSubarvoreOcorrencia(lista, origem, novoPaiId, ancora, ocorrencia, preservarEstado) {
+  for (const f of filhasDe(lista, origem.id)) {
+    if (!subtarefaDaOcorrencia(f, ancora, ocorrencia)) continue;
+    const clone = novaTarefaBase({ ...f, id: uid(), pai: novoPaiId,
+      data: f.data ? ocorrencia : "",
+      feito: preservarEstado ? !!f.feito : false,
+      feitoEm: preservarEstado ? (f.feitoEm || "") : "",
+      checklist: (f.checklist || []).map(c => ({ ...c, feito: preservarEstado ? !!c.feito : false })),
+      lembretesDisparados: preservarEstado ? [...(f.lembretesDisparados || [])] : [],
+      lembreteDisparado: preservarEstado ? (f.lembreteDisparado || "") : "",
+      serieId: "", ocorrenciaDe: "", ocorrenciaOriginal: "", serieDesde: "" });
+    lista.push(clone);
+    clonarSubarvoreOcorrencia(lista, f, clone.id, ancora, ocorrencia, preservarEstado);
+  }
+}
+function renascerSubtarefas(lista, t, ocorrencia, novaData) {
+  descendentesDe(lista, t.id).forEach(d => {
+    if (d.data && d.data !== ocorrencia) return;
+    d.feito = false; d.feitoEm = "";
+    if (d.data) { d.data = novaData; d.lembreteDisparado = ""; d.lembretesDisparados = []; }
+    d.checklist = (d.checklist || []).map(c => ({ ...c, feito: false }));
+  });
+}
+function encerrarSerie(t, ocorrencia) {
+  t.feito = true; t.feitoEm = new Date().toISOString();
+  if (ocorrencia) {
+    const vespera = somarDias(ocorrencia, -1);
+    if (!t.recorrenciaFim || vespera < t.recorrenciaFim) t.recorrenciaFim = vespera;
+  }
+}
+function materializarEscopoRecorrencia(id, escopo, ocorrencia) {
+  const lista = tarefas();
+  const t = lista.find(x => x.id === id);
+  if (!ehRecorrenteEditavel(t) || escopo === "todos") return id;
+  const ancora = t.data;
+  const dia = ocorrenciaValida(t, ocorrencia) ? ocorrencia : ancora;
+  const serieId = t.serieId || t.id;
+  t.serieId = serieId;
+  const antes = contarOcorrenciasAntes(t, dia);
+  const restantes = Math.max(0, Number(t.recorrenciaRestantes) || 0);
+  const preservar = dia === ancora;
+  const checklist = (t.checklist || []).map(c => ({ ...c, feito: preservar ? !!c.feito : false }));
+  if (escopo === "este-dia") {
+    const excecao = novaTarefaBase({ ...t, id: uid(), data: dia,
+      recorrencia: "nenhuma", intervalo: 1, recorrenciaFim: "",
+      recorrenciaRestantes: 0, diaAncora: 0, historicoOcorrencias: [],
+      ocorrenciasExcluidas: [], serieId, ocorrenciaDe: serieId,
+      ocorrenciaOriginal: dia, serieDesde: "", feito: false, feitoEm: "",
+      lembretesDisparados: [...(t.lembretesDisparados || [])],
+      ordem: (Number(t.ordem) || 0) + 0.001, checklist });
+    lista.push(excecao);
+    clonarSubarvoreOcorrencia(lista, t, excecao.id, ancora, dia, preservar);
+    t.ocorrenciasExcluidas = [...new Set([...(t.ocorrenciasExcluidas || []), dia])].sort();
+    if (restantes > 0 && antes < restantes) t.recorrenciaRestantes = restantes - 1;
+    if (preservar) {
+      const proxima = proximaDataRecorrente(t);
+      if ((restantes > 0 && (antes >= restantes || t.recorrenciaRestantes <= 0)) ||
+          (t.recorrenciaFim && proxima > t.recorrenciaFim)) encerrarSerie(t, dia);
+      else { t.data = proxima; renascerSubtarefas(lista, t, dia, proxima); }
+    }
+    salvarTarefas(lista);
+    return excecao.id;
+  }
+  /* este e os proximos */
+  const nova = novaTarefaBase({ ...t, id: uid(), data: dia,
+    historicoOcorrencias: [],
+    ocorrenciasExcluidas: (t.ocorrenciasExcluidas || []).filter(d => d >= dia),
+    serieId, ocorrenciaDe: "", ocorrenciaOriginal: "", serieDesde: dia,
+    feito: false, feitoEm: "", lembretesDisparados: [...(t.lembretesDisparados || [])],
+    ordem: (Number(t.ordem) || 0) + 0.001, checklist,
+    recorrenciaRestantes: restantes > 0 ? Math.max(1, restantes - antes) : 0 });
+  lista.push(nova);
+  t.ocorrenciasExcluidas = (t.ocorrenciasExcluidas || []).filter(d => d < dia);
+  if (!t.ocorrenciasExcluidas.length) delete t.ocorrenciasExcluidas;
+  t.recorrenciaRestantes = restantes > 0 ? Math.min(antes, restantes) : 0;
+  if (antes === 0) {
+    /* nada da serie fica pra tras: subtarefa da ocorrencia muda de
+       casa (na ancora com estado; em dia futuro, zerada e redatada) */
+    for (const f of filhasDe(lista, t.id)) {
+      if (!subtarefaDaOcorrencia(f, ancora, dia)) continue;
+      f.pai = nova.id;
+      if (!preservar) {
+        if (f.data) f.data = dia;
+        f.feito = false; f.feitoEm = "";
+        f.checklist = (f.checklist || []).map(c => ({ ...c, feito: false }));
+        descendentesDe(lista, f.id).forEach(d => {
+          if (d.data && d.data !== ancora && d.data !== dia) return;
+          if (d.data) d.data = dia;
+          d.feito = false; d.feitoEm = "";
+          d.checklist = (d.checklist || []).map(c => ({ ...c, feito: false }));
+        });
+      }
+    }
+    encerrarSerie(t, dia);
+  } else {
+    clonarSubarvoreOcorrencia(lista, t, nova.id, ancora, dia, false);
+    const vespera = somarDias(dia, -1);
+    if (!t.recorrenciaFim || vespera < t.recorrenciaFim) t.recorrenciaFim = vespera;
+  }
+  salvarTarefas(lista);
+  return nova.id;
+}
+/* concluir/pular uma ocorrencia futura sem tocar a ancora: o dia sai
+   da serie (EXDATE) e a conta de restantes anda junto. */
+function tirarOcorrenciaDaSerie(id, ocorrencia, concluir) {
+  const lista = tarefas();
+  const t = lista.find(x => x.id === id);
+  if (!ehRecorrenteEditavel(t) || !ocorrenciaValida(t, ocorrencia) ||
+      ocorrencia === t.data) return null;
+  const snapshot = JSON.stringify(lista);
+  const antes = contarOcorrenciasAntes(t, ocorrencia);
+  const restantes = Math.max(0, Number(t.recorrenciaRestantes) || 0);
+  t.ocorrenciasExcluidas = [...new Set([...(t.ocorrenciasExcluidas || []), ocorrencia])].sort();
+  if (restantes > 0 && antes < restantes) t.recorrenciaRestantes = restantes - 1;
+  if (concluir)
+    t.historicoOcorrencias = [...(t.historicoOcorrencias || []),
+      { data: ocorrencia, feitoEm: new Date().toISOString() }].slice(-24);
+  salvarTarefas(lista);
+  return { t, snapshot };
+}
+function concluirOcorrencia(id, ocorrencia, aoMudar) {
+  const r = tirarOcorrenciaDaSerie(id, ocorrencia, true);
+  if (!r) return;
+  toast("Tarefa concluída.", fmtData(ocorrencia) + (r.t.hora ? " · " + r.t.hora : ""),
+    desfazerTarefas(r.snapshot, aoMudar));
+  if (aoMudar) aoMudar();
+}
+function perguntarEscopoRecorrencia(t, ocorrencia, aoEscolher) {
+  abrirSubPopup("Editar tarefa recorrente", caixa => {
+    caixa.innerHTML = subRotuloHTML(fmtData(ocorrencia) + (t.hora ? " · " + t.hora : "")) + `
+      <div class="sub-opcoes-lista">
+        <button type="button" class="sub-opcao-lista" data-escopo-recorrencia="este-dia">Só este dia</button>
+        <button type="button" class="sub-opcao-lista" data-escopo-recorrencia="proximos">Este e os próximos</button>
+        <button type="button" class="sub-opcao-lista" data-escopo-recorrencia="todos">Todos</button>
+        <button type="button" class="sub-opcao-lista" data-escopo-recorrencia="cancelar">Cancelar</button>
+      </div>`;
+    caixa.onclick = e => {
+      const b = e.target.closest("[data-escopo-recorrencia]");
+      if (!b) return;
+      vibrar("leve"); fecharSubPopup();
+      if (b.dataset.escopoRecorrencia === "cancelar") return;
+      aposFecharSubPopup(() => aoEscolher(b.dataset.escopoRecorrencia));
+    };
+  });
+}
 const CHECK_SVG = '<svg class="marca-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.6 6.4 12 13 4.2"/></svg>';
 let _concluirConfirmado = "";
 function desfazerTarefas(snapshot, aoMudar) {
@@ -2930,12 +3439,24 @@ function adiarTarefa(id, destino, aoMudar) {
   const snapshot = JSON.stringify(lista);
   t.data = destino === "amanha" ? somarDias(diaChave(), 1)
     : destino === "+7" ? somarDias(t.data && t.data > diaChave() ? t.data : diaChave(), 7) : "";
+  /* ancora nao pousa em dia excluido da serie (excecao mora la) */
+  if (t.data && t.recorrencia && t.recorrencia !== "nenhuma" &&
+      Array.isArray(t.ocorrenciasExcluidas) && t.ocorrenciasExcluidas.includes(t.data))
+    t.data = proximaDataRecorrente(t, somarDias(t.data, -1));
   t.lembretesDisparados = []; t.lembreteDisparado = "";
   salvarTarefas(lista);
   toast("Tarefa adiada.", t.data ? fmtData(t.data) : "Sem data", desfazerTarefas(snapshot, aoMudar));
   if (aoMudar) aoMudar();
 }
-function pularOcorrencia(id, aoMudar) {
+function pularOcorrencia(id, aoMudar, ocorrencia = "") {
+  if (ocorrencia && ocorrencia > diaChave()) {
+    const r = tirarOcorrenciaDaSerie(id, ocorrencia, false);
+    if (r) {
+      toast("Ocorrência pulada.", fmtData(ocorrencia), desfazerTarefas(r.snapshot, aoMudar));
+      if (aoMudar) aoMudar();
+      return;
+    }
+  }
   const lista = tarefas(); const t = lista.find(x => x.id === id);
   if (!t || !t.recorrencia || t.recorrencia === "nenhuma") return;
   const snapshot = JSON.stringify(lista);
@@ -2950,9 +3471,9 @@ function pularOcorrencia(id, aoMudar) {
   }
   salvarTarefas(lista); if (aoMudar) aoMudar();
 }
-/* modelos de tarefa: LOCAIS neste aparelho (v133) — fora das
-   coleções sincronizadas; embutir numa coleção existente quebraria
-   a versão antiga. Sincronizar exige coleção nova no banco. */
+/* modelos de tarefa: coleção própria sincronizada desde a v141
+   (banco liberado pela migração v141; versão antiga ignora a coleção
+   ao puxar e mantém os modelos locais dela). */
 function modelosTarefas() { const l = store.get("modelos-tarefas", []); return Array.isArray(l) ? l : []; }
 function salvarModeloTarefa(id) {
   const todas = tarefas(); const t = todas.find(x => x.id === id); if (!t) return;
@@ -2967,6 +3488,8 @@ function criarDeModelo(modeloId, aoMudar) {
     const novoId = uid(); mapa.set(orig.id, novoId);
     lista.push(novaTarefaBase({ ...orig, id: novoId, pai: orig.pai ? (mapa.get(orig.pai) || "") : "",
       data: "", feito: false, feitoEm: "", ordem: Date.now() + i,
+      serieId: "", ocorrenciaDe: "", ocorrenciaOriginal: "", serieDesde: "",
+      ocorrenciasExcluidas: [],
       checklist: (orig.checklist || []).map(c => ({ ...c, feito: false })) }));
   });
   salvarTarefas(lista); toast("Tarefa criada do modelo.", m.nome + " · sem data");
@@ -3078,22 +3601,10 @@ function concluirTarefa(id, aoMudar, el = null, depois = null) {
       (!mostrarConcluidas && ["hoje", "amanha", "atrasadas", "sem-data"].includes(tarefaVista)));
   setTimeout(() => {
     if (!saiDaVista || !item.isConnected) { aplicar(); return; }
-    aplicarDados(); /* dado entra no início do colapso; redesenho só no fim */
+    aplicarDados(); /* dado entra no início da saída; redesenho só no fim */
     const arvore = item.nextElementSibling && item.nextElementSibling.classList.contains("sub-arvore")
       ? item.nextElementSibling : null;
-    const nos = [item, arvore].filter(Boolean);
-    nos.forEach(n => {
-      n.style.height = n.offsetHeight + "px";
-      const cs = getComputedStyle(n);
-      const gap = n.parentElement ? parseFloat(getComputedStyle(n.parentElement).rowGap) || 0 : 0;
-      const extra = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) +
-        parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) + gap;
-      n.style.setProperty("--saida-margem", (-extra) + "px");
-      n.classList.add("saindo");
-    });
-    requestAnimationFrame(() => requestAnimationFrame(() =>
-      nos.forEach(n => n.classList.add("saiu"))));
-    setTimeout(finalizar, 300);
+    flipSair([item, arvore].filter(Boolean), finalizar, 300);
   }, 320);
 }
 
@@ -3166,11 +3677,16 @@ function posicionarIndicadorListas(animar = true) {
     ind.style.transform = `translate3d(${x}px,0,0)`;
     requestAnimationFrame(() => { ind.style.transition = ""; });
   } else {
-    ind.style.width = indicadorListasPos.w + "px";
-    ind.style.transform = `translate3d(${indicadorListasPos.x}px,0,0)`;
+    /* v141: largura troca de uma vez e quem anima é o scaleX junto
+       do translate — width fora da transição (caminho quente) */
+    ind.style.transition = "none";
+    ind.style.width = w + "px";
+    ind.style.transformOrigin = "0 50%";
+    ind.style.transform =
+      `translate3d(${indicadorListasPos.x}px,0,0) scaleX(${w ? indicadorListasPos.w / w : 1})`;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      ind.style.width = w + "px";
-      ind.style.transform = `translate3d(${x}px,0,0)`;
+      ind.style.transition = "";
+      ind.style.transform = `translate3d(${x}px,0,0) scaleX(1)`;
     }));
   }
   indicadorListasPos = { x, w };
@@ -3217,7 +3733,7 @@ function telaTarefas() {
     </div>
     <div class="tabs listas-filtro tk-listas">
       <button data-lista="todas" class="${tarefaListaFiltro === "todas" ? "on" : ""}">Todas</button>
-      ${listasVisiveis().map(l => `<button data-lista="${esc(l.id)}" class="${tarefaListaFiltro === l.id ? "on" : ""}">${esc(l.nome)}</button>`).join("")}
+      ${listasVisiveis().map(l => `<button data-lista="${esc(l.id)}" class="${tarefaListaFiltro === l.id ? "on" : ""}">${l.cor ? `<span class="lista-ponto" style="background:${l.cor}" aria-hidden="true"></span>` : ""}${esc(l.nome)}</button>`).join("")}
       <button id="t-listas" class="lista-nova">+ Lista</button>
       <span class="tk-listas-indicador" aria-hidden="true"></span>
     </div>
@@ -3266,18 +3782,21 @@ function telaTarefas() {
 function abrirListas() {
   const listas = listasTarefas();
   const modelos = modelosTarefas();
+  const todas = tarefas();
   abrirFolha(`
     ${dockCabecalho("#ffd60a", "Tarefas")}
     <div class="dock-titulo-linha"><h2>Listas</h2></div>
-    <div class="lista">${listas.map((l, i) => `
-      <div class="item lista-item"><span class="nome">${esc(l.nome)}${l.arquivada ? ' <span class="quando">arquivada</span>' : ""}</span>
+    <div class="lista">${listas.map((l, i) => {
+      const qtd = todas.filter(t => t.lista === l.id && !t.feito).length;
+      return `
+      <div class="item lista-item">
+        <span class="lista-ponto grande" style="background:${l.cor || "#3a3a3c"}" aria-hidden="true"></span>
+        <span class="nome">${esc(l.nome)}${l.arquivada ? ' <span class="quando">arquivada</span>' : ""}${l.id === "entrada" ? ' <span class="quando">padrão</span>' : ""}<span class="quando lista-qtd">${qtd} ${qtd === 1 ? "tarefa" : "tarefas"}</span></span>
       <span class="lista-acoes">
         ${i > 0 ? `<button data-lista-mover="${esc(l.id)}|-1" aria-label="Subir ${esc(l.nome)}">↑</button>` : ""}
         ${i < listas.length - 1 ? `<button data-lista-mover="${esc(l.id)}|1" aria-label="Descer ${esc(l.nome)}">↓</button>` : ""}
-        ${l.id !== "entrada" ? `<button data-lista-renomear="${esc(l.id)}">Renomear</button>
-        <button data-lista-arquivar="${esc(l.id)}">${l.arquivada ? "Desarquivar" : "Arquivar"}</button>
-        <button class="mini-apagar" data-apagar-lista="${esc(l.id)}" aria-label="Apagar lista ${esc(l.nome)}">${iconeFechar()}</button>` : `<span class="quando">padrão</span>`}
-      </span></div>`).join("")}</div>
+        <button data-lista-editar="${esc(l.id)}">Editar</button>
+      </span></div>`; }).join("")}</div>
     <div class="form"><div><label for="l-nome">Nova lista</label>
     <input id="l-nome" autocomplete="off" aria-label="Nome da lista"></div></div>
     <button class="salvar" id="l-criar">Criar lista</button>
@@ -3292,7 +3811,10 @@ function abrirListas() {
       if (listasTarefas().some(l => normalizarBusca(l.nome) === normalizarBusca(nome))) {
         toast("Já existe uma lista com esse nome.", nome); return;
       }
-      const l = listasTarefas(); l.push({ id: uid(), nome }); salvarListas(l);
+      const l = listasTarefas();
+      const usadas = new Set(l.map(x => x.cor));
+      const cor = CORES_LISTA.find(c => !usadas.has(c)) || CORES_LISTA[l.length % CORES_LISTA.length];
+      l.push({ id: uid(), nome, cor }); salvarListas(l);
       fecharFolha(); toast("Lista criada.", nome); aposFecharFolha(telaTarefas);
     });
     folhaConteudo.querySelectorAll("[data-lista-mover]").forEach(b => b.addEventListener("click", () => {
@@ -3301,32 +3823,6 @@ function abrirListas() {
       if (i < 0 || j < 0 || j >= l.length) return;
       [l[i], l[j]] = [l[j], l[i]]; salvarListas(l); vibrar("leve"); abrirListas();
     }));
-    folhaConteudo.querySelectorAll("[data-lista-arquivar]").forEach(b => b.addEventListener("click", () => {
-      const l = listasTarefas(); const alvo = l.find(x => x.id === b.dataset.listaArquivar);
-      if (!alvo) return;
-      alvo.arquivada = !alvo.arquivada; salvarListas(l);
-      if (alvo.arquivada && tarefaListaFiltro === alvo.id) { tarefaListaFiltro = "todas"; salvarEstadoRotina(); }
-      toast(alvo.arquivada ? "Lista arquivada." : "Lista desarquivada.", alvo.nome);
-      abrirListas();
-    }));
-    folhaConteudo.querySelectorAll("[data-lista-renomear]").forEach(b => b.addEventListener("click", () => {
-      const alvo = listasTarefas().find(x => x.id === b.dataset.listaRenomear); if (!alvo) return;
-      abrirSubPopup("Renomear lista", caixa => {
-        caixa.innerHTML = `<div class="form"><div><label for="l-renomear">Nome</label>
-          <input id="l-renomear" autocomplete="off" value="${esc(alvo.nome)}"></div></div>` + subProntoHTML();
-        caixa.onclick = e => {
-          if (!e.target.closest("[data-sub-pronto]")) return;
-          const nome = caixa.querySelector("#l-renomear").value.trim();
-          if (!nome) { toast("Informe o nome."); return; }
-          if (listasTarefas().some(l => l.id !== alvo.id && normalizarBusca(l.nome) === normalizarBusca(nome))) {
-            toast("Já existe uma lista com esse nome.", nome); return;
-          }
-          const l = listasTarefas(); l.find(x => x.id === alvo.id).nome = nome; salvarListas(l);
-          fecharSubPopup(); toast("Lista renomeada.", nome);
-          aposFecharSubPopup(abrirListas);
-        };
-      });
-    }));
     folhaConteudo.querySelectorAll("[data-modelo-criar]").forEach(b => b.addEventListener("click", () => {
       fecharFolha(); aposFecharFolha(() => criarDeModelo(b.dataset.modeloCriar, telaTarefas));
     }));
@@ -3334,31 +3830,135 @@ function abrirListas() {
       store.set("modelos-tarefas", modelosTarefas().filter(m => m.id !== b.dataset.modeloApagar));
       toast("Modelo apagado."); abrirListas();
     }));
-    folhaConteudo.querySelectorAll("[data-apagar-lista]").forEach(b => b.addEventListener("click", () => {
-      const id = b.dataset.apagarLista;
-      const nome = nomeLista(id);
-      const qtd = tarefas().filter(t => t.lista === id).length;
-      abrirConfirmarSub("Apagar lista", nome + (qtd
-        ? " · " + qtd + (qtd === 1 ? " tarefa volta" : " tarefas voltam") + " pra Entrada."
-        : " · nenhuma tarefa dentro."), "Apagar", () => {
-        const snapListas = JSON.stringify(listasTarefas()), snapTarefas = JSON.stringify(tarefas());
-        salvarListas(listasTarefas().filter(l => l.id !== id));
-        salvarTarefas(tarefas().map(t => t.lista === id ? { ...t, lista: "entrada" } : t));
-        if (tarefaListaFiltro === id) { tarefaListaFiltro = "todas"; salvarEstadoRotina(); }
-        fecharFolha();
-        toast("Lista apagada.", "Tarefas movidas para Entrada.", { rotulo: "Desfazer", fn: () => {
-          salvarListas(JSON.parse(snapListas)); salvarTarefas(JSON.parse(snapTarefas)); telaTarefas();
-        }});
-        aposFecharFolha(telaTarefas);
-      });
-    }));
+    folhaConteudo.querySelectorAll("[data-lista-editar]").forEach(b =>
+      b.addEventListener("click", () => editarLista(b.dataset.listaEditar)));
   }, null, { classe: "dock-area dock-listas", montarAntes: true });
+}
+/* editar lista: nome + cor; arquivar preservado; apagar exige
+   escolher o destino das tarefas (mover pra Entrada ou apagar
+   junto), nunca perda silenciosa — e Desfazer restaura tudo. */
+function editarLista(id) {
+  const alvo = listasTarefas().find(x => x.id === id); if (!alvo) return;
+  const padrao = id === "entrada";
+  let cor = alvo.cor || "";
+  let nomeEditado = alvo.nome;
+  abrirSubPopup("Editar lista", caixa => {
+    const desenhar = () => {
+      caixa.innerHTML = `
+        ${padrao ? `<div class="sub-linhas"><div class="sub-linha"><span>Nome</span><strong>${esc(alvo.nome)} · padrão</strong></div></div>`
+          : `<div class="form"><div><label for="l-editar-nome">Nome</label>
+             <input id="l-editar-nome" autocomplete="off" value="${esc(nomeEditado)}"></div></div>`}
+        <div class="sub-rotulo">Cor da lista</div>
+        <div class="lista-cores" role="group" aria-label="Cor da lista">
+          ${CORES_LISTA.map(c => `<button type="button" class="lista-cor ${cor === c ? "on" : ""}" data-lista-cor="${c}" style="background:${c}" aria-label="Cor ${c}" aria-pressed="${cor === c}"></button>`).join("")}
+          <button type="button" class="lista-cor sem-cor ${!cor ? "on" : ""}" data-lista-cor="" aria-label="Sem cor" aria-pressed="${!cor}">∅</button>
+        </div>
+        ${padrao ? "" : `<div class="sub-opcoes-lista">
+          <button type="button" class="sub-opcao-lista" data-lista-arquivar-editar>${alvo.arquivada ? "Desarquivar lista" : "Arquivar lista"}</button>
+          <button type="button" class="sub-opcao-lista perigo" data-lista-apagar-editar>Apagar lista</button>
+        </div>`}
+        ${subProntoHTML()}`;
+    };
+    desenhar();
+    caixa.onclick = e => {
+      const corBtn = e.target.closest("[data-lista-cor]");
+      if (corBtn) {
+        const campoNome = caixa.querySelector("#l-editar-nome");
+        if (campoNome) nomeEditado = campoNome.value;
+        cor = corBtn.dataset.listaCor;
+        const l = listasTarefas();
+        const item = l.find(x => x.id === id); if (item) item.cor = cor;
+        salvarListas(l); vibrar("leve"); desenhar(); return;
+      }
+      if (e.target.closest("[data-lista-arquivar-editar]")) {
+        const l = listasTarefas();
+        const item = l.find(x => x.id === id); if (!item) return;
+        item.arquivada = !item.arquivada; salvarListas(l);
+        if (item.arquivada && tarefaListaFiltro === id) { tarefaListaFiltro = "todas"; salvarEstadoRotina(); }
+        fecharSubPopup(); toast(item.arquivada ? "Lista arquivada." : "Lista desarquivada.", item.nome);
+        aposFecharSubPopup(abrirListas); return;
+      }
+      if (e.target.closest("[data-lista-apagar-editar]")) {
+        apagarListaComDestino(id); return;
+      }
+      if (!e.target.closest("[data-sub-pronto]")) return;
+      if (!padrao) {
+        const nome = caixa.querySelector("#l-editar-nome").value.trim();
+        if (!nome) { toast("Informe o nome."); return; }
+        if (listasTarefas().some(l => l.id !== id && normalizarBusca(l.nome) === normalizarBusca(nome))) {
+          toast("Já existe uma lista com esse nome.", nome); return;
+        }
+        const l = listasTarefas();
+        const item = l.find(x => x.id === id);
+        if (item) { item.nome = nome; item.cor = cor; }
+        salvarListas(l); toast("Lista salva.", nome);
+      }
+      fecharSubPopup(); aposFecharSubPopup(abrirListas);
+    };
+  });
+}
+function apagarListaComDestino(id) {
+  const nome = nomeLista(id);
+  const dentro = tarefas().filter(t => t.lista === id);
+  const qtd = dentro.length;
+  abrirSubPopup("Apagar lista", caixa => {
+    caixa.innerHTML = `
+      <p class="sub-nota">${esc(nome)}${qtd
+        ? " · " + qtd + (qtd === 1 ? " tarefa dentro." : " tarefas dentro.") +
+          " Escolha o destino delas:"
+        : " · nenhuma tarefa dentro."}</p>
+      <div class="sub-opcoes-lista">
+        ${qtd ? `<button type="button" class="sub-opcao-lista" data-apagar-destino="entrada">Mover ${qtd === 1 ? "a tarefa" : "as " + qtd + " tarefas"} pra Entrada e apagar a lista</button>
+        <button type="button" class="sub-opcao-lista perigo" data-apagar-destino="junto">Apagar a lista e ${qtd === 1 ? "a tarefa" : "as " + qtd + " tarefas"} junto</button>`
+        : `<button type="button" class="sub-opcao-lista perigo" data-apagar-destino="entrada">Apagar a lista</button>`}
+        <button type="button" class="sub-opcao-lista" data-apagar-destino="cancelar">Cancelar</button>
+      </div>`;
+    caixa.onclick = e => {
+      const b = e.target.closest("[data-apagar-destino]"); if (!b) return;
+      const destino = b.dataset.apagarDestino;
+      if (destino === "cancelar") { fecharSubPopup(); aposFecharSubPopup(() => editarLista(id)); return; }
+      const snapListas = JSON.stringify(listasTarefas());
+      const snapTarefas = JSON.stringify(tarefas());
+      salvarListas(listasTarefas().filter(l => l.id !== id));
+      if (destino === "junto") {
+        const apagarIds = new Set(dentro.map(t => t.id));
+        salvarTarefas(tarefas()
+          .filter(t => !apagarIds.has(t.id))
+          .map(t => apagarIds.has(t.pai) ? { ...t, pai: "", lista: "entrada" } : t));
+      } else {
+        salvarTarefas(tarefas().map(t => t.lista === id ? { ...t, lista: "entrada" } : t));
+      }
+      if (tarefaListaFiltro === id) { tarefaListaFiltro = "todas"; salvarEstadoRotina(); }
+      fecharSubPopup(); fecharFolha();
+      toast("Lista apagada.", destino === "junto" && qtd
+        ? qtd + (qtd === 1 ? " tarefa apagada junto." : " tarefas apagadas junto.")
+        : qtd ? "Tarefas movidas para Entrada." : nome,
+        { rotulo: "Desfazer", fn: () => {
+          salvarListas(JSON.parse(snapListas));
+          salvarTarefas(JSON.parse(snapTarefas)); telaTarefas();
+        }});
+      aposFecharFolha(telaTarefas);
+    };
+  });
 }
 
 function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = null, pilha = []) {
+  const alvoEscopo = id ? tarefas().find(t => t.id === id) : null;
+  if (ehRecorrenteEditavel(alvoEscopo) && !preset.escopoResolvido) {
+    const dia = ocorrenciaValida(alvoEscopo, preset.ocorrencia)
+      ? preset.ocorrencia : alvoEscopo.data;
+    perguntarEscopoRecorrencia(alvoEscopo, dia, escopo => {
+      const destino = materializarEscopoRecorrencia(id, escopo, dia);
+      if (preset.aoEscopo) preset.aoEscopo(destino);
+      abrirTarefa(destino, { escopoResolvido: true }, aoMudar, aoFechar, pilha);
+    });
+    return;
+  }
   const todas = tarefas();
   let existente = id ? todas.find(t => t.id === id) : null;
-  let t = existente || novaTarefaBase(preset);
+  const { ocorrencia: _occPreset, escopoResolvido: _escPreset,
+    aoEscopo: _aoEscopoPreset, ...presetLimpo } = preset;
+  let t = existente || novaTarefaBase(presetLimpo);
   const proibidas = new Set([t.id, ...descendentesDe(todas, t.id).map(d => d.id)]);
   const maes = ordenarTarefas(todas.filter(x => !proibidas.has(x.id)));
   const rotuloPai = m => "— ".repeat(Math.min(ancestraisDe(todas, m).length, 4)) + m.titulo;
@@ -3412,8 +4012,8 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
     function chipsHTML() {
       const defs = [
         ["data", "Data", estado.data ? capital(fmtData(estado.data)) : "Sem data"],
-        ["hora", "Hora", estado.hora || "Sem hora"],
-        ["fim", "Fim", estado.fim || "—"],
+        ["hora", "Início", estado.hora || "Sem hora"],
+        ["fim", "Fim", estado.fim ? estado.fim + (cruzaMeiaNoite(estado) ? " +1 dia" : "") : "—"],
         ["recorrencia", "Repete", estado.recorrencia === "nenhuma" ? "Não repete"
           : RECORRENCIAS[estado.recorrencia] + (estado.intervalo > 1 ? " · a cada " + estado.intervalo : "")],
         ["lembrete", "Lembretes", (!estado.lembretes.length ? "Sem lembrete"
@@ -3465,7 +4065,9 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         <div class="tf-mes">${dias}</div>`;
     }
     function horaHTML(campo) {
-      return horarioHTML(estado[campo], "Sem " + (campo === "hora" ? "hora" : "fim"), campo);
+      const dur = estado.hora && estado.fim
+        ? `<div class="tf-duracao" data-tf-duracao>Duração ${fmtDuracao(duracaoTarefaMin(estado))}${cruzaMeiaNoite(estado) ? " · termina no dia seguinte" : ""}</div>` : "";
+      return dur + horarioHTML(estado[campo], "Sem " + (campo === "hora" ? "hora" : "fim"), campo);
     }
     function painelHTML() {
       if (painelAberto === "data") return calendarioHTML();
@@ -3562,17 +4164,8 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       });
     }
     function animarAlturaPainel(mudar) {
-      if (semMotion() || painelEl.hidden) { mudar(); return; }
-      const antes = painelEl.offsetHeight;
-      mudar();
-      const depois = painelEl.offsetHeight;
-      if (antes === depois) return;
-      painelEl.style.height = antes + "px"; painelEl.style.overflow = "hidden";
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        painelEl.style.transition = "height .3s var(--saida)";
-        painelEl.style.height = depois + "px";
-        setTimeout(() => { painelEl.style.height = ""; painelEl.style.overflow = ""; painelEl.style.transition = ""; }, 340);
-      }));
+      if (painelEl.hidden) { mudar(); return; }
+      flipVizinhos(painelEl, mudar, 300);
     }
     function atualizarPainelVivo() {
       painelEl.querySelectorAll("[data-campo]").forEach(b =>
@@ -3595,19 +4188,11 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         painelAberto = ""; atualizarChips(); desenhar(); return true;
       } : null;
       if (!painelAberto) {
-        if (painelRenderizado !== null && !painelEl.hidden && !semMotion()) {
-          const inner = painelEl.querySelector(".tf-painel-inner");
-          if (inner) inner.classList.add("saindo");
-          const altura = painelEl.offsetHeight;
-          painelEl.style.height = altura + "px"; painelEl.style.overflow = "hidden";
-          requestAnimationFrame(() => requestAnimationFrame(() => {
-            painelEl.style.transition = "height .28s var(--saida)";
-            painelEl.style.height = "0px";
-          }));
-          setTimeout(() => {
-            if (!painelAberto) { painelEl.hidden = true; painelEl.innerHTML = ""; }
-            painelEl.style.height = ""; painelEl.style.overflow = ""; painelEl.style.transition = "";
-          }, 300);
+        if (painelRenderizado !== null && !painelEl.hidden) {
+          /* fecha de uma vez; o que está embaixo sobe em FLIP */
+          flipVizinhos(painelEl, () => {
+            painelEl.hidden = true; painelEl.innerHTML = "";
+          }, 260, false);
         } else { painelEl.hidden = true; painelEl.innerHTML = ""; }
         painelRenderizado = null;
         return;
@@ -3631,17 +4216,8 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
             behavior: "auto", block: "start" }));
         }
       };
-      if (primeiraAbertura && !semMotion()) {
-        painelEl.hidden = false; painelEl.innerHTML = "";
-        painelEl.style.height = "0px"; painelEl.style.overflow = "hidden";
-        montar();
-        const alvo = painelEl.scrollHeight;
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          painelEl.style.transition = "height .32s var(--saida)";
-          painelEl.style.height = alvo + "px";
-          setTimeout(() => { painelEl.style.height = ""; painelEl.style.overflow = ""; painelEl.style.transition = ""; }, 360);
-        }));
-      } else animarAlturaPainel(montar);
+      if (primeiraAbertura) flipVizinhos(painelEl, montar, 320);
+      else animarAlturaPainel(montar);
     }
     function trocarMesFormulario(dir) {
       const [a, m] = mesVisivel.split("-").map(Number);
@@ -3748,7 +4324,9 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         recorrenciaFim: estado.recorrencia === "nenhuma" ? "" : estado.recorrenciaFim,
         recorrenciaRestantes: estado.recorrencia === "nenhuma" ? 0 : estado.recorrenciaRestantes,
         diaAncora: ["mensal", "anual"].includes(estado.recorrencia) && estado.data
-          ? Number(estado.data.slice(8, 10)) : 0,
+          ? (existente && existente.data === estado.data &&
+             existente.recorrencia === estado.recorrencia && Number(existente.diaAncora)
+             ? Number(existente.diaAncora) : Number(estado.data.slice(8, 10))) : 0,
         lembretes: estado.lembretes, persistente: estado.persistente,
         lembrete: estado.lembretes.length ? String(estado.lembretes[0]) : "",
         checklist: estado.checklist.map(c => ({ texto: c.texto.trim(), feito: c.feito })).filter(c => c.texto)
@@ -3761,6 +4339,13 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       const lista = tarefas();
       if (dados.pai && (dados.pai === t.id || descendentesDe(lista, t.id).some(d => d.id === dados.pai))) dados.pai = "";
       let atual = lista.find(x => x.id === t.id);
+      if (atual && existente && dados.data && dados.data !== existente.data &&
+          Array.isArray(atual.ocorrenciasExcluidas) &&
+          atual.ocorrenciasExcluidas.includes(dados.data)) {
+        atual.ocorrenciasExcluidas =
+          atual.ocorrenciasExcluidas.filter(d => d !== dados.data);
+        if (!atual.ocorrenciasExcluidas.length) delete atual.ocorrenciasExcluidas;
+      }
       if (atual) Object.assign(atual, dados);
       else { atual = novaTarefaBase({ ...dados, id: t.id }); lista.push(atual); }
       existente = atual; t = atual; id = atual.id;
@@ -3799,7 +4384,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       const novaPilha = indice >= 0 ? pilha.slice(0, indice) : [];
       const scroll = indice >= 0 ? pilha[indice].scroll : 0;
       vibrar("leve");
-      abrirTarefa(destinoId, {}, aoMudar, aoFechar, novaPilha);
+      abrirTarefa(destinoId, { escopoResolvido: true }, aoMudar, aoFechar, novaPilha);
       requestAnimationFrame(() => requestAnimationFrame(() => { folha.scrollTop = scroll || 0; }));
     }
     voltarArvoreTarefa = pilha.length ? () => {
@@ -3830,7 +4415,10 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
           const campo = caixa.querySelector("#sub-lista-nome");
           const nome = campo.value.trim();
           if (!nome) { toast("Informe o nome."); return; }
-          const l = listasTarefas(); const nova = { id: uid(), nome };
+          const l = listasTarefas();
+          const usadasNova = new Set(l.map(x => x.cor));
+          const nova = { id: uid(), nome,
+            cor: CORES_LISTA.find(c => !usadasNova.has(c)) || CORES_LISTA[0] };
           l.push(nova); salvarListas(l); estado.lista = nova.id;
           const grupo = caixa.querySelector(".sub-grupo");
           caixa.querySelectorAll("[data-sub-lista]").forEach(b => b.classList.remove("on"));
@@ -3998,7 +4586,8 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
       };
     });
     const abrirSubMais = () => abrirSubPopup("Mais", caixa => {
-      const itens = [["fim", "Fim", estado.fim || "Sem fim"],
+      const itens = [["fim", "Fim", estado.fim ? estado.fim + (cruzaMeiaNoite(estado) ? " (+1 dia)" : "") +
+          (estado.hora ? " · " + fmtDuracao(duracaoTarefaMin(estado)) : "") : "Sem fim"],
         ["recorrencia", "Repete", estado.recorrencia === "nenhuma" ? "Não repete" : RECORRENCIAS[estado.recorrencia]],
         ["prioridade", "Prioridade", PRIORIDADES[estado.prioridade]]];
       caixa.innerHTML = itens.map(([k, n, v]) =>
@@ -4260,6 +4849,7 @@ function abrirTarefa(id = "", preset = {}, aoMudar = telaTarefas, aoFechar = nul
         const copiar = (orig, paiNovo) => {
           const novoId = uid(); mapaIds.set(orig.id, novoId);
           lista.push(novaTarefaBase({ ...orig, id: novoId, pai: paiNovo,
+            serieId: "", ocorrenciaDe: "", ocorrenciaOriginal: "", serieDesde: "",
             titulo: orig.id === id ? orig.titulo + " (cópia)" : orig.titulo,
             feito: false, feitoEm: "", lembreteDisparado: "", lembretesDisparados: [],
             ordem: Date.now() + mapaIds.size,
@@ -4317,8 +4907,10 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
     const prog = progressoSubtarefas(todas, t);
     const pct = prog.total ? Math.round(prog.feitas / prog.total * 100) : 0;
     const recolhidas = tarefasRecolhidas();
+    const dataExibida = ocorrenciaValida(t, opcoes.ocorrencia) ? opcoes.ocorrencia : t.data;
+    const ocorrenciaFutura = dataExibida !== t.data && dataExibida > diaChave();
     const chips = [{ texto: nomeLista(t.lista) },
-      { texto: fmtData(t.data) + (t.hora ? " · " + t.hora + (t.fim ? "–" + t.fim : "") : "") }];
+      { texto: fmtData(dataExibida) + (t.hora ? " · " + rotuloHorarioTarefa(t, true) : "") }];
     if (t.prioridade !== "nenhuma")
       chips.push({ texto: PRIORIDADES[t.prioridade], classe: "det-chip-pri-" + t.prioridade });
     if (t.recorrencia !== "nenhuma")
@@ -4377,33 +4969,32 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
     const barra = folhaConteudo.querySelector("[data-progresso-alvo]");
     if (barra) requestAnimationFrame(() => requestAnimationFrame(() =>
       barra.style.transform = `scaleX(${barra.dataset.progressoAlvo})`));
-    if (alturaAntes && !semMotion()) {
-      const depois = folhaConteudo.offsetHeight;
-      if (Math.abs(depois - alturaAntes) > 2) {
-        folhaConteudo.style.height = alturaAntes + "px";
-        folhaConteudo.style.overflow = "hidden";
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          folhaConteudo.style.transition = "height .3s var(--saida)";
-          folhaConteudo.style.height = depois + "px";
-          setTimeout(() => { folhaConteudo.style.height = ""; folhaConteudo.style.overflow = ""; folhaConteudo.style.transition = ""; }, 340);
-        }));
-      }
+    if (alturaAntes && !semMotion() && folhaConteudo.animate &&
+        Math.abs(folhaConteudo.offsetHeight - alturaAntes) > 2) {
+      /* v141: troca de nível sem animar height — fade/deslize curto */
+      folhaConteudo.animate(
+        [{ opacity: .45, transform: "translate3d(0,6px,0)" },
+         { opacity: 1, transform: "translate3d(0,0,0)" }],
+        { duration: 300, easing: "cubic-bezier(.22,1,.36,1)" });
     }
     primeira = false;
     const editarTarefa = () => {
+      let destinoId = id;
       const voltar = () => {
         if (aoMudar) aoMudar();
-        if (tarefas().some(x => x.id === id)) abrirDetalheTarefa(id, aoMudar, { troca: true });
+        if (tarefas().some(x => x.id === destinoId))
+          abrirDetalheTarefa(destinoId, aoMudar, { troca: true });
       };
-      abrirTarefa(id, {}, voltar, voltar);
+      abrirTarefa(id, { ocorrencia: dataExibida,
+        aoEscopo: novoId => { destinoId = novoId; } }, voltar, voltar);
     };
     folha.scrollTop = scrollAntes;
     $("#det-mais").addEventListener("click", () => {
       abrirSubPopup("Tarefa", caixa => {
         caixa.innerHTML = subLinhasHTML([
           ["Lista", nomeLista(t.lista)],
-          ["Data", fmtData(t.data) || "Sem data"],
-          ["Hora", t.hora ? t.hora + (t.fim ? "–" + t.fim : "") : "Sem hora"],
+          ["Data", fmtData(dataExibida) || "Sem data"],
+          ["Horário", t.hora ? rotuloHorarioTarefa(t, true) : "Sem hora"],
           ["Prioridade", PRIORIDADES[t.prioridade]],
           ["Repete", t.recorrencia === "nenhuma" ? "Não repete" : RECORRENCIAS[t.recorrencia]],
           ["Lembretes", lems.length
@@ -4412,14 +5003,15 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
           ["Subtarefas", prog.total ? prog.feitas + " de " + prog.total : "Nenhuma"]
         ]) +
         `<div class="sub-opcoes-lista">
+          ${ocorrenciaFutura ? "" : `
           <button type="button" class="sub-opcao-lista" data-det-acao="adiar-amanha">Adiar pra amanhã</button>
           <button type="button" class="sub-opcao-lista" data-det-acao="adiar-7">Adiar 7 dias</button>
-          <button type="button" class="sub-opcao-lista" data-det-acao="adiar-sem">Tirar a data</button>
+          <button type="button" class="sub-opcao-lista" data-det-acao="adiar-sem">Tirar a data</button>`}
           ${t.recorrencia && t.recorrencia !== "nenhuma" ? `<button type="button" class="sub-opcao-lista" data-det-acao="pular">Pular esta ocorrência</button>` : ""}
           <button type="button" class="sub-opcao-lista" data-det-acao="subir">Mover pra cima</button>
           <button type="button" class="sub-opcao-lista" data-det-acao="descer">Mover pra baixo</button>
           <button type="button" class="sub-opcao-lista" data-det-acao="modelo">Salvar como modelo</button>
-          <button type="button" class="sub-opcao-lista" data-det-acao="apagar">Apagar tarefa</button>
+          ${ocorrenciaFutura ? "" : `<button type="button" class="sub-opcao-lista" data-det-acao="apagar">Apagar tarefa</button>`}
         </div>
         <button type="button" class="salvar dock-data-pronto" data-det-editar>Editar tarefa</button>`;
         caixa.onclick = e => {
@@ -4437,7 +5029,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
             if (tipo === "adiar-amanha") adiarTarefa(id, "amanha", voltar);
             else if (tipo === "adiar-7") adiarTarefa(id, "+7", voltar);
             else if (tipo === "adiar-sem") adiarTarefa(id, "sem", voltar);
-            else if (tipo === "pular") pularOcorrencia(id, voltar);
+            else if (tipo === "pular") pularOcorrencia(id, voltar, dataExibida);
             else if (tipo === "modelo") salvarModeloTarefa(id);
             else if (tipo === "subir" || tipo === "descer") {
               const lista = tarefas();
@@ -4462,7 +5054,10 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
         };
       });
     });
-    $("#det-concluir").addEventListener("click", ev => concluirTarefa(id, null, ev.currentTarget, () => { desenhar(); adiarPagina(); }));
+    $("#det-concluir").addEventListener("click", ev => {
+      if (ocorrenciaFutura) { concluirOcorrencia(id, dataExibida, () => { desenhar(); adiarPagina(); }); return; }
+      concluirTarefa(id, null, ev.currentTarget, () => { desenhar(); adiarPagina(); });
+    });
     folhaConteudo.querySelectorAll("[data-det-marcar]").forEach(b => b.addEventListener("click", () => {
       concluirTarefa(b.dataset.detMarcar, null, b, () => { desenhar(); adiarPagina(); });
     }));
@@ -4496,7 +5091,7 @@ function abrirDetalheTarefa(id, aoMudar = telaTarefas, opcoes = {}) {
       b.setAttribute("aria-label",
         (b.getAttribute("aria-label") || "")
           .replace(/^(Expandir|Recolher)/, abrindo ? "Recolher" : "Expandir"));
-      arvore.classList.toggle("fechada", !abrindo);
+      alternarArvoreFlip(arvore, abrindo);
     }));
     folhaConteudo.querySelectorAll("[data-det-check]").forEach(b => b.addEventListener("click", () => {
       const lista = tarefas();
@@ -4590,7 +5185,7 @@ function telaCalendario(opcoes = {}) {
     <div class="cal-dia ${chave === hoje ? "hoje" : ""}">
       <div class="cal-dia-topo"><span>${esc(fmtData(chave))}</span>
       <button data-nova-dia="${chave}" aria-label="Nova tarefa em ${esc(fmtData(chave))}">+</button></div>
-      ${doDia.length ? doDia.map((t, i) => itemTarefaHTML(t, i, todas)).join("") : `<div class="cal-vazio">—</div>`}
+      ${doDia.length ? doDia.map((t, i) => itemTarefaHTML(t, i, todas, 0, { ocorrencia: chave })).join("") : `<div class="cal-vazio">—</div>`}
       ${habitosDia.length ? `<div class="cal-habitos">${habitosDia.map(h =>
         `<button type="button" data-cal-habito="${h.id}|${chave}" class="${habitoFeitoNoDia(h, chave) ? "feito" : ""}" aria-label="Marcar ${esc(h.nome)} em ${esc(fmtData(chave))}">${habitoFeitoNoDia(h, chave) ? "✓ " : habitoPulado(h, chave) ? "– " : "○ "}${esc(h.nome)}${habitoPulado(h, chave) ? " · pulado" : ""}</button>`).join("")}</div>` : ""}
       ${journalDia.length ? `<div class="cal-journal">${journalDia.map(e =>
@@ -4635,13 +5230,17 @@ function telaCalendario(opcoes = {}) {
       <div class="cal-mes-grade">
         ${celulas.map(chave => {
           const d = dataDe(chave);
-          const pendentes = (mapaDia.get(chave) || []).length;
+          const doDiaMes = mapaDia.get(chave) || [];
+          const pendentes = doDiaMes.length;
           const habito = hs.some(h => habitoFeitoNoDia(h, chave));
           const pontos = Math.min(pendentes, 3);
+          const pontosHTML = doDiaMes.slice(0, pontos).map((t, i) =>
+            chave < hoje && i === 0 ? '<i class="atrasada"></i>'
+            : corLista(t.lista) ? `<i style="background:${corLista(t.lista)}"></i>` : "<i></i>").join("");
           return `<button class="cal-mes-dia ${d.getMonth() !== mes ? "fora" : ""} ${chave === hoje ? "hoje" : ""} ${chave === calDiaSelecionado ? "selecionado" : ""}"
             data-dia-mes="${chave}" aria-label="${esc(fmtData(chave))}${pendentes ? `, ${pendentes} tarefa${pendentes > 1 ? "s" : ""}` : ""}">
             <span class="cal-mes-numero">${d.getDate()}</span>
-            <span class="cal-mes-pontos" aria-hidden="true">${chave < hoje && pendentes ? '<i class="atrasada"></i>' + "<i></i>".repeat(Math.max(0, pontos - 1)) : "<i></i>".repeat(pontos)}${!pontos && habito ? '<i class="habito"></i>' : ""}</span>
+            <span class="cal-mes-pontos" aria-hidden="true">${pontosHTML}${!pontos && habito ? '<i class="habito"></i>' : ""}</span>
           </button>`;
         }).join("")}
       </div>
@@ -4672,8 +5271,11 @@ function telaCalendario(opcoes = {}) {
   app.querySelectorAll("[data-cal-habito]").forEach(b => b.addEventListener("click", () => {
     const [hid, chave] = b.dataset.calHabito.split("|");
     const lista = habitos(); const h = lista.find(x => x.id === hid); if (!h) return;
-    if (h.metaQtd > 1 || h.unidade) somarHabitoDia(h, chave, passoHabito(h));
-    else alternarHabitoDia(h, chave);
+    if (habitoQuantitativo(h)) {
+      abrirRegistroHabito(h, chave, () => telaCalendario({ manterScroll: true }), chave !== diaChave());
+      return;
+    }
+    alternarHabitoDia(h, chave);
     salvarHabitos(lista); vibrar("sucesso");
     telaCalendario({ manterScroll: true });
   }));
@@ -4719,13 +5321,13 @@ function habitos() {
     (Array.isArray(h.feitos) ? h.feitos : []).forEach(d => { if (!(d in registros)) registros[d] = 1; });
     const norm = Object.assign({
       id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5, 6, 0],
-      vezesSemana: 3, metaQtd: 1, passoQtd: 0, unidade: "", lembrete: "", lembretes: [], arquivado: false, criado: diaChave()
+      vezesSemana: 3, metaQtd: 1, unidade: "", lembrete: "", lembretes: [], arquivado: false, criado: diaChave()
     }, h, { registros });
     norm.dias = (Array.isArray(norm.dias) ? norm.dias : [1,2,3,4,5,6,0])
       .map(Number).filter(d => d >= 0 && d <= 6);
     if (!["diaria","dias","vezes"].includes(norm.freqTipo)) norm.freqTipo = "diaria";
     norm.metaQtd = numHabito(norm.metaQtd) || 1;
-    norm.passoQtd = numHabito(norm.passoQtd);
+    delete norm.passoQtd; /* migração v141: conceito removido */
     for (const dia of Object.keys(registros)) {
       const n = numHabito(registros[dia]);
       if (n > 0) registros[dia] = n; else delete registros[dia];
@@ -4740,7 +5342,7 @@ function habitos() {
     return norm;
   });
 }
-function salvarHabitos(l) { store.set("habitos", l.map(({ feitos, ...resto }) => resto)); agendarAlarmesNativos(); }
+function salvarHabitos(l) { store.set("habitos", l.map(({ feitos, passoQtd, ...resto }) => resto)); agendarAlarmesNativos(); }
 function habitoAgendado(h, chave) {
   if (h.freqTipo === "diaria") return true;
   if (h.freqTipo === "dias") return (h.dias || []).includes(dataDe(chave).getDay());
@@ -4780,18 +5382,10 @@ function fmtQtd(n) {
   const v = Number(n) || 0;
   return String(Math.round(v * 1000) / 1000).replace(".", ","); /* 3000, 1250, 2,5 */
 }
-function passoSugerido(meta) {
-  const m = Number(meta) || 1;
-  if (m <= 1) return 1;
-  const alvo = m / 12, pot = Math.pow(10, Math.floor(Math.log10(alvo)));
-  const candidatos = [1, 2, 2.5, 5, 10].map(x => x * pot);
-  return candidatos.reduce((melhor, c) =>
-    Math.abs(Math.log(c / alvo)) < Math.abs(Math.log(melhor / alvo)) ? c : melhor);
-}
-function passoHabito(h) {
-  const p = numHabito(h && h.passoQtd);
-  return p > 0 ? p : passoSugerido(h ? h.metaQtd : 1);
-}
+/* v141: sem passo fixo/personalizado. Tocar concluir/preencher
+   abre o campo "quantas unidades fez" e o valor exato digitado é o
+   total do dia. Unidade personalizada e histórico ficam. */
+function habitoQuantitativo(h) { return !!(h && (h.metaQtd > 1 || h.unidade)); }
 function somarHabitoDia(h, chave, delta) {
   if (!Array.isArray(h.pulados)) h.pulados = [];
   h.pulados = h.pulados.filter(d => d !== chave);
@@ -4800,7 +5394,7 @@ function somarHabitoDia(h, chave, delta) {
   if (!h.registros[chave]) delete h.registros[chave];
 }
 /* teclado próprio de quantidade (molde do teclado de valor, sem R$):
-   digita a meta/passo/registro, vírgula decimal, sem teto. Unidade
+   digita a meta/registro, vírgula decimal, sem teto. Unidade
    livre com grafia dele: chips sugerem, campo aceita qualquer texto,
    nada é normalizado nem convertido. */
 function abrirTecladoQuantidade(op) {
@@ -4816,8 +5410,6 @@ function abrirTecladoQuantidade(op) {
         <div class="qtd-visor"><span data-qtd-visor>${esc(texto || "0")}</span>${unidade ? `<small>${esc(unidade)}</small>` : ""}</div>
         ${op.modos ? `<div class="tf-opcoes qtd-modos">${[["somar", "Somar"], ["total", "Total"]].map(([v, r]) =>
           `<button type="button" class="tf-opcao ${modo === v ? "on" : ""}" data-qtd-modo="${v}">${r}</button>`).join("")}</div>` : ""}
-        ${op.chips && op.chips.length ? `<div class="tf-opcoes qtd-chips">${op.chips.map(c =>
-          `<button type="button" class="tf-opcao" data-qtd-chip="${c}">+${fmtQtd(c)}</button>`).join("")}</div>` : ""}
         ${op.editarUnidade ? `
         <div class="tf-opcoes qtd-unidades">${unidades.map(u =>
           `<button type="button" class="tf-opcao ${unidade === u ? "on" : ""}" data-qtd-unidade="${esc(u)}">${esc(u)}</button>`).join("")}</div>
@@ -4853,13 +5445,6 @@ function abrirTecladoQuantidade(op) {
         if (visor) { visor.textContent = texto || "0"; pulso(visor); }
         vibrar("tecla"); return;
       }
-      const chip = e.target.closest("[data-qtd-chip]");
-      if (chip) {
-        const base = modo === "total" ? 0 : (parseFloat(texto.replace(/\./g, "").replace(",", ".")) || 0);
-        texto = fmtQtd(base + Number(chip.dataset.qtdChip));
-        intocado = false;
-        desenhar(); vibrar("leve"); return;
-      }
       const m = e.target.closest("[data-qtd-modo]");
       if (m) { modo = m.dataset.qtdModo; desenhar(); vibrar("leve"); return; }
       const u = e.target.closest("[data-qtd-unidade]");
@@ -4874,13 +5459,14 @@ function abrirTecladoQuantidade(op) {
     };
   });
 }
-/* registro de um dia (hoje ou histórico): Somar | Total, chips da
-   meta, passar da meta registra; histórico ganha Pulado/Limpar */
+/* registro de um dia (hoje ou histórico): só o campo de quantas
+   unidades fez, teclado do app, valor exato vira o total do dia
+   (pré-preenchido com o atual; digitar substitui). Sem incremento
+   preset. Histórico ganha Pulado/Limpar. */
 function abrirRegistroHabito(h, chave, aoMudar, historico = false) {
-  const passo = passoHabito(h);
   abrirTecladoQuantidade({
-    titulo: h.nome, valor: 0, unidade: h.unidade || "", modo: "somar", modos: true,
-    chips: [...new Set([passo, passo * 2, passo * 4])],
+    titulo: "Quantas unidades fez?", valor: numHabito(h.registros && h.registros[chave]),
+    unidade: h.unidade || "",
     acoesExtra: historico ? [["pulado", "Pulado"], ["limpar", "Limpar"]] : null,
     aoExtra: acao => {
       const l = habitos(); const atual = l.find(x => x.id === h.id); if (!atual) return;
@@ -4890,14 +5476,12 @@ function abrirRegistroHabito(h, chave, aoMudar, historico = false) {
       } else { atual.pulados = atual.pulados.filter(d => d !== chave); delete atual.registros[chave]; }
       salvarHabitos(l); vibrar("leve"); if (aoMudar) aoMudar();
     },
-    aoConfirmar: (valor, _u, modo) => {
+    aoConfirmar: valor => {
       const l = habitos(); const atual = l.find(x => x.id === h.id); if (!atual) return;
-      if (modo === "total") {
-        if (!Array.isArray(atual.pulados)) atual.pulados = [];
-        atual.pulados = atual.pulados.filter(d => d !== chave);
-        const total = numHabito(valor);
-        if (total > 0) atual.registros[chave] = total; else delete atual.registros[chave];
-      } else somarHabitoDia(atual, chave, valor);
+      if (!Array.isArray(atual.pulados)) atual.pulados = [];
+      atual.pulados = atual.pulados.filter(d => d !== chave);
+      const total = numHabito(valor);
+      if (total > 0) atual.registros[chave] = total; else delete atual.registros[chave];
       salvarHabitos(l); vibrar("sucesso"); if (aoMudar) aoMudar();
     }
   });
@@ -5036,7 +5620,7 @@ function telaHabitos() {
           <span class="nome">${esc(h.nome)}</span>
           <span class="quando" data-habito-detalhe>${detalheHabitoHTML(h, hoje, inicio)}</span>
         </button>
-        ${h.metaQtd > 1 || h.unidade ? `<button class="habito-mais" data-habito-mais="${esc(h.id)}" aria-label="Somar ${fmtQtd(passoHabito(h))}${h.unidade ? " " + esc(h.unidade) : ""} em ${esc(h.nome)}">+${fmtQtd(passoHabito(h))}</button>` : ""}
+        ${h.metaQtd > 1 || h.unidade ? `<button class="habito-mais" data-habito-mais="${esc(h.id)}" aria-label="Preencher quantas unidades fez em ${esc(h.nome)}">Preencher</button>` : ""}
         <button class="habito-pular" data-habito-pular="${esc(h.id)}" aria-label="${habitoPulado(h, hoje) ? "Desfazer pulo de" : "Pular"} ${esc(h.nome)} hoje">${habitoPulado(h, hoje) ? "pulado" : "pular"}</button>
       </div>`;
     }).join("")}</div>`
@@ -5073,9 +5657,12 @@ function telaHabitos() {
     fn(h); salvarHabitos(l); vibrar("sucesso");
     atualizarItem(botao, h, seqAntes, qtdAntes);
   };
-  app.querySelectorAll("[data-habito-marcar]").forEach(b => b.addEventListener("click", () =>
-    mexer(b, b.dataset.habitoMarcar, h => (h.metaQtd > 1 || h.unidade)
-      ? somarHabitoDia(h, hoje, passoHabito(h)) : alternarHabitoHoje(h))));
+  app.querySelectorAll("[data-habito-marcar]").forEach(b => b.addEventListener("click", () => {
+    const h = habitos().find(x => x.id === b.dataset.habitoMarcar);
+    if (!h) return;
+    if (habitoQuantitativo(h)) abrirRegistroHabito(h, hoje, telaHabitos);
+    else mexer(b, h.id, x => alternarHabitoHoje(x));
+  }));
   app.querySelectorAll("[data-habito-pular]").forEach(b => b.addEventListener("click", () => {
     const l = habitos(); const h = l.find(x => x.id === b.dataset.habitoPular); if (!h) return;
     if (!Array.isArray(h.pulados)) h.pulados = [];
@@ -5083,9 +5670,11 @@ function telaHabitos() {
     else h.pulados.push(hoje);
     salvarHabitos(l); vibrar("leve"); telaHabitos();
   }));
-  app.querySelectorAll("[data-habito-mais]").forEach(b => b.addEventListener("click", () =>
-    mexer(b, b.dataset.habitoMais, h => somarHabitoDia(h, hoje, passoHabito(h)))));
-  /* delegação no item: o detalhe é redesenhado a cada +passo */
+  app.querySelectorAll("[data-habito-mais]").forEach(b => b.addEventListener("click", () => {
+    const h = habitos().find(x => x.id === b.dataset.habitoMais);
+    if (h) abrirRegistroHabito(h, hoje, telaHabitos);
+  }));
+  /* delegação no item: tocar no registro abre o campo de unidades */
   app.querySelectorAll(".habito-item").forEach(item => item.addEventListener("click", e => {
     const el = e.target.closest("[data-habito-registro]");
     if (!el) return;
@@ -5099,15 +5688,13 @@ function telaHabitos() {
 }
 function abrirHabito(id = "", aoMudar = telaHabitos) {
   const existente = id ? habitos().find(h => h.id === id) : null;
-  const h = existente || { id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5, 6, 0], vezesSemana: 3, metaQtd: 1, passoQtd: 0, unidade: "", lembrete: "", registros: {}, arquivado: false, criado: diaChave() };
+  const h = existente || { id: uid(), nome: "", freqTipo: "diaria", dias: [1, 2, 3, 4, 5, 6, 0], vezesSemana: 3, metaQtd: 1, unidade: "", lembrete: "", registros: {}, arquivado: false, criado: diaChave() };
   const nomesDias = [[1, "seg"], [2, "ter"], [3, "qua"], [4, "qui"], [5, "sex"], [6, "sáb"], [0, "dom"]];
   let lembretesH = lembretesHabito(h);
   let horaNova = "08:00";
   let vezesH = Math.min(7, Math.max(1, Number(h.vezesSemana) || 3));
   let metaH = Math.max(0, Number(h.metaQtd) || 1);
   let unidadeH = h.unidade || "";
-  let passoH = Number(h.passoQtd) > 0 ? Number(h.passoQtd) : passoSugerido(metaH);
-  let passoEditado = Number(h.passoQtd) > 0;
   const ultimos28 = Array.from({ length: 28 }, (_, i) => somarDias(diaChave(), i - 27));
   const totalFeitos = Object.keys(h.registros).filter(d => habitoFeitoNoDia(h, d)).length;
   abrirFolha(`
@@ -5133,7 +5720,6 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         <strong id="h-vezes-valor">${vezesH}</strong>
         <button type="button" data-h-step="vezes|1" aria-label="Aumentar">+</button></div></div>
       <button type="button" class="dock-linha h-meta-linha" id="h-meta"><span>Meta</span><strong id="h-meta-valor"></strong></button>
-      <button type="button" class="dock-linha h-passo-linha" id="h-passo"><span>Passo</span><strong id="h-passo-valor"></strong></button>
       <div class="h-unidade-bloco"><label for="h-unidade">Unidade</label><input id="h-unidade" autocomplete="off" aria-label="Unidade personalizada" value="${esc(h.unidade)}"></div>
       <div class="h-lembretes-bloco"><label>Lembretes</label>
         <div id="h-lembretes"></div>
@@ -5187,9 +5773,8 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
     };
     sincronizarFreqH();
     const sincronizarMetaH = () => {
-      const m = $("#h-meta-valor"), ps = $("#h-passo-valor");
+      const m = $("#h-meta-valor");
       if (m) m.textContent = fmtQtd(metaH) + (unidadeH ? " " + unidadeH : "");
-      if (ps) ps.textContent = "+" + fmtQtd(passoH) + (unidadeH ? " " + unidadeH : "");
       const campoU = $("#h-unidade");
       if (campoU && campoU.value !== unidadeH) campoU.value = unidadeH;
     };
@@ -5200,66 +5785,9 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
       unidadesUsadas: habitos().map(x => x.unidade).filter(Boolean),
       aoConfirmar: (valor, unidade) => {
         metaH = numHabito(valor); unidadeH = unidade;
-        if (!passoEditado) passoH = passoSugerido(metaH);
         vibrar("leve"); sincronizarMetaH();
       }
     }));
-    $("#h-passo").addEventListener("click", () => abrirTecladoQuantidade({
-      titulo: "Passo", valor: passoH, unidade: unidadeH,
-      aoConfirmar: valor => {
-        if (numHabito(valor) > 0) { passoH = numHabito(valor); passoEditado = true; }
-        vibrar("leve"); sincronizarMetaH();
-      }
-    }));
-    $("#h-dock-freq").addEventListener("click", () => {
-      abrirSubPopup("Frequência", caixa => {
-        const v0 = $("#h-freq").value;
-        caixa.innerHTML = subGrupoHTML(
-            [["diaria", "Todo dia"], ["dias", "Dias da semana"], ["vezes", "Vezes por semana"]],
-            v0, "sub-freq") +
-          `<div data-freq-secao="dias" ${v0 === "dias" ? "" : "hidden"}>${subRotuloHTML("Dias")}
-            <div class="capsulas dias-semana sub-dias">${nomesDias.map(([d, r]) =>
-              `<button type="button" data-sub-dia-semana="${d}" class="${folhaConteudo.querySelector(`[data-dia-semana="${d}"]`)?.classList.contains("on") ? "on" : ""}">${r}</button>`).join("")}</div></div>
-           <div data-freq-secao="vezes" ${v0 === "vezes" ? "" : "hidden"}>${subRotuloHTML("Vezes por semana")}
-            <div class="ft-sub-passo"><button type="button" data-sub-vezes="-1" aria-label="Menos">−</button>
-             <strong data-sub-vezes-valor>${vezesH}x</strong>
-             <button type="button" data-sub-vezes="1" aria-label="Mais">+</button></div></div>
-           <div data-freq-secao="diaria" ${v0 === "diaria" ? "" : "hidden"}>${""}</div>` +
-          subProntoHTML();
-        caixa.onclick = e => {
-          const op = e.target.closest("[data-sub-freq]");
-          if (op) {
-            const campo = $("#h-freq");
-            campo.value = op.dataset.subFreq;
-            campo.dispatchEvent(new Event("change", { bubbles: true }));
-            const botao = folhaConteudo.querySelector('[data-seletor="h-freq"] .seletor-texto');
-            if (botao) botao.textContent = op.textContent;
-            caixa.querySelectorAll("[data-sub-freq]").forEach(b =>
-              b.classList.toggle("on", b === op));
-            caixa.querySelectorAll("[data-freq-secao]").forEach(sec =>
-              mostrarBloco(sec, sec.dataset.freqSecao === op.dataset.subFreq));
-            vibrar("leve"); sincronizarFreqH(); return;
-          }
-          const dia = e.target.closest("[data-sub-dia-semana]");
-          if (dia) {
-            const original = folhaConteudo.querySelector(
-              `[data-dia-semana="${dia.dataset.subDiaSemana}"]`);
-            if (original) original.classList.toggle("on");
-            dia.classList.toggle("on");
-            vibrar("leve"); sincronizarFreqH(); return;
-          }
-          const passo = e.target.closest("[data-sub-vezes]");
-          if (passo) {
-            vezesH = Math.min(7, Math.max(1, vezesH + Number(passo.dataset.subVezes)));
-            $("#h-vezes-valor").textContent = vezesH;
-            const forte = caixa.querySelector("[data-sub-vezes-valor]");
-            if (forte) { forte.textContent = vezesH + "x"; pulso(forte); }
-            vibrar("leve"); sincronizarFreqH(); return;
-          }
-          if (e.target.closest("[data-sub-pronto]")) { vibrar("leve"); fecharSubPopup(); }
-        };
-      });
-    });
     $("#h-dock-lembrete").addEventListener("click", () => {
       abrirSubPopup("Lembretes", caixa => {
         caixa.innerHTML = `<div data-sub-lemb-ativos></div>` +
@@ -5401,7 +5929,6 @@ function abrirHabito(id = "", aoMudar = telaHabitos) {
         nome, freqTipo: $("#h-freq").value,
         dias: [...folhaConteudo.querySelectorAll("[data-dia-semana].on")].map(b => Number(b.dataset.diaSemana)),
         vezesSemana: vezesH, metaQtd: metaH > 0 ? metaH : 1,
-        passoQtd: passoEditado ? passoH : 0,
         unidade: unidadeH.trim(),
         lembretes: lembretesH, lembrete: lembretesH[0] || "",
         lembretesDisparados: existente
@@ -5531,7 +6058,7 @@ function montarLembretesAgendados() {
       lems.forEach(m => {
         const disparar = new Date(`${chave}T${t.hora}:00`).getTime() - m * 60000;
         if (disparar > agora && disparar < limite)
-          itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(chave) + " · " + t.hora, tipo: "tarefa", itemId: t.id, persistente: !!t.persistente || pref.persistenteTarefas, adiarMin: pref.adiarMin });
+          itens.push({ quando: disparar, titulo: t.titulo, sub: fmtData(chave) + " · " + rotuloHorarioTarefa(t), tipo: "tarefa", itemId: t.id, persistente: !!t.persistente || pref.persistenteTarefas, adiarMin: pref.adiarMin });
       });
     });
   });
@@ -5601,7 +6128,7 @@ function conferirLembretes() {
         const chave = disparar.toISOString();
         if (agora >= disparar && agora - disparar < 12 * 3600000 && !t.lembretesDisparados.includes(chave)) {
           t.lembretesDisparados.push(chave); t.lembreteDisparado = chave; mudou = true;
-          avisar(t.titulo, fmtData(dataOcc) + " · " + t.hora);
+          avisar(t.titulo, fmtData(dataOcc) + " · " + rotuloHorarioTarefa(t));
         }
       });
     });
@@ -7399,19 +7926,11 @@ function finContarSaldoGrande(antes) {
   };
   el._finConta = requestAnimationFrame(passo);
 }
-/* anima a altura de um bloco ao trocar o conteúdo (aba/subpop-up):
-   mede uma vez por troca (não é caminho quente), só height curto. */
+/* troca de conteúdo (aba/subpop-up): altura instantânea, vizinhos
+   em FLIP e conteúdo em fade/deslize — animate(height) fora (v141) */
 function finAnimarAltura(el, mutar) {
-  if (!el || finMovReduzido() || !el.animate) { mutar(); return; }
-  const h1 = el.offsetHeight;
-  mutar();
-  const h2 = el.offsetHeight;
-  if (!h1 || !h2 || Math.abs(h2 - h1) < 2) return;
-  el.style.overflow = "hidden";
-  const anim = el.animate(
-    [{ height: h1 + "px" }, { height: h2 + "px" }],
-    { duration: 260, easing: "cubic-bezier(.22,1,.36,1)" });
-  anim.onfinish = anim.oncancel = () => { el.style.overflow = ""; };
+  if (!el || finMovReduzido()) { mutar(); return; }
+  flipVizinhos(el, mutar, 260);
 }
 /* seletor categoria/conta (item 9): posiciona a opção marcada no
    centro ANTES do slide assentar; o scrollIntoView de 60ms do
@@ -10422,20 +10941,25 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
          altura em vez de pular (item 8), só quando a assinatura muda */
       const assinatura = [tipo, status, recorrencia, efetivacaoAutomatica].join("|");
       const mudou = assinatura !== _assinaturaChips;
-      const h1 = mudou && _assinaturaChips && folha.classList.contains("on")
-        ? folha.offsetHeight : 0;
+      const animar = mudou && _assinaturaChips &&
+        folha.classList.contains("on") && !finMovReduzido();
       _assinaturaChips = assinatura;
-      atualizarDockCorpo();
-      if (h1 && !finMovReduzido()) {
-        const h2 = folha.offsetHeight;
-        if (Math.abs(h2 - h1) >= 2) {
-          folha.style.overflow = "hidden";
-          const anim = folha.animate(
-            [{ height: h1 + "px" }, { height: h2 + "px" }],
-            { duration: 260, easing: "cubic-bezier(.22,1,.36,1)" });
-          anim.onfinish = anim.oncancel = () => { folha.style.overflow = ""; };
-        }
+      /* v141: chips mudam a altura de uma vez; o topo do dock entra
+         em fade/deslize (transform/opacity), sem animate(height) */
+      if (mudou) {
+        /* chip ativado nasce visível: topo volta ao início em vez de
+           ficar rolado onde Detalhes/abas deixou (chip fora da tela) */
+        const topo0 = folha.querySelector(".ft-dock-topo");
+        if (topo0) topo0.scrollTop = 0;
       }
+      if (animar) {
+        const topo = folha.querySelector(".ft-dock-topo");
+        atualizarDockCorpo();
+        if (topo && topo.animate)
+          topo.animate([{ opacity: .45, transform: "translate3d(0,5px,0)" },
+                        { opacity: 1, transform: "translate3d(0,0,0)" }],
+            { duration: 260, easing: "cubic-bezier(.22,1,.36,1)" });
+      } else atualizarDockCorpo();
     };
     const atualizarDockCorpo = () => {
       $("#ft-dock-ponto").style.background = corTipo();
@@ -11787,7 +12311,18 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
         recorrente: trans ? trans.recorrente : recorrencia !== "nao",
         cupom: tipo === "despesa" ? cupom : null };
       if (trans) {
-        /* série: esta / futuras / todas */
+        /* série: esta / futuras / todas. Editar SÓ esta com mudança
+           substantiva desvincula da série (exceção de verdade, achado
+           Lupa): futuras/todas depois não sobrescrevem nem apagam a
+           exceção. Só efetivar/mudar status não desvincula — é o uso
+           normal da ocorrência dentro da série. */
+        const excecaoEsta = !!(trans.serieId && escopoSerie === "esta" &&
+          (dados.descricao !== trans.descricao ||
+           Math.abs(dados.valor - trans.valor) > 0.005 ||
+           dados.data !== trans.data || dados.contaId !== trans.contaId ||
+           dados.contaDestinoId !== (trans.contaDestinoId || "") ||
+           dados.categoriaId !== (trans.categoriaId || "") ||
+           dados.tipo !== trans.tipo));
         const alvos = trans.serieId && escopoSerie !== "esta"
           ? atual.transacoes.filter(x => x.serieId === trans.serieId &&
               !finJaEfetivou(x) &&
@@ -11809,6 +12344,9 @@ function abrirFormTransacao(id, aoMudar = telaFinTransacoes, rascunho = null) {
               valor: t.valor, valorBase: t.valorBase,
               encargos: t.encargos, desconto: t.desconto,
               categoriasDivisao: t.categoriasDivisao } : {}) });
+          if (ehEsta && excecaoEsta)
+            Object.assign(t, { serieId: "", serieTipo: "", seriePeriodo: "",
+              parcelaAtual: 0, parcelaTotal: 0, recorrente: false });
         }
       } else if (recorrencia === "nao") {
         atual.transacoes.push({ id: uid(), ...dados,
@@ -13943,6 +14481,7 @@ render();
       ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canonico(v[k])]))
       : v;
   const textoCanonico = v => JSON.stringify(canonico(v ?? null));
+  let aguardandoBancoModelos = false;
   let ultimoAvisoSync = 0;
   try { ultimoAvisoSync = Number(localStorage.getItem("synapse:sync-ultimo-aviso")) || 0; } catch {}
   function avisarSync(msg, sub){
@@ -13964,7 +14503,8 @@ render();
         /* keepalive tem teto de ~64 KB: coleção grande vai normal
            (o sujo persistido garante o empurrão na próxima abertura) */
         keepalive: !!(opcoes && opcoes.keepalive && corpoTxt.length < 60000) });
-      if(!r.ok) throw new Error(nome+" "+r.status);
+      if(!r.ok) { const e = new Error(nome+" "+r.status);
+        e.statusHttp = r.status; throw e; }
       const t = await r.text();
       if (t.length > 16000000) throw new Error(nome+" resposta grande demais");
       return t ? JSON.parse(t) : null;
@@ -14023,6 +14563,7 @@ render();
       }
       if (aplicaveis.length) {
         const snap = snapshotLocal("antes-puxar");
+        const fundidas = new Set();
         for (const a of aplicaveis) {
           const mf = meta();
           const tinhaEdicaoLocal = !!(mf[a.colecao] && mf[a.colecao].sujo) || sujosMemoria.has(a.colecao);
@@ -14033,7 +14574,24 @@ render();
               "Sua edição local de " + a.colecao + " foi mantida.");
             continue;
           }
-          try { localStorage.setItem("synapse:"+a.colecao, JSON.stringify(a.dados)); }
+          /* v141 modelos: os dois lados não-vazios fundem por id em vez
+             de o remoto apagar os modelos deste aparelho (primeiro
+             contato entre aparelhos é o caso típico). Fundiu algo que
+             o servidor não tem => volta como sujo com ts novo. */
+          let dadosAplicar = a.dados, fundiuAqui = false;
+          if (a.colecao === "modelos-tarefas" && Array.isArray(a.dados) &&
+              a.dados.length) {
+            const local = store.get(a.colecao, null);
+            if (Array.isArray(local) && local.length &&
+                colecaoValida(a.colecao, local)) {
+              const fundido = fundirModelosTarefas(local, a.dados);
+              if (textoCanonico(fundido) !== textoCanonico(a.dados)) {
+                dadosAplicar = fundido;
+                fundiuAqui = true;
+              }
+            }
+          }
+          try { localStorage.setItem("synapse:"+a.colecao, JSON.stringify(dadosAplicar)); }
           catch (e) {
             problema = true;
             registrarErro("sync-puxar", a.colecao + ": gravar local falhou (" + (e && e.name || "quota") + ")");
@@ -14041,19 +14599,29 @@ render();
             continue; /* meta não avança do que não gravou */
           }
           _storeCache.delete(a.colecao);
+          if (fundiuAqui) fundidas.add(a.colecao);
           if (a.colecao === "financas") { try { finCacheBruto=null; finCacheValor=null; } catch {} }
-          if (tinhaEdicaoLocal) {
-            registrarErro("sync-conflito", a.colecao + ": remoto mais novo; edição local na cópia local");
-            avisarSync("O servidor tinha versão mais nova de " + a.colecao + ".",
-              "Sua edição local ficou guardada na cópia local (Configurações).");
+          if (fundidas.has(a.colecao)) {
+            registrarErro("sync-modelos-fundidos",
+              "modelos deste aparelho e do servidor unidos por id");
+            m[a.colecao] = { ts: Math.max(Date.now(), a.ts + 1), sujo: true };
+            sujosMemoria.add(a.colecao);
+            clearTimeout(timer); timer = setTimeout(()=>empurrar(), 800);
+          } else {
+            if (tinhaEdicaoLocal) {
+              registrarErro("sync-conflito", a.colecao + ": remoto mais novo; edição local na cópia local");
+              avisarSync("O servidor tinha versão mais nova de " + a.colecao + ".",
+                "Sua edição local ficou guardada na cópia local (Configurações).");
+            }
+            m[a.colecao] = { ts: a.ts, sujo: false };
+            sujosMemoria.delete(a.colecao);
           }
-          m[a.colecao] = { ts: a.ts, sujo: false };
-          sujosMemoria.delete(a.colecao);
           mudou = true;
         }
         const mf = meta();
         for (const a of aplicaveis)
-          if (m[a.colecao] && m[a.colecao].ts === a.ts && !m[a.colecao].sujo)
+          if (m[a.colecao] && ((m[a.colecao].ts === a.ts && !m[a.colecao].sujo) ||
+              fundidas.has(a.colecao)))
             mf[a.colecao] = m[a.colecao];
         salvarMeta(mf);
       }
@@ -14088,6 +14656,12 @@ render();
           const mm = meta(); if (mm[colecao]) { mm[colecao].sujo=false; salvarMeta(mm); }
           sujosMemoria.delete(colecao); continue;
         }
+        /* v141: aparelho que nunca sincronizou modelos e não tem nenhum
+           não empurra [] com ts novo — na corrida do primeiro sync isso
+           apagaria os modelos que o outro aparelho acabou de subir.
+           Com meta (já sincronizou), [] é apagar-tudo legítimo e sobe. */
+        if (colecao === "modelos-tarefas" && Array.isArray(valor) &&
+            !valor.length && !m[colecao]) continue;
         if (!colecaoValida(colecao, valor) ||
             JSON.stringify(valor).length > 4000000) {
           falhou = true;
@@ -14105,15 +14679,34 @@ render();
           await rpc("synapse_empurrar",
             { p_chave: chavePessoal(), p_colecao: colecao, p_dados: valor, p_ts: ts }, opcoes);
           empurrados[colecao] = { ts, hash: _checksumTexto(textoCanonico(valor)) };
+          if (colecao === "modelos-tarefas") {
+            aguardandoBancoModelos = false;
+            gravarStatus({ aguardandoBanco: "" });
+          }
           /* só limpa o sujo se ninguém editou durante o voo */
           const mm = meta();
           if (mm[colecao] && mm[colecao].ts === ts) {
             mm[colecao].sujo = false; salvarMeta(mm); sujosMemoria.delete(colecao);
           }
         } catch (e) {
-          falhou = true;
-          registrarErro("sync-empurrar", colecao + ": " +
-            ((e && e.name === "AbortError") ? "tempo esgotado (15 s)" : (e && e.message)));
+          /* v141 modelos aguardando o banco: enquanto a migração SQL
+             não libera a coleção, o check recusa (400). Isso não é
+             falha do aparelho nem motivo de toast/retry em loop: o
+             sujo fica pendente em silêncio (visível em Configurações
+             > sincronização) e o ciclo normal de 60 s / voltar ao
+             app tenta de novo; quando o SQL entrar, sobe sozinho. */
+          const aguardandoBanco = colecao === "modelos-tarefas" &&
+            e && [400, 409, 422].includes(e.statusHttp);
+          if (aguardandoBanco) {
+            aguardandoBancoModelos = true;
+            gravarStatus({ aguardandoBanco: "modelos-tarefas" });
+            registrarErro("sync-modelos-aguardando-banco",
+              "banco ainda não aceita modelos-tarefas; pendente sem aviso");
+          } else {
+            falhou = true;
+            registrarErro("sync-empurrar", colecao + ": " +
+              ((e && e.name === "AbortError") ? "tempo esgotado (15 s)" : (e && e.message)));
+          }
         }
       }
       /* conferência: a RPC não confirma; lê de volta o ts guardado */
@@ -14160,8 +14753,11 @@ render();
       } else {
         tentativas = 0;
         gravarStatus({ pendentes: pendentes(meta()), ultimoOkEm: Date.now(), ultimoErro: "" });
-        /* editou durante o voo: sujo novo não espera o ciclo de 60 s */
-        if (pendentes(meta()).length) {
+        /* editou durante o voo: sujo novo não espera o ciclo de 60 s.
+           Modelos aguardando o banco NÃO rearma: ele espera o ciclo
+           normal, senão vira loop de empurrão a cada 800 ms. */
+        if (pendentes(meta()).filter(k => k !== "modelos-tarefas" ||
+            !aguardandoBancoModelos).length) {
           clearTimeout(timer); timer = setTimeout(()=>empurrar(), 800);
         }
       }
