@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:159 */
-const VERSAO_INSTALADA = 159;
+/* SYNAPSE_VERSAO:160 */
+const VERSAO_INSTALADA = 160;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 

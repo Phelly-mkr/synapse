@@ -5684,3 +5684,31 @@ button.codex-backlink:active .codex-backlink-texto strong{opacity:.7}
 /* v158 correção Selo 2: Editar com a mesma base das demais ações da
    nota; a regra antiga flex:1.5 (basis 0) esmagava o rótulo. */
 .codex-acoes #cx-editar{flex:1 1 28%}
+
+/* v160 (vídeo dele 01/01 17:26): ao abrir Finanças, Orçamentos e
+   Objetivos demoravam — a cascata antiga da v151 (atraso .30s/.36s
+   nos filhos 5/6) voltou por cima do ajuste que tinha zerado o
+   escalonamento, e a altura animada da caixa somava com o deslize
+   do bloco interno. Correção: submenu abre como um bloco só, sem
+   atraso por item e sem animação dupla; quem anima é o bloco
+   inteiro (transform/opacity, no JS). Home no topo e
+   Configurações ancorada embaixo, nos lugares de sempre.
+   Vizinho: linhas do submenu levemente mais compactas para
+   Finanças aberto caber sem cortar o Analisar atrás de
+   Configurações; em tela curta o miolo rola e o último item
+   fica alcançável acima de Configurações. */
+#drawer.on .grupo:nth-child(n){transition-delay:0s}
+#drawer .grupo.aberto .sub:nth-child(n),
+#drawer .grupo.aberto .sub-separador{transition-delay:0s}
+#drawer .subitens{transition:none}
+#drawer .sub,#drawer .sub-separador{transition:color .2s}
+#drawer .sub{min-height:44px;padding:5px 0}
+#drawer .sub-separador{padding:10px 0 2px}
+#drawer .grupo-titulo{padding-top:8px;padding-bottom:8px}
+#drawer .home-link{padding-bottom:16px}
+#drawer .drawer-inner{overscroll-behavior:contain;padding-bottom:8px}
+/* v160 selo: Configurações e títulos também sem atraso — a regra
+   antiga do config-link (.22s) tinha especificidade maior que as
+   camadas que tentaram zerar. Menu inteiro abre junto. */
+#drawer.on .config-link,#drawer.on .mod:nth-child(n),
+#drawer.on .home-link{transition-delay:0s}
