@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:162 */
-const VERSAO_INSTALADA = 162;
+/* SYNAPSE_VERSAO:163 */
+const VERSAO_INSTALADA = 163;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -16542,6 +16542,24 @@ const invIdadeTexto = iso => {
 const invHoraTexto = iso => iso
   ? new Date(iso).toLocaleTimeString("pt-BR",
       { hour: "2-digit", minute: "2-digit" }) : "";
+/* Chamada à função coletora do servidor do Synapse. No aparelho do
+   Phellype em 01/01/2027 às 20:24, as chamadas diretas ao Dados B3
+   (dividendos e Tesouro) falharam e o Status marcou "fora do ar",
+   enquanto cotações pelo servidor e Banco Central direto estavam
+   no ar. O caminho principal passa a ser o servidor, que já
+   responde no aparelho dele; direto fica como reserva. */
+async function invColetar(corpo) {
+  const cfg = window.SYNAPSE_CONFIG || {};
+  const base = String(cfg.supabaseUrl || "").replace(/\/$/, "");
+  if (!base) throw new Error("sem servidor");
+  const r = await fetch(base + "/functions/v1/inv-coletar", {
+    method: "POST",
+    headers: { "content-type": "application/json",
+      authorization: "Bearer " + (cfg.supabaseAnonKey || "") },
+    body: JSON.stringify(corpo) });
+  if (!r.ok) throw new Error("servidor " + r.status);
+  return r.json();
+}
 
 /* ---- busca gratuita: cotação, índices, dividendos ---- */
 /* Cotação: Yahoo não deixa o navegador ler direto (sem CORS, teste
@@ -16697,7 +16715,20 @@ async function invBuscarDividendos(f) {
       fonte: "Dados B3" });
     novos++;
   };
-  for (const p of posicoes) {
+  /* servidor primeiro: no aparelho dele a chamada direta ao
+     Dados B3 falhou em 01/01/2027; a função coletora já busca
+     dividendos e responde no aparelho */
+  try {
+    const j = await invColetar({ tickers: [...new Set(posicoes.map(p =>
+      String(p.codigo).toUpperCase()))], oQue: "dividendos" });
+    for (const x of (j.proventos || []))
+      guardar(String(x.codigo || "").toUpperCase(), {
+        tipo: x.tipo, data_com: x.dataCom,
+        data_pagamento: x.dataPagamento, valor: x.valorPorUnidade });
+    if ((j.proventos || []).length || !(j.erros || []).length) algum = true;
+    else ultimoErro = (j.erros || []).join("; ");
+  } catch (e) { ultimoErro = String(e && e.message || e); }
+  for (const p of algum ? [] : posicoes) {
     const codigo = String(p.codigo).toUpperCase();
     try {
       if (p.tipo === "acao") {
@@ -16737,11 +16768,18 @@ async function invBuscarTesouro(f) {
   const titulos = invPosicoes(f).filter(p => p.tipo === "tesouro");
   if (!titulos.length) return { ok: true };
   try {
-    const r = await fetch("https://dadosb3.com/tesouro/taxas",
-      { headers: { accept: "application/json" } });
-    if (!r.ok) throw new Error("Tesouro " + r.status);
-    const j = await r.json();
-    const lista = Array.isArray(j) ? j : (j.titulos || j.data || []);
+    let lista = [];
+    try {
+      const j = await invColetar({ oQue: "tesouro" });
+      lista = j.titulos || [];
+      if (!lista.length) throw new Error("servidor sem lista do Tesouro");
+    } catch {
+      const r = await fetch("https://dadosb3.com/tesouro/taxas",
+        { headers: { accept: "application/json" } });
+      if (!r.ok) throw new Error("Tesouro " + r.status);
+      const j = await r.json();
+      lista = Array.isArray(j) ? j : (j.titulos || j.data || []);
+    }
     let achou = false;
     for (const p of titulos) {
       const venc = p.contrato?.vencimento || "";
@@ -16811,28 +16849,46 @@ async function invConferirFontes(f) {
   };
   const provaDividendos = async () => {
     try {
-      const r = await fetch(
-        "https://dadosb3.com/empresas/PETR4/dividendos", json);
-      if (!r.ok) throw new Error("Dados B3 " + r.status);
-      const j = await r.json();
-      if (!Array.isArray(j.proventos)) throw new Error("resposta estranha");
+      const j = await invColetar({ tickers: ["PETR4"], oQue: "dividendos" });
+      if (!Array.isArray(j.proventos) || !j.proventos.length)
+        throw new Error("servidor sem proventos");
       invFonteRegistrar(f, "dividendos", true,
         "conferido com PETR4 · " + j.proventos.length + " proventos na fonte");
     } catch (e) {
-      invFonteRegistrar(f, "dividendos", false, String(e && e.message || e));
+      try {
+        const r = await fetch(
+          "https://dadosb3.com/empresas/PETR4/dividendos", json);
+        if (!r.ok) throw new Error("Dados B3 " + r.status);
+        const j = await r.json();
+        if (!Array.isArray(j.proventos)) throw new Error("resposta estranha");
+        invFonteRegistrar(f, "dividendos", true,
+          "conferido com PETR4 · " + j.proventos.length + " proventos na fonte");
+      } catch (e2) {
+        invFonteRegistrar(f, "dividendos", false,
+          String(e2 && e2.message || e2));
+      }
     }
   };
   const provaTesouro = async () => {
     try {
-      const r = await fetch("https://dadosb3.com/tesouro/taxas", json);
-      if (!r.ok) throw new Error("Tesouro " + r.status);
-      const j = await r.json();
-      const n = Number(j.n) || (j.titulos || j.data || []).length;
-      if (!n) throw new Error("lista vazia");
+      const j = await invColetar({ oQue: "tesouro" });
+      const n = Number(j.n) || (j.titulos || []).length;
+      if (!n) throw new Error("servidor sem lista do Tesouro");
       invFonteRegistrar(f, "tesouro", true,
         "conferido · " + n + " títulos na lista do dia");
     } catch (e) {
-      invFonteRegistrar(f, "tesouro", false, String(e && e.message || e));
+      try {
+        const r = await fetch("https://dadosb3.com/tesouro/taxas", json);
+        if (!r.ok) throw new Error("Tesouro " + r.status);
+        const j = await r.json();
+        const n = Number(j.n) || (j.titulos || j.data || []).length;
+        if (!n) throw new Error("lista vazia");
+        invFonteRegistrar(f, "tesouro", true,
+          "conferido · " + n + " títulos na lista do dia");
+      } catch (e2) {
+        invFonteRegistrar(f, "tesouro", false,
+          String(e2 && e2.message || e2));
+      }
     }
   };
   try {
@@ -16849,52 +16905,74 @@ async function invConferirFontes(f) {
 const invBuscaCache = {};
 async function invBuscarTicker(termo) {
   const q = String(termo || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (q.length < 4) return [];
+  if (q.length < 3) return [];
   if (invBuscaCache[q]) return invBuscaCache[q];
-  const candidatos = /^[A-Z]{4}$/.test(q)
-    ? [q + "3", q + "4", q + "11", q + "34"] : [q];
-  const json = { headers: { accept: "application/json" } };
-  const rotas = [["acao", "empresas"], ["fii", "fiis"],
-    ["etf", "etfs"], ["bdr", "bdrs"]];
-  const achados = [];
-  await Promise.all(candidatos.map(async codigo => {
-    for (const [tipo, rota] of rotas) {
-      try {
-        const r = await fetch("https://dadosb3.com/" + rota + "/" +
-          encodeURIComponent(codigo), json);
-        if (!r.ok) continue;
-        const j = await r.json();
-        const nome = j.nome || j.cadastro?.nome || j.emissor?.empresa || "";
-        const preco = Number(j.ultimo?.fechamento ||
-          j.ultimo_fechamento?.fechamento || j.fechamento || 0);
-        if (nome || preco > 0) {
-          achados.push({ codigo, tipo, nome, preco });
-          break;
-        }
-      } catch {}
+  const tipoDe = x => {
+    const sub = String(x.subType || x.type || "").toLowerCase();
+    if (sub.includes("fii")) return "fii";
+    if (sub.includes("fiagro") || sub.includes("fi-agro")) return "fiagro";
+    if (sub.includes("etf")) return "etf";
+    if (sub.includes("bdr")) return "bdr";
+    return "acao";
+  };
+  const limpar = lista => {
+    const vistos = new Set(), saida = [];
+    for (const x of lista || []) {
+      const codigo = String(x.codigo || x.stock || "").toUpperCase();
+      /* fora fracionário (PETR4F) e código sem número */
+      if (!/^[A-Z0-9]{4,8}$/.test(codigo) || /F$/.test(codigo) ||
+          !/\d/.test(codigo) || vistos.has(codigo)) continue;
+      vistos.add(codigo);
+      saida.push({ codigo, tipo: x.tipo && INV_TIPOS[x.tipo] ? x.tipo : tipoDe(x),
+        nome: String(x.nome || x.name || ""), preco: Number(x.preco || x.close) || 0 });
     }
-  }));
-  /* preço dos achados pela função do servidor (Yahoo, 15 min) */
-  if (achados.length) {
+    saida.sort((a, b) =>
+      (b.codigo.startsWith(q) - a.codigo.startsWith(q)) ||
+      a.codigo.localeCompare(b.codigo));
+    return saida.slice(0, 8);
+  };
+  let achados = [];
+  /* 1) busca parcial gratuita: MXR acha MXRF11, PETR acha PETR4 */
+  try {
+    const r = await fetch("https://brapi.dev/api/quote/list?search=" +
+      encodeURIComponent(q), { headers: { accept: "application/json" } });
+    if (!r.ok) throw new Error("busca " + r.status);
+    const j = await r.json();
+    achados = limpar(j.stocks || []);
+  } catch {}
+  /* 2) servidor do Synapse, se a busca direta não responder */
+  if (!achados.length) {
     try {
-      const cfg = window.SYNAPSE_CONFIG || {};
-      const base = String(cfg.supabaseUrl || "").replace(/\/$/, "");
-      const r = await fetch(base + "/functions/v1/inv-coletar", {
-        method: "POST",
-        headers: { "content-type": "application/json",
-          authorization: "Bearer " + (cfg.supabaseAnonKey || "") },
-        body: JSON.stringify({ tickers: achados.map(a => a.codigo),
-          oQue: "cotacoes" }) });
-      if (r.ok) {
-        const j = await r.json();
-        for (const c of (j.cotacoes || [])) {
-          const a = achados.find(x => x.codigo === c.codigo);
-          if (a && Number(c.preco) > 0) a.preco = Number(c.preco);
-        }
-      }
+      const j = await invColetar({ oQue: "busca", termo: q });
+      achados = limpar(j.achados || []);
     } catch {}
   }
-  achados.sort((a, b) => a.codigo.localeCompare(b.codigo));
+  /* 3) código completo direto na ficha do Dados B3 */
+  if (!achados.length && q.length >= 4) {
+    const candidatos = /^[A-Z]{4}$/.test(q)
+      ? [q + "3", q + "4", q + "11", q + "34"] : [q];
+    const json = { headers: { accept: "application/json" } };
+    const rotas = [["acao", "empresas"], ["fii", "fiis"],
+      ["etf", "etfs"], ["bdr", "bdrs"]];
+    await Promise.all(candidatos.map(async codigo => {
+      for (const [tipo, rota] of rotas) {
+        try {
+          const r = await fetch("https://dadosb3.com/" + rota + "/" +
+            encodeURIComponent(codigo), json);
+          if (!r.ok) continue;
+          const j = await r.json();
+          const nome = j.nome || j.cadastro?.nome || j.emissor?.empresa || "";
+          const preco = Number(j.ultimo?.fechamento ||
+            j.ultimo_fechamento?.fechamento || j.fechamento || 0);
+          if (nome || preco > 0) {
+            achados.push({ codigo, tipo, nome, preco });
+            break;
+          }
+        } catch {}
+      }
+    }));
+    achados = limpar(achados);
+  }
   invBuscaCache[q] = achados;
   return achados;
 }
@@ -17367,7 +17445,7 @@ function abrirLancamentoInvestimento(posicaoId = "", lancamentoId = "") {
           const termo = campoCodigo.value.trim().toUpperCase();
           clearTimeout(timerBusca);
           const token = ++buscaToken;
-          if (termo.replace(/[^A-Z0-9]/g, "").length < 4) {
+          if (termo.replace(/[^A-Z0-9]/g, "").length < 3) {
             caixaBusca.innerHTML = ""; return;
           }
           caixaBusca.innerHTML =
@@ -17392,7 +17470,7 @@ function abrirLancamentoInvestimento(posicaoId = "", lancamentoId = "") {
                   nome.value = b.dataset.invAchadoNome;
                 const preco = $("#inv-preco");
                 const precoAchado = Number(b.dataset.invAchadoPreco) || 0;
-                if (preco && precoAchado > 0 && !preco.value)
+                if (preco && precoAchado > 0)
                   preco.value = String(precoAchado).replace(".", ",");
                 if (INV_TIPOS[b.dataset.invAchadoTipo])
                   tipo = b.dataset.invAchadoTipo;
@@ -17402,7 +17480,7 @@ function abrirLancamentoInvestimento(posicaoId = "", lancamentoId = "") {
                   `<div class="inv-note">${esc(b.dataset.invAchado)} achado na bolsa. Confira quantidade e preço da sua compra.</div>`;
                 nota();
               }));
-          }, 500);
+          }, 350);
         });
       }
     };
