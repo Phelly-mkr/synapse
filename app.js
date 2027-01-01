@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:151 */
-const VERSAO_INSTALADA = 151;
+/* SYNAPSE_VERSAO:158 */
+const VERSAO_INSTALADA = 158;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -507,6 +507,15 @@ const iconeFechar = () =>
   `<svg class="icone-fechar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>`;
 const iconeCheck = () =>
   `<svg class="icone-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m4.5 12.5 5 5 10-11"/></svg>`;
+const iconeLapiz = () =>
+  `<svg class="icone-lapiz" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`;
+const iconeAlvo = () =>
+  `<svg class="icone-alvo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>`;
+/* MOLDE ÚNICO de estado vazio (Phellype, 01/01/2027): círculo +
+   ícone desenhado + texto, desenho da página de Tarefas como
+   referência em todas as áreas. Nada de glifo de fonte solto. */
+const estadoVazioHTML = (texto, icone = iconeCheck(), extra = "") =>
+  `<div class="tk-vazio"><div class="tk-vazio-circulo">${icone}</div><p>${texto}</p>${extra}</div>`;
 const iconeTresPontos = () =>
   `<svg class="icone-tres-pontos" viewBox="0 0 8 26" aria-hidden="true" focusable="false"><circle cx="4" cy="4" r="3.4"/><circle cx="4" cy="13" r="3.4"/><circle cx="4" cy="22" r="3.4"/></svg>`;
 
@@ -628,14 +637,22 @@ function definirFab({ id, rotulo, classe, acao, popup = false }) {
        { opacity: 1, transform: "none" }],
       { duration: 240, easing: "cubic-bezier(.22,1,.36,1)" });
 }
-/* fundacao fluxo (decisao 13): nenhuma area fica sem acesso rapido.
-   Tela que nao define o proprio botao ganha o padrao: buscar e criar
-   sem voltar pra Home. Tela com botao proprio mantem o dela; a busca
-   global mora tambem no menu de acesso rapido padrao. */
+/* v158 (Phellype, 01/01/2027 17:10): flutuante só nos principais
+   onde é necessidade — Tarefas e Finanças. Home e demais áreas sem
+   flutuante; a ação principal de cada página mora na própria página,
+   discreta, e a busca global mora no menu lateral. */
+/* REGRA RÍGIDA (Phellype, 01/01/2027): nenhum botão flutuante enorme
+   ocupando a tela. Teto 48px, discreto, sem roubar espaço do
+   conteúdo em nenhuma página; onde a ação já está na página
+   (editor: Salvar), o flutuante some em vez de duplicar. */
+function esconderFab() {
+  fabDefinidoNaTela = true;
+  fabGlobal.hidden = true;
+  document.body.classList.remove("tem-fab");
+}
 function esconderFabSeNaoDefinido() {
   if (fabDefinidoNaTela) return;
-  definirFab({ id: "acesso-rapido-global", rotulo: "Acesso rápido",
-    classe: "tk-fab", popup: true, acao: abrirAcessoRapido });
+  esconderFab();
 }
 function abrirAcessoRapido() {
   abrirFolha(`
@@ -785,6 +802,9 @@ function abrirBuscaGlobal() {
   }, null, { classe: "dock-area", titulo: "Buscar" });
 }
 fabGlobal.addEventListener("click", e => { if (fabAcao) fabAcao(e); });
+document.getElementById("menu-buscar")?.addEventListener("click", () => {
+  fecharMenu(); abrirBuscaGlobal();
+});
 fabGlobal.addEventListener("pointerdown", () => {
   promover(folha, "transform", 700);
   promover(folhaScrim, "opacity", 700);
@@ -3176,7 +3196,11 @@ const CORES_LISTA = ["#ffd60a", "#30d158", "#64d2ff", "#bf5af2",
   "#ff6482", "#ff9f0a", "#ff453a", "#f5f5f7"];
 function listasTarefas() {
   let listas = store.get("listas-tarefas", null);
-  if (!Array.isArray(listas) || !listas.length) { listas = [{ id: "entrada", nome: "Entrada" }]; store.set("listas-tarefas", listas); }
+  /* Entrada é lista padrão VIRTUAL: aparece sem gravar. Gravar aqui
+     empurraria a lista de volta no sync e desfaria um zeramento do
+     servidor (prova dele 01/01/2027: servidor zero, Entrada local).
+     Só vira dado quando ele cria/edita lista de verdade. */
+  if (!Array.isArray(listas) || !listas.length) listas = [{ id: "entrada", nome: "Entrada" }];
   return listas.filter(l => l && l.id && l.nome).map(l =>
     CORES_LISTA.includes(l.cor) ? l : { ...l, cor: "" });
 }
@@ -3240,7 +3264,9 @@ function tarefas() {
     (antiga.amanha || []).forEach(i => lista.push(novaTarefaBase({ titulo: i.nome, notas: i.quando || "", data: amanha, feito: !!i.feito })));
     (antiga.semana || []).forEach(i => lista.push(novaTarefaBase({ titulo: i.nome, notas: i.quando || "", feito: !!i.feito })));
   } else {
-    lista = [];
+    /* sem dado local: não gravar [] por cima — empurrar vazio antes
+       do pull poderia apagar o servidor; zero continua zero */
+    return [];
   }
   store.set("tarefas", lista);
   return lista;
@@ -3527,7 +3553,7 @@ function itemTarefaHTML(t, idx, todas, nivel = 0, opcoes = {}) {
     <button class="marca tarefa-marca" data-marcar="${esc(t.id)}"${opcoes.ocorrencia ? ` data-marcar-ocorrencia="${esc(opcoes.ocorrencia)}"` : ""} aria-label="${t.feito ? "Desmarcar" : "Concluir"} ${esc(t.titulo)}">${t.feito ? "✓" : ""}</button>
     <button class="tarefa-abrir" data-abrir="${esc(t.id)}"${opcoes.ocorrencia ? ` data-abrir-ocorrencia="${esc(opcoes.ocorrencia)}"` : ""}>
       <span class="nome"><span class="nome-texto">${esc(t.titulo)}</span></span>
-      ${t.projetoId?`<span class="quando">Codex › Projetos › ${esc(t.projetoTitulo||"Projeto")}</span>`:""}
+      ${t.projetoId?`<span class="quando">Codex › ${esc(t.projetoTitulo||"Projeto")}</span>`:""}
       ${metaTarefaHTML(t, todas, opcoes)}
     </button>
     ${opcoes.arvore && opcoes.temFilhas ? `
@@ -4134,7 +4160,7 @@ function listaTarefasHTML(animar = false) {
   const arvore = arvoreTarefasHTML(tarefas());
   return arvore.total
     ? `<div class="lista tarefas-lista tk-lista${animar ? " lista-entra" : ""}">${arvore.html}</div>`
-    : `<div class="tk-vazio"><div class="tk-vazio-circulo">${iconeCheck()}</div><p>${tarefaBusca ? "Nenhum resultado" : "Nada por aqui"}</p></div>`;
+    : estadoVazioHTML(tarefaBusca ? "Nenhum resultado" : "Nada por aqui");
 }
 let indicadorListasPos = null;
 function posicionarIndicadorListas(animar = true) {
@@ -6386,6 +6412,7 @@ function telaHabitos() {
   app.innerHTML = `
     <div class="kick">Rotina</div>
     <h1 class="big titulo">Hábitos.</h1>
+    <div class="acao-pagina"><button type="button" id="h-adicionar">+ Novo hábito</button></div>
     ${ativos.length ? `<div class="lista">${ativos.map((h, idx) => {
       const feito = habitoFeitoNoDia(h, hoje);
       /* quantitativo registra ontem pelo Preencher (sem apertar a linha) */
@@ -6403,7 +6430,7 @@ function telaHabitos() {
         <button class="habito-pular" data-habito-pular="${esc(h.id)}" aria-label="${habitoPulado(h, hoje) ? "Desfazer pulo de" : "Pular"} ${esc(h.nome)} hoje">${habitoPulado(h, hoje) ? "pulado" : "pular"}</button>
       </div>`;
     }).join("")}</div>`
-    : `<div class="vazio vazio-composto"><span class="vazio-simbolo" aria-hidden="true">✓</span><strong>Nenhum hábito.</strong></div>`}`;
+    : estadoVazioHTML("Nenhum hábito.")}`;
   app.scrollTop = scrollAntes;
   const atualizarItem = (botao, h, seqAntes, qtdAntes) => {
     const item = botao.closest(".habito-item");
@@ -6472,8 +6499,8 @@ function telaHabitos() {
     if (h) abrirRegistroHabito(h, hoje, telaHabitos);
   }, true));
   app.querySelectorAll("[data-habito-abrir]").forEach(b => b.addEventListener("click", () => abrirHabito(b.dataset.habitoAbrir)));
-  definirFab({ id: "h-adicionar", rotulo: "Novo hábito", classe: "tk-fab",
-    acao: () => abrirHabito("") });
+  esconderFab();
+  $("#h-adicionar").addEventListener("click", () => abrirHabito(""));
 }
 function abrirHabito(id = "", aoMudar = telaHabitos) {
   const existente = id ? habitos().find(h => h.id === id) : null;
@@ -7030,7 +7057,7 @@ setTimeout(conferirLembretes, 2500);
 let journalBusca = "";
 function journal() {
   const l = store.get("journal", []);
-  return (Array.isArray(l) ? l : []).filter(e => e && typeof e === "object" && !e.codex && (String(e.texto || "").trim() || Number(e.humor) >= 1))
+  return (Array.isArray(l) ? l : []).filter(e => e && typeof e === "object" && !e.codex && !e.pastaCodex && (String(e.texto || "").trim() || Number(e.humor) >= 1))
     .map((e, i) => ({ ...e, id: e.id || "legado-" + i, data: /^\d{4}-\d{2}-\d{2}$/.test(e.data || "") ? e.data : "" }));
 }
 function rotuloQuandoJournal(agora = new Date()) {
@@ -7049,7 +7076,7 @@ function telaJournal(opcoes = {}) {
   app.innerHTML = `
     <div class="kick">Codex</div>
     <h1 class="big titulo">Journal.</h1>
-    ${journalHojeHTML()}
+    <div class="acao-pagina"><button type="button" id="j-nova-entrada">+ Nova entrada</button></div>
     <div class="busca-caixa tk-busca journal-busca">
       <span class="busca-icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span>
       <input id="j-busca" class="busca" type="search" autocomplete="off"  value="${esc(journalBusca)}" aria-label="Buscar no journal">
@@ -7077,7 +7104,7 @@ function telaJournal(opcoes = {}) {
         </div>
         <button class="journal-apagar" data-journal-apagar="${esc(e.id)}" aria-label="Apagar entrada">${iconeFechar()}</button>
       </div>`).join("")}</div>`
-    : `<div class="vazio vazio-composto"><span class="vazio-simbolo" aria-hidden="true">✎</span><strong>${q ? "Nenhuma entrada com essa busca." : "Nenhuma entrada."}</strong></div>`}`;
+    : estadoVazioHTML(q ? "Nenhuma entrada com essa busca." : "Nenhuma entrada.", iconeLapiz())}`;
   app.scrollTop = scrollAntes;
   let buscaTimer = 0;
   $("#j-busca").addEventListener("input", e => {
@@ -7101,7 +7128,7 @@ function telaJournal(opcoes = {}) {
       abrirConfirmarSub("Apagar entrada",
         entrada ? entrada.texto.slice(0, 90) : "", "Apagar", () => {
           const snapshot = JSON.stringify(journal());
-          salvarJournalComCodex(journal().filter(e => e.id !== el.dataset.journalApagar));
+          salvarJournalComCodex(journal().filter(e => e.id !== el.dataset.journalApagar), [el.dataset.journalApagar]);
           aposFecharSubPopup(() => {
             toast("Entrada apagada.", "", { rotulo: "Desfazer", fn: () => {
               salvarJournalComCodex(JSON.parse(snapshot)); telaJournal({ semCascata: true });
@@ -7156,37 +7183,65 @@ function telaJournal(opcoes = {}) {
           });
         });
     }));
-  ligarLinksCodex(app); ligarJournalHoje();
-  definirFab({ id: "j-nova-entrada", rotulo: "Nova entrada", classe: "tk-fab",
-    acao: () => abrirEscreverJournal() });
+  ligarLinksCodex(app);
+  esconderFab();
+  $("#j-nova-entrada").addEventListener("click", () => abrirEscreverJournal());
 }
 function abrirEscreverJournal(aoMudar = telaJournal, entrada = null) {
-  let tipo = entrada?.tipo || "Pensamento", tema = entrada?.tema || "";
   abrirFolha(`
     ${dockCabecalho("#bf5af2", "Journal")}
-    <div class="codex-chips">${JOURNAL_TIPOS.map(t=>`<button class="codex-chip${tipo===t?" on":""}" data-j-tipo="${t}">${t}</button>`).join("")}</div>
-    <div class="codex-chips">${JOURNAL_TEMAS.map(t=>`<button class="codex-chip${tema===t?" on":""}" data-j-tema="${t}">${t}</button>`).join("")}</div>
-    <textarea id="j-texto" class="dock-texto" aria-label="Journal">${entrada ? esc(entrada.texto) : ""}</textarea>
+    <textarea id="j-texto" class="dock-texto journal-texto-grande" aria-label="Journal">${entrada ? esc(entrada.texto) : ""}</textarea>
     <div class="codex-sugestoes" id="j-sugestoes"></div>
-    <input id="j-tags" class="busca codex-campo" value="${entrada&&Array.isArray(entrada.tags)?esc(entrada.tags.join(", ")):""}" aria-label="Tags">
+    <div class="captura-ferramentas" role="toolbar" aria-label="Ferramentas de captura">
+      <button data-cap="foto">Foto</button><button data-cap="camera">Câmera</button>
+      <button data-cap="link">Link</button><button data-cap="voz">Voz</button>
+      <button data-cap="checklist">Checklist</button>
+    </div>
+    <input id="j-foto" type="file" accept="image/*" hidden>
+    <input id="j-camera" type="file" accept="image/*" capture="environment" hidden>
     <button class="salvar" id="j-salvar">${entrada ? "Salvar alterações" : "Salvar entrada"}</button>`, () => {
-    document.querySelectorAll("[data-j-tipo]").forEach(el=>el.addEventListener("click",()=>{tipo=el.dataset.jTipo;document.querySelectorAll("[data-j-tipo]").forEach(x=>x.classList.toggle("on",x===el));}));
-    document.querySelectorAll("[data-j-tema]").forEach(el=>el.addEventListener("click",()=>{tema=tema===el.dataset.jTema?"":el.dataset.jTema;document.querySelectorAll("[data-j-tema]").forEach(x=>x.classList.toggle("on",x.dataset.jTema===tema));}));
-    ligarAutocompleteLinks($("#j-texto"),$("#j-sugestoes"));
+    const campo=$("#j-texto");
+    const inserir=trecho=>{ const a=campo.selectionStart??campo.value.length,b=campo.selectionEnd??a;
+      campo.value=campo.value.slice(0,a)+trecho+campo.value.slice(b);
+      campo.focus(); campo.setSelectionRange(a+trecho.length,a+trecho.length); };
+    ligarAutocompleteLinks(campo,$("#j-sugestoes"),()=>"");
+    const fotoParaMarkdown=async arquivo=>{
+      if(!arquivo) return;
+      /* foto nunca em base64 na coleção: guarda referência Markdown
+         pelo nome; bytes ficam fora (bucket privado é etapa própria) */
+      inserir(`\n![${arquivo.name.replace(/\.[^.]+$/,"")}](${arquivo.name})\n`);
+      toast("Foto ligada à entrada.", arquivo.name);
+    };
+    $("#j-foto").addEventListener("change",e=>fotoParaMarkdown(e.target.files[0]));
+    $("#j-camera").addEventListener("change",e=>fotoParaMarkdown(e.target.files[0]));
+    document.querySelectorAll("[data-cap]").forEach(el=>el.addEventListener("click",()=>{
+      const k=el.dataset.cap;
+      if(k==="foto") $("#j-foto").click();
+      else if(k==="camera") $("#j-camera").click();
+      else if(k==="link") inserir("\nhttps://");
+      else if(k==="checklist") inserir("\n- [ ] ");
+      else if(k==="voz"){
+        const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
+        if(!Rec){ toast("Voz pelo ditado do teclado.", "Toque no microfone do teclado."); campo.focus(); return; }
+        const rec=new Rec(); rec.lang="pt-BR"; rec.interimResults=false;
+        rec.onresult=e=>inserir(e.results[0][0].transcript+" ");
+        rec.onerror=()=>toast("Não ouvi. Tente de novo.");
+        rec.start(); toast("Ouvindo…");
+      }
+    }));
     $("#j-salvar").addEventListener("click", () => {
-      const texto = $("#j-texto").value.trim();
+      const texto = converterTextoUniversal(campo.value.trim(),"");
       if (!texto && !entrada?.humor) { toast("Escreva o texto."); return; }
-      const tags=$("#j-tags").value.split(",").map(t=>t.trim().replace(/^#/,"")).filter(Boolean);
       const lista = journal();
       if (entrada) {
         const alvo = lista.find(e => e.id === entrada.id);
-        if (alvo) { alvo.texto = texto; alvo.tipo=tipo; alvo.tema=tema; alvo.tags=tags; if (!alvo.data) alvo.data = diaChave(); }
+        if (alvo) { alvo.texto = texto; if (!alvo.data) alvo.data = diaChave(); }
         salvarJournalComCodex(lista);
         fecharFolha(); toast("Entrada salva.");
         aposFecharFolha(() => telaJournal({ semCascata: true }));
         return;
       }
-      lista.unshift({ id: uid(), texto, tipo, tema, tags, quando: rotuloQuandoJournal(), data: diaChave() });
+      lista.unshift({ id: uid(), texto, quando: rotuloQuandoJournal(), data: diaChave() });
       salvarJournalComCodex(lista);
       fecharFolha(); toast("Entrada salva.");
       aposFecharFolha(() => aoMudar === telaJournal ? telaJournal({ novo: true }) : aoMudar());
@@ -7194,138 +7249,528 @@ function abrirEscreverJournal(aoMudar = telaJournal, entrada = null) {
   }, null, { classe: "dock-area dock-journal" });
 }
 
-/* ===== Codex v151: Journal Daylio + páginas ligadas Obsidian =====
-   Páginas do Codex moram na coleção journal (codex:true) para
-   sincronizar sem migração nova. Entrada do Journal é registro
-   único em camadas: humor/atividades/escalas opcionais + nota
-   tipo/tema/tags/[[links]]. Suky alimenta à meia-noite linkando
-   o registro (origemJournalId), sem duplicar texto. */
-const CODEX_SECOES = [["journal","Journal"],["identidade","Identidade"],["pessoas","Pessoas"],["conhecimento","Conhecimento"],["decisoes","Decisões"],["projetos","Projetos"]];
-const JOURNAL_TIPOS = ["Pensamento","Decisão","Aprendizado","Erro"];
-const JOURNAL_TEMAS = ["Identidade","Dinheiro","Trabalho","Sabrinna"];
-const HUMORES = ["Mal","Baixo","Neutro","Bem","Ótimo"];
+/* ===== Codex v154: cofre estilo Obsidian, livre =====
+   Definição do Phellype (01/01/2027): pastas criadas por ele ou
+   pela Suky conforme a necessidade, notas dentro das pastas,
+   links [[nota]]. Sem seção/molde/pasta obrigatória: cofre vazio
+   nasce vazio. Nota = {codex:true,pasta:"A/B"|""} (""=raiz);
+   pasta vazia = registro {pastaCodex:true,caminho:"A/B"}, ambos
+   na coleção journal (sync sem migração). Journal é captura
+   global e alimenta o cofre; Suky atualiza à noite linkando
+   (origemJournalId), sem duplicar. Escrever nota é PÁGINA
+   própria, editor Markdown — nunca pop-up. */
+const CODEX_SECAO_LEGADA = { identidade:"Identidade", pessoas:"Pessoas",
+  conhecimento:"Conhecimento", decisoes:"Decisões", projetos:"Projetos", itens:"Itens" };
 function codexBruto(){ const l=store.get("journal",[]); return Array.isArray(l)?l.filter(e=>e&&typeof e==="object"):[]; }
-function codexPaginas(){ return codexBruto().filter(e=>e.codex).map(e=>({...e,id:e.id||uid(),titulo:String(e.titulo||"Sem título"),texto:String(e.texto||""),secao:e.secao||"conhecimento"})); }
-function salvarJournalComCodex(entradas){ store.set("journal",[...entradas,...codexPaginas()]); }
-function salvarCodexPaginas(paginas){ store.set("journal",[...journal(),...paginas]); }
-function linksDe(texto){ const out=[]; const re=/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g; let m; while((m=re.exec(String(texto||"")))) out.push({alvo:m[1].trim(),rotulo:(m[2]||m[1]).trim()}); return out; }
+function normalizarCaminho(s){
+  return String(s||"").split("/").map(x=>x.trim()).filter(Boolean).join("/");
+}
+function pastaDe(p){
+  if(p && Object.prototype.hasOwnProperty.call(p,"pasta")) return normalizarCaminho(p.pasta);
+  return CODEX_SECAO_LEGADA[p&&p.secao] || "";
+}
+function codexPaginas(){ return codexBruto().filter(e=>e.codex&&!e.pastaCodex)
+  .map(e=>({...e,id:e.id||uid(),titulo:String(e.titulo||"Sem título"),
+    texto:String(e.texto||""),pasta:pastaDe(e)})); }
+function codexPastasEntidade(){ return codexBruto().filter(e=>e.pastaCodex)
+  .map(e=>({...e,id:e.id||uid(),caminho:normalizarCaminho(e.caminho||e.pasta)}))
+  .filter(e=>e.caminho); }
+/* árvore = pastas explícitas + ancestrais implícitos das notas */
+function pastasCodex(){
+  const mapa=new Map();
+  const garante=caminho=>{ const c=normalizarCaminho(caminho); if(!c) return;
+    const partes=c.split("/");
+    for(let i=1;i<=partes.length;i++){ const p=partes.slice(0,i).join("/");
+      if(!mapa.has(p)) mapa.set(p,{caminho:p,nome:partes[i-1],notas:0}); } };
+  codexPastasEntidade().forEach(p=>garante(p.caminho));
+  codexPaginas().forEach(p=>{ garante(p.pasta);
+    let c=p.pasta; while(c){ mapa.get(c).notas++; c=c.includes("/")?c.slice(0,c.lastIndexOf("/")):""; } });
+  return [...mapa.values()].sort((a,b)=>a.caminho.localeCompare(b.caminho,"pt-BR"));
+}
+function caminhoPagina(p){ const pasta=pastaDe(p); return (pasta?pasta+"/":"")+p.titulo+".md"; }
+function paiDe(caminho){ const c=normalizarCaminho(caminho);
+  return c.includes("/")?c.slice(0,c.lastIndexOf("/")):""; }
+function subpastasDe(atual){
+  const a=normalizarCaminho(atual);
+  return pastasCodex().filter(p=>paiDe(p.caminho)===a);
+}
+function notasEm(pasta){
+  const a=normalizarCaminho(pasta);
+  return codexPaginas().filter(p=>p.pasta===a)
+    .sort((x,y)=>x.titulo.localeCompare(y.titulo,"pt-BR"));
+}
+/* P0: salvar funde por id sobre o bruto — registro fora da vista
+   filtrada nunca some; remoção só explícita, por id. Um lote =
+   um store.set = um empurrão de sync. */
+function fundirColecaoJournal(atualizados, removidos=[]){
+  const mapa=new Map();
+  codexBruto().forEach(e=>mapa.set(e.id||uid(),e));
+  (atualizados||[]).forEach(e=>{ if(e&&e.id) mapa.set(e.id,{...(mapa.get(e.id)||{}),...e}); });
+  (removidos||[]).forEach(id=>mapa.delete(id));
+  store.set("journal",[...mapa.values()]);
+}
+function salvarJournalComCodex(entradas,removidos){ fundirColecaoJournal(entradas,removidos); }
+function salvarCodexPaginas(paginas,removidos){ fundirColecaoJournal(paginas,removidos); }
+function camposDe(p){ return Array.isArray(p.campos)?p.campos.filter(c=>c&&c.rotulo):[]; }
+/* ===== v156 Markdown universal: o que grava lê em qualquer editor =====
+   Padrão gravado: CommonMark + GFM (tabela, ~~tachado~~, - [ ] check,
+   autolink). Link entre notas = [texto](caminho/relativo.md) codificado.
+   Cor não existe em Markdown puro: viaja como HTML inline enxuto
+   (<span style="color:.."> / <mark style="background:..">), que é
+   CommonMark válido e renderiza em Obsidian/Typora/VS Code; onde o
+   style é removido (GitHub) o texto fica e o <mark> vira destaque.
+   Legado só nosso ([[ ]], ![[ ]], %% %%, callout Obsidian, span
+   background) continua lido aqui e é convertido ao salvar/exportar;
+   link pendente (nota que ainda não existe) fica [[Nome]], legível
+   em todo lugar e criável no Obsidian. */
+function segmentoSeguroMd(s){
+  let t=String(s||"").normalize("NFC").replace(/[\/\\:*?"<>|\u0000-\u001f]/g,"-")
+    .replace(/[. ]+$/,"").trim();
+  if(!t||t==="."||t==="..") t="-";
+  if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(t)) t+="-";
+  while(new TextEncoder().encode(t).length>200) t=t.slice(0,-1);
+  return t;
+}
+function caminhoExportadoPagina(p){
+  const pasta=pastaDe(p);
+  return (pasta?pasta.split("/").map(segmentoSeguroMd).join("/")+"/":"")+
+    segmentoSeguroMd(p.titulo)+".md";
+}
+function mapaExportacaoCofre(){
+  const mapa=new Map(), usados=new Set();
+  codexPaginas().forEach(p=>{
+    let caminho=caminhoExportadoPagina(p);
+    if(usados.has(caminho.toLowerCase())){
+      const base=caminho.replace(/\.md$/i,""); let n=2;
+      while(usados.has((base+" ("+n+").md").toLowerCase())) n++;
+      caminho=base+" ("+n+").md";
+    }
+    usados.add(caminho.toLowerCase()); mapa.set(p.id,caminho);
+  });
+  return mapa;
+}
+function codificarSegmentoMd(seg){
+  return encodeURIComponent(seg).replace(/[!\'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
+}
+function codificarCaminhoMd(caminho){
+  return String(caminho||"").split("/").map(seg=>
+    seg===".."||seg==="."?seg:codificarSegmentoMd(seg)).join("/");
+}
+function caminhoRelativoMd(pastaOrigem,caminhoDestino){
+  const origem=normalizarCaminho(pastaOrigem)?normalizarCaminho(pastaOrigem).split("/"):[];
+  const destino=String(caminhoDestino||"").split("/").filter(Boolean);
+  let comum=0;
+  while(comum<origem.length&&comum<destino.length-1&&
+    normNome(origem[comum])===normNome(destino[comum])) comum++;
+  const partes=[...Array(origem.length-comum).fill(".."),...destino.slice(comum)];
+  return codificarCaminhoMd(partes.join("/"));
+}
+function resolverHrefMd(href,pastaOrigem){
+  let h=String(href||"").trim();
+  if(!h||/^(https?:|mailto:|#)/i.test(h)) return null;
+  h=h.split("#")[0];
+  try{ h=decodeURIComponent(h); }catch(e){}
+  if(!/\.md$/i.test(h)) return null;
+  const partes=h.startsWith("/")?[]:(normalizarCaminho(pastaOrigem)?
+    normalizarCaminho(pastaOrigem).split("/"):[ ]);
+  h.replace(/^\//,"").split("/").forEach(seg=>{
+    if(!seg||seg===".") return;
+    if(seg==="..") partes.pop(); else partes.push(seg);
+  });
+  return partes.join("/");
+}
+function tituloDeCaminhoMd(caminho){
+  const nome=String(caminho||"").split("/").pop()||"";
+  return nome.replace(/\.md$/i,"");
+}
+function paginaPorCaminhoMd(caminho){
+  const alvo=normNome(String(caminho||"").replace(/\.md$/i,""));
+  return codexPaginas().find(p=>normNome(caminhoPagina(p).replace(/\.md$/i,""))===alvo)||null;
+}
+function escaparRotuloMd(rotulo){
+  return String(rotulo||"").replace(/([\\\[\]])/g,"\\$1");
+}
+function linkUniversalMd(rotulo,pastaOrigem,caminhoDestino){
+  return "["+escaparRotuloMd(rotulo)+"]("+caminhoRelativoMd(pastaOrigem,caminhoDestino)+")";
+}
+const CALLOUT_GITHUB={note:"NOTE",info:"NOTE",quote:"NOTE",example:"NOTE",todo:"NOTE",
+  abstract:"NOTE",tip:"TIP",success:"TIP",hint:"TIP",important:"IMPORTANT",
+  question:"IMPORTANT",warning:"WARNING",caution:"CAUTION",danger:"CAUTION",
+  error:"CAUTION",failure:"CAUTION",bug:"CAUTION"};
+function converterTextoUniversal(texto,pastaOrigem,mapaExportado){
+  const origem=normalizarCaminho(pastaOrigem||"");
+  const destinoDe=pagina=>mapaExportado&&mapaExportado.get(pagina.id)||caminhoPagina(pagina);
+  const converterTrecho=trecho=>{
+    const guardados=[];
+    const guardar=v=>{ guardados.push(v); return "\u0001"+(guardados.length-1)+"\u0002"; };
+    let t=String(trecho||"");
+    t=t.replace(/`[^`\n]+`/g,m=>guardar(m));
+    t=t.replace(/%%([\s\S]*?)%%/g,(m,c)=>"<!-- "+c.replace(/--/g,"- -").trim()+" -->");
+    t=t.replace(/<span style="background:(#[0-9a-f]{6})(?:;border-radius:4px)?">([\s\S]*?)<\/span>/gi,
+      (m,cor,miolo)=>'<mark style="background:'+cor+'">'+miolo+'</mark>');
+    t=t.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(m,arq,rot)=>{
+      const nome=arq.trim();
+      if(/\.(png|jpe?g|webp|gif|svg)$/i.test(nome))
+        return "!["+escaparRotuloMd(rot||nome)+"]("+codificarCaminhoMd(nome)+")";
+      const pagina=paginaPorNome(nome)||paginaPorCaminhoMd(nome);
+      return pagina?linkUniversalMd(rot||pagina.titulo,origem,destinoDe(pagina)):m;
+    });
+    t=t.replace(/\[\[([^\]|#]+)(#[^\]|]+)?(?:\|([^\]]+))?\]\]/g,(m,alvo,frag,rot)=>{
+      const pagina=paginaPorNome(alvo.trim())||paginaPorCaminhoMd(alvo.trim());
+      if(!pagina) return m;
+      let link=linkUniversalMd(rot||pagina.titulo,origem,destinoDe(pagina));
+      if(frag) link=link.replace(/\)$/,"#"+frag.slice(1).trim().toLowerCase()
+        .replace(/[^\p{L}\p{N} -]/gu,"").replace(/\s+/g,"-")+")");
+      return link;
+    });
+    t=t.replace(/^(>\s?)\[!(\w+)\]([-+]?)/gmi,(m,pre,tipo)=>
+      pre+"[!"+(CALLOUT_GITHUB[tipo.toLowerCase()]||"NOTE")+"]");
+    return t.replace(/\u0001(\d+)\u0002/g,(m,i)=>guardados[Number(i)]||"");
+  };
+  /* cerca de código nunca é convertida: exemplo continua exemplo */
+  const linhas=String(texto||"").split("\n"); const out=[]; let emCodigo=false, bloco=[];
+  const despejar=()=>{ if(bloco.length){ out.push(converterTrecho(bloco.join("\n"))); bloco=[]; } };
+  linhas.forEach(linha=>{
+    if(/^```/.test(linha)){ despejar(); emCodigo=!emCodigo; out.push(linha); return; }
+    if(emCodigo){ out.push(linha); return; }
+    bloco.push(linha);
+  });
+  despejar();
+  return out.join("\n");
+}
+function chaveYamlMd(rotulo,usadas){
+  let chave=String(rotulo||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"")||"campo";
+  if(["titulo","pasta","categoria"].includes(chave)) chave="campo_"+chave;
+  let unica=chave, n=2;
+  while(usadas.has(unica)) unica=chave+"_"+(n++);
+  usadas.add(unica); return unica;
+}
+function paginaMarkdown(p,mapaExportado){
+  const usadas=new Set(["categoria"]);
+  const linhasFm=[
+    ...(p.categoria?["categoria: "+JSON.stringify(String(p.categoria))]:[]),
+    ...camposDe(p).map(c=>chaveYamlMd(c.rotulo,usadas)+": "+
+      (typeof c.valor==="number"||typeof c.valor==="boolean"?String(c.valor)
+        :JSON.stringify(String(c.valor))))];
+  const fm=linhasFm.length?["---",...linhasFm,"---",""].join("\n"):"";
+  const foto=p.foto?"!["+escaparRotuloMd(p.titulo)+"]("+
+    (/^https?:/i.test(p.foto)?p.foto:codificarCaminhoMd(p.foto))+")\n\n":"";
+  const corpo=converterTextoUniversal(String(p.texto||""),pastaDe(p),mapaExportado);
+  const jaTemTitulo=new RegExp("^#\\s+"+String(p.titulo).replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\s*$","mi").test(corpo);
+  const jaTemFm=/^---\n[\s\S]*?\n---/.test(corpo);
+  return (jaTemFm?"":fm)+(jaTemTitulo?"":"# "+p.titulo+"\n\n")+foto+corpo.replace(/\s+$/,"")+"\n";
+}
+function baixarArquivo(nome,blob){
+  const arquivo=new File([blob],nome,{type:blob.type||"text/markdown"});
+  if(navigator.canShare&&navigator.canShare({files:[arquivo]}))
+    navigator.share({files:[arquivo],title:nome}).catch(()=>{});
+  else{ const a=document.createElement("a"); a.href=URL.createObjectURL(arquivo);
+    a.download=nome; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+  toast("Arquivo pronto.",nome);
+}
+function baixarMarkdown(nome,texto){ baixarArquivo(nome,new Blob([texto],{type:"text/markdown"})); }
+/* zip stored (sem compressão) montado à mão: cofre inteiro com
+   pastas de verdade, abre no Obsidian. Sem dependência. */
+const CRC_TABELA=(()=>{ const t=[]; for(let n=0;n<256;n++){ let c=n;
+  for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(bytes){ let c=0xFFFFFFFF;
+  for(let i=0;i<bytes.length;i++) c=CRC_TABELA[(c^bytes[i])&0xFF]^(c>>>8);
+  return (c^0xFFFFFFFF)>>>0; }
+function zipStored(entradas){
+  const enc=new TextEncoder(); const partes=[]; const central=[]; let offset=0;
+  const u16=v=>[v&0xFF,(v>>>8)&0xFF];
+  const u32=v=>[v&0xFF,(v>>>8)&0xFF,(v>>>16)&0xFF,(v>>>24)&0xFF];
+  entradas.forEach(({nome,conteudo})=>{
+    const nomeB=enc.encode(nome), dados=enc.encode(conteudo||"");
+    const crc=crc32(dados);
+    const local=new Uint8Array([0x50,0x4B,0x03,0x04,...u16(20),...u16(0x0800),
+      ...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(dados.length),
+      ...u32(dados.length),...u16(nomeB.length),...u16(0)]);
+    partes.push(local,nomeB,dados);
+    central.push(new Uint8Array([0x50,0x4B,0x01,0x02,...u16(20),...u16(20),
+      ...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),
+      ...u32(dados.length),...u32(dados.length),...u16(nomeB.length),
+      ...u16(0),...u16(0),...u16(0),...u16(0),...u32(nome.endsWith("/")?0x10:0),
+      ...u32(offset)]),nomeB);
+    offset+=local.length+nomeB.length+dados.length;
+  });
+  const centralTam=central.reduce((s,p)=>s+p.length,0);
+  const fim=new Uint8Array([0x50,0x4B,0x05,0x06,...u16(0),...u16(0),
+    ...u16(entradas.length),...u16(entradas.length),...u32(centralTam),
+    ...u32(offset),...u16(0)]);
+  return new Blob([...partes,...central,fim],{type:"application/zip"});
+}
+function entradasExportacaoCofre(){
+  const mapa=mapaExportacaoCofre();
+  const pastas=new Set();
+  mapa.forEach(caminho=>{ const partes=caminho.split("/");
+    for(let i=1;i<partes.length;i++) pastas.add(partes.slice(0,i).join("/")+"/"); });
+  pastasCodex().forEach(p=>pastas.add(p.caminho.split("/").map(segmentoSeguroMd).join("/")+"/"));
+  const entradas=[...pastas].sort().map(nome=>({nome,conteudo:""}));
+  codexPaginas().forEach(p=>entradas.push({nome:mapa.get(p.id),conteudo:paginaMarkdown(p,mapa)}));
+  return entradas;
+}
+function exportarCofre(){
+  baixarArquivo("synapse-codex.zip",zipStored(entradasExportacaoCofre()));
+}
+/* Markdown legível no Obsidian, interface própria aqui.
+   v155: leitura limpa (sem sintaxe crua) + editor colorido. */
+const CORES_CODEX=["#f87171","#ffb020","#34d399","#4da3ff","#c084fc","#f472b6"];
+const RE_COR_CODEX=new RegExp('<(?:span style="(color|background):|mark style="background:)('+CORES_CODEX.join("|")+
+  ')(?:;border-radius:4px)?">([\\s\\S]*?)(?:</span>|</mark>)','g');
+function textoLimpoMd(texto){
+  return String(texto||"")
+    .replace(/```[\s\S]*?```/g," ")
+    .replace(/!\[\[([^\]]+)\]\]/g,"$1")
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(m,a,r)=>r||a)
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g,"$1")
+    .replace(/<(?:span|mark) style="[^"]*">([\s\S]*?)<\/(?:span|mark)>/g,"$1")
+    .replace(/%%[\s\S]*?%%/g," ").replace(/<!--[\s\S]*?-->/g," ")
+    .replace(/\[!(\w+)\][-+]?\s*/g,"")
+    .replace(/^#{1,6}\s+/gm,"").replace(/^\s*[-*]\s+\[[ xX]\]\s+/gm,"")
+    .replace(/^\s*[-*]\s+/gm,"").replace(/^\s*\d+\.\s+/gm,"")
+    .replace(/^>\s?/gm,"").replace(/(\*\*|__|~~|==|`)/g,"")
+    .replace(/\s+/g," ").trim();
+}
+function inlineMarkdown(t,pastaOrigem){
+  const guardados=[];
+  const guardar=html=>{ guardados.push(html); return "\u0001"+(guardados.length-1)+"\u0002"; };
+  let s=String(t||"");
+  /* código primeiro: dentro dele nada vira link/negrito */
+  s=s.replace(/`([^`\n]+)`/g,(m,c)=>guardar("<code>"+esc(c)+"</code>"));
+  /* cor personalizada: só a paleta fechada do editor (whitelist) */
+  s=s.replace(RE_COR_CODEX,(m,tipo,cor,miolo)=>guardar(
+    `<span style="${tipo||"background"}:${(tipo||"background")==="background"?cor+"59":cor}${(tipo||"background")==="background"?";border-radius:4px;padding:0 3px":""}">${inlineMarkdown(miolo,pastaOrigem)}</span>`));
+  s=s.replace(/!\[\[([^\]]+)\]\]/g,(m,arq)=>guardar(
+    `<img class="md-foto" alt="${esc(arq.trim())}" src="${esc(arq.trim())}" loading="lazy" onerror="this.remove()">`));
+  s=s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,(m,alt,src)=>guardar(
+    `<figure class="md-figura"><img class="md-foto" alt="${esc(alt)}" src="${esc(src)}" loading="lazy" onerror="this.closest('figure').remove()">${
+      alt&&!/^\S+\.(png|jpe?g|webp|gif)$/i.test(alt)?`<figcaption>${esc(alt)}</figcaption>`:""}</figure>`));
+  s=s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(m,alvo,rotulo)=>{
+    const existe=paginaPorNome(alvo.trim());
+    return guardar(`<button class="codex-link${existe?"":" pendente"}" data-codex-link="${esc(alvo.trim())}"${
+      existe?"":` aria-label="Criar nota ${esc(alvo.trim())}"`}>${esc((rotulo||alvo).trim())}</button>`);
+  });
+  s=s.replace(/(!?)\[([^\]]+)\]\(([^)\s]+)\)/g,(m,img,rot,url)=>{
+    if(img) return m;
+    if(/^https?:/i.test(url))
+      return guardar(`<a class="md-link-ext" href="${esc(url)}" target="_blank" rel="noopener">${esc(rot)}</a>`);
+    const caminho=resolverHrefMd(url,pastaOrigem||"");
+    if(caminho){
+      const pagina=paginaPorCaminhoMd(caminho)||paginaPorNome(tituloDeCaminhoMd(caminho));
+      const alvo=pagina?pagina.titulo:tituloDeCaminhoMd(caminho);
+      return guardar(`<button class="codex-link${pagina?"":" pendente"}" data-codex-link="${esc(alvo)}"${
+        pagina?"":` aria-label="Criar nota ${esc(alvo)}"`}>${esc(rot)}</button>`);
+    }
+    return guardar(`<a class="md-link-ext" href="${esc(url)}" target="_blank" rel="noopener">${esc(rot)}</a>`);
+  });
+  s=esc(s);
+  s=s.replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>")
+     .replace(/__([^_]+)__/g,"<strong>$1</strong>")
+     .replace(/~~([^~]+)~~/g,"<del>$1</del>")
+     .replace(/==([^=]+)==/g,"<mark>$1</mark>")
+     .replace(/(^|[^*])\*([^*\n]+)\*/g,"$1<em>$2</em>")
+     .replace(/(^|[^_\w])_([^_\n]+)_/g,"$1<em>$2</em>")
+     .replace(/(^|\s)#([\p{L}][\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*)/gu,
+       '$1<button class="md-tag" data-md-tag="$2">#$2</button>')
+     .replace(/(^|\s)(https?:\/\/[^\s<]+)/g,'$1<a class="md-link-ext" href="$2" target="_blank" rel="noopener">$2</a>');
+  return s.replace(/\u0001(\d+)\u0002/g,(m,i)=>guardados[Number(i)]||"");
+}
+function iconeCallout(tipo){
+  const tracos={tip:'<path d="M12 3v2M5.6 5.6l1.4 1.4M18.4 5.6 17 7M9 21h6M10 17h4M12 7a5 5 0 0 1 3 9c-.6.5-1 1-1 2h-4c0-1-.4-1.5-1-2a5 5 0 0 1 3-9Z"/>',
+    success:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    warning:'<path d="M12 8v5M12 16.5v.5"/>',danger:'<path d="M12 8v5M12 16.5v.5"/>',
+    caution:'<path d="M12 8v5M12 16.5v.5"/>',important:'<path d="M12 8v5M12 16.5v.5"/>',
+    question:'<path d="M9.5 9.5A2.5 2.5 0 1 1 12 12v2M12 17.5v.5"/>',
+    todo:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    quote:'<path d="M7 7h4v4c0 3-1.5 5-4 6M15 7h4v4c0 3-1.5 5-4 6"/>'};
+  return '<span class="md-callout-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+
+    (tracos[tipo]||'<path d="M12 11v6M12 7.5V8"/>')+"</svg></span>";
+}
+function fmtDataNota(iso){
+  const m=String(iso||"").match(/^(\d{4})-(\d{2})-(\d{2})/); if(!m) return String(iso||"");
+  const meses=["jan.","fev.","mar.","abr.","mai.","jun.","jul.","ago.","set.","out.","nov.","dez."];
+  return Number(m[3])+" de "+meses[Number(m[2])-1]+" de "+m[1];
+}
+function renderMarkdown(texto,opcoes){
+  texto=String(texto||"").replace(/%%[\s\S]*?%%/g,"").replace(/<!--[\s\S]*?-->/g,"");
+  const pastaOrigem=opcoes&&opcoes.pasta||"";
+  let linhas=String(texto||"").replace(/\r\n?/g,"\n").split("\n");
+  /* frontmatter nunca aparece na leitura */
+  if(linhas[0]&&linhas[0].trim()==="---"){
+    const fim=linhas.findIndex((l,i)=>i>0&&l.trim()==="---");
+    if(fim>0) linhas=linhas.slice(fim+1);
+  }
+  const out=[]; let i=0, primeiroTitulo=true, indiceCheck=0;
+  const tituloNota=opcoes&&opcoes.titulo?normNome(opcoes.titulo):"";
+  while(i<linhas.length){
+    const linha=linhas[i];
+    if(!linha.trim()){ i++; continue; }
+    const cerca=linha.match(/^```\s*([\w+-]*)/);
+    if(cerca){ const bloco=[]; i++;
+      while(i<linhas.length&&!/^```/.test(linhas[i])) bloco.push(linhas[i++]);
+      i++; out.push('<div class="md-codigo-caixa">'+(cerca[1]?'<div class="md-codigo-topo">'+esc(cerca[1])+"</div>":"")+
+        '<pre class="md-codigo"><code>'+esc(bloco.join("\n"))+"</code></pre></div>"); continue; }
+    if(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(linha)){ out.push('<hr class="md-regua">'); i++; continue; }
+    const h=linha.match(/^(#{1,6})\s+(.*)/);
+    if(h){ const nivel=h[1].length;
+      const limpo=textoLimpoMd(h[2]);
+      if(!(primeiroTitulo&&tituloNota&&normNome(limpo)===tituloNota))
+        out.push(`<h${nivel} class="md-h md-h${nivel}">${inlineMarkdown(h[2],pastaOrigem)}</h${nivel}>`);
+      primeiroTitulo=false; i++; continue; }
+    /* tabela: linha com | seguida de separador --- */
+    if(linha.includes("|")&&i+1<linhas.length&&/^\s*\|?[\s:|-]+\|?\s*$/.test(linhas[i+1])&&linhas[i+1].includes("-")){
+      const celulas=l=>l.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
+      const cab=celulas(linha), alinh=celulas(linhas[i+1]).map(c=>
+        /^:-+:$/.test(c)?"center":/-+:$/.test(c)?"right":"left");
+      i+=2; const corpo=[];
+      while(i<linhas.length&&linhas[i].includes("|")&&linhas[i].trim()) corpo.push(celulas(linhas[i++]));
+      out.push('<div class="md-tabela-rolagem"><table class="md-tabela"><thead><tr>'+
+        cab.map((c,j)=>`<th style="text-align:${alinh[j]||"left"}">${inlineMarkdown(c,pastaOrigem)}</th>`).join("")+
+        "</tr></thead><tbody>"+corpo.map(r=>"<tr>"+cab.map((_,j)=>
+          `<td style="text-align:${alinh[j]||"left"}">${inlineMarkdown(r[j]||"",pastaOrigem)}</td>`).join("")+"</tr>").join("")+
+        "</tbody></table></div>"); continue; }
+    if(/^>\s?/.test(linha)){ const bloco=[];
+      while(i<linhas.length&&/^>\s?/.test(linhas[i])) bloco.push(linhas[i++].replace(/^>\s?/,""));
+      const cab=bloco[0]&&bloco[0].match(/^\[!(\w+)\][-+]?\s*(.*)/);
+      if(cab){ const tipo=cab[1].toLowerCase();
+        const rotulos={note:"Nota",tip:"Dica",warning:"Aviso",question:"Pergunta",success:"Feito",example:"Exemplo",quote:"Citação",info:"Info",todo:"A fazer",danger:"Perigo",important:"Importante",caution:"Cuidado",abstract:"Resumo",bug:"Problema",failure:"Falhou"};
+        const rotulo=rotulos[tipo]||tipo;
+        const tituloCallout=(cab[2]||"").trim();
+        out.push(`<div class="md-callout md-callout-${esc(tipo)}"><div class="md-callout-cab">${iconeCallout(tipo)}<span>${esc(rotulo)}</span></div>`+
+          (tituloCallout&&normNome(textoLimpoMd(tituloCallout))!==normNome(rotulo)
+            ?`<div class="md-callout-titulo">${inlineMarkdown(tituloCallout,pastaOrigem)}</div>`:"")+
+          bloco.slice(1).filter(l=>l.trim()).map(l=>"<p>"+inlineMarkdown(l,pastaOrigem)+"</p>").join("")+"</div>");
+      } else out.push('<blockquote class="md-citacao">'+bloco.filter(l=>l.trim())
+        .map(l=>"<p>"+inlineMarkdown(l,pastaOrigem)+"</p>").join("")+"</blockquote>"); continue; }
+    const item=l=>l.match(/^(\s*)([-*]|\d+\.)\s+(.*)/);
+    if(item(linha)){ const numerada=/^\d/.test(item(linha)[2]);
+      const itens=[];
+      while(i<linhas.length&&item(linhas[i])){ const m=item(linhas[i]);
+        itens.push({nivel:Math.min(3,Math.floor(m[1].length/2)),texto:m[3]}); i++; }
+      const tag=numerada?"ol":"ul";
+      out.push(`<${tag} class="md-lista${numerada?" md-numerada":""}">`+itens.map(it=>{
+        const ck=it.texto.match(/^\[( |x|X)\]\s+(.*)/);
+        if(ck){ const feito=ck[1].toLowerCase()==="x";
+          return `<li class="md-check${feito?" feito":""}" style="margin-left:${it.nivel*20}px">`+
+            `<button type="button" class="md-check-caixa" data-md-check="${indiceCheck++}" aria-label="${feito?"Desmarcar":"Marcar"}" aria-pressed="${feito}">${feito?"✓":""}</button>`+
+            `<span>${inlineMarkdown(ck[2],pastaOrigem)}</span></li>`; }
+        return `<li style="margin-left:${it.nivel*20}px">${inlineMarkdown(it.texto,pastaOrigem)}</li>`;
+      }).join("")+`</${tag}>`); continue; }
+    /* parágrafo: linhas consecutivas juntas, quebra simples vira <br> */
+    const bloco=[linha]; i++;
+    while(i<linhas.length&&linhas[i].trim()&&!/^(#{1,6}\s|>\s?|```)/.test(linhas[i])&&
+      !item(linhas[i])&&!/^\s*(-{3,}|\*{3,})\s*$/.test(linhas[i])) bloco.push(linhas[i++]);
+    out.push("<p>"+bloco.map(l=>inlineMarkdown(l,pastaOrigem)).join("<br>")+"</p>");
+    primeiroTitulo=false;
+  }
+  return out.join("");
+}
+/* ===== editor colorido: espelho com sintaxe pintada sobre a textarea ===== */
+function destacarInlineEditor(t,titulosNorm){
+  const guardados=[];
+  const guardar=html=>{ guardados.push(html); return "\u0001"+(guardados.length-1)+"\u0002"; };
+  const sintaxe=m=>`<span class="cx-sintaxe">${esc(m)}</span>`;
+  let s=String(t||"");
+  s=s.replace(/`([^`\n]+)`/g,(m,c)=>guardar(sintaxe("`")+`<span class="cx-codigo">${esc(c)}</span>`+sintaxe("`")));
+  s=s.replace(RE_COR_CODEX,(m,tipo,cor,miolo)=>guardar(
+    sintaxe(m.slice(0,m.indexOf(">")+1))+
+    `<span style="${tipo||"background"}:${(tipo||"background")==="background"?cor+"59":cor}">${destacarInlineEditor(miolo,titulosNorm)}</span>`+
+    sintaxe(tipo?"</span>":"</mark>")));
+  s=s.replace(/(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(m,img,alvo,rotulo)=>{
+    const existe=titulosNorm&&titulosNorm.has(normNome(alvo.trim()));
+    return guardar(sintaxe(img+"[[")+`<span class="cx-link${existe?"":" pendente"}">${esc(alvo)}${
+      rotulo?sintaxe("|")+esc(rotulo):""}</span>`+sintaxe("]]")); });
+  s=s.replace(/(!?)\[([^\]]+)\]\(([^)\s]+)\)/g,(m,img,rot,url)=>{
+    const caminho=!img&&resolverHrefMd(url,"");
+    const existe=!caminho||(titulosNorm&&(titulosNorm.has(normNome(tituloDeCaminhoMd(caminho)))||
+      titulosNorm.has(normNome(caminho.replace(/\.md$/i,"")))));
+    return guardar(sintaxe(img+"[")+
+      `<span class="cx-link${existe?"":" pendente"}">${esc(rot)}</span>`+sintaxe("](")+
+      `<span class="cx-sintaxe-fraca">${esc(url)}</span>`+sintaxe(")")); });
+  s=esc(s);
+  s=s.replace(/\*\*([^*]+)\*\*/g,(m,c)=>guardar(sintaxe("**")+`<span class="cx-negrito">${c}</span>`+sintaxe("**")))
+     .replace(/~~([^~]+)~~/g,(m,c)=>guardar(sintaxe("~~")+`<span class="cx-tachado">${c}</span>`+sintaxe("~~")))
+     .replace(/==([^=]+)==/g,(m,c)=>guardar(sintaxe("==")+`<span class="cx-destaque">${c}</span>`+sintaxe("==")))
+     .replace(/(^|[^*])\*([^*\n]+)\*/g,(m,pre,c)=>pre+guardar(sintaxe("*")+`<span class="cx-italico">${c}</span>`+sintaxe("*")));
+  return s.replace(/\u0001(\d+)\u0002/g,(m,i)=>guardados[Number(i)]||"");
+}
+function destacarMarkdownEditor(texto,titulosNorm){
+  const linhas=String(texto||"").split("\n"); let emCodigo=false, emFront=false;
+  return linhas.map((linha,idx)=>{
+    if(idx===0&&linha.trim()==="---"){ emFront=true;
+      return `<span class="cx-regua">${esc(linha)}</span>`; }
+    if(emFront){ if(linha.trim()==="---") emFront=false;
+      return `<span class="cx-regua">${esc(linha)}</span>`; }
+    if(/^```/.test(linha)){ emCodigo=!emCodigo;
+      return `<span class="cx-sintaxe">${esc(linha)}</span>`; }
+    if(emCodigo) return `<span class="cx-codigo">${esc(linha)}</span>`;
+    const h=linha.match(/^(#{1,6})(\s+)(.*)/);
+    if(h) return `<span class="cx-sintaxe">${esc(h[1])}</span>${esc(h[2])}`+
+      `<span class="${h[1].length<=2?"cx-titulo":"cx-titulo3"}">${destacarInlineEditor(h[3],titulosNorm)}</span>`;
+    if(/^\s*(-{3,}|\*{3,})\s*$/.test(linha)) return `<span class="cx-regua">${esc(linha)}</span>`;
+    const ck=linha.match(/^(\s*[-*]\s+)(\[( |x|X)\])(\s+)(.*)/);
+    if(ck){ const feito=ck[3].toLowerCase()==="x";
+      return `<span class="cx-sintaxe">${esc(ck[1])}</span>`+
+        `<span class="${feito?"cx-check-feito":"cx-sintaxe"}">${esc(ck[2])}</span>${esc(ck[4])}`+
+        (feito?`<span class="cx-tachado">${destacarInlineEditor(ck[5],titulosNorm)}</span>`
+              :destacarInlineEditor(ck[5],titulosNorm)); }
+    const li=linha.match(/^(\s*(?:[-*]|\d+\.)\s+)(.*)/);
+    if(li) return `<span class="cx-sintaxe">${esc(li[1])}</span>`+destacarInlineEditor(li[2],titulosNorm);
+    const q=linha.match(/^(>\s?)(.*)/);
+    if(q) return `<span class="cx-sintaxe">${esc(q[1])}</span><span class="cx-citacao">${destacarInlineEditor(q[2],titulosNorm)}</span>`;
+    return destacarInlineEditor(linha,titulosNorm);
+  }).join("\n");
+}
+function linksDe(texto,pastaOrigem){
+  const out=[]; const t=String(texto||"").replace(/```[\s\S]*?```/g," ").replace(/`[^`\n]+`/g," ");
+  let m; const reWiki=/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g;
+  while((m=reWiki.exec(t))) out.push({alvo:m[1].trim(),rotulo:(m[2]||m[1]).trim(),formato:"wiki"});
+  const reMd=/(^|[^!])\[([^\]]+)\]\(([^)\s]+)\)/g;
+  while((m=reMd.exec(t))){
+    const caminho=resolverHrefMd(m[3],pastaOrigem||"");
+    if(caminho) out.push({alvo:tituloDeCaminhoMd(caminho),rotulo:m[2].trim(),formato:"md",caminho});
+  }
+  return out;
+}
 function normNome(s){ return normalizarBusca(String(s||"").trim()); }
 function paginaPorNome(nome){ const n=normNome(nome); return codexPaginas().find(p=>normNome(p.titulo)===n)||null; }
 function backlinksDe(pagina){
   const n=normNome(pagina.titulo); const out=[];
-  journal().forEach(e=>{ if(linksDe(e.texto).some(l=>normNome(l.alvo)===n)) out.push({tipo:e.tipo||"Pensamento",tema:e.tema||"",data:e.data||"",trecho:String(e.texto).slice(0,110),id:e.id,origem:"Journal"}); });
-  codexPaginas().forEach(p=>{ if(p.id!==pagina.id&&linksDe(p.texto).some(l=>normNome(l.alvo)===n)) out.push({tipo:p.secao,tema:"",data:p.data||"",trecho:String(p.texto).slice(0,110),id:p.id,origem:"Codex"}); });
+  journal().forEach(e=>{ if(linksDe(e.texto,"").some(l=>normNome(l.alvo)===n)) out.push({tipo:"Journal",data:e.data||"",trecho:textoLimpoMd(e.texto).slice(0,110),id:e.id,origem:"Journal"}); });
+  codexPaginas().forEach(p=>{ if(p.id!==pagina.id&&linksDe(p.texto,p.pasta).some(l=>normNome(l.alvo)===n)) out.push({tipo:p.pasta||"Raiz",data:p.data||"",trecho:textoLimpoMd(p.texto).slice(0,110),id:p.id,origem:"Codex",titulo:p.titulo}); });
   return out;
 }
 function renderTextoLinks(texto){
-  return esc(texto).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(m,alvo,rotulo)=>{
+  const guardados=[];
+  const guardar=html=>{ guardados.push(html); return "\u0001"+(guardados.length-1)+"\u0002"; };
+  let t=String(texto||"");
+  t=t.replace(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g,(m,alvo,rotulo)=>{
     const existe=paginaPorNome(alvo.trim());
-    return `<button class="codex-link${existe?"":" pendente"}" data-codex-link="${esc(alvo.trim())}">${esc((rotulo||alvo).trim())}</button>`;
+    return guardar(`<button class="codex-link${existe?"":" pendente"}" data-codex-link="${esc(alvo.trim())}">${esc((rotulo||alvo).trim())}</button>`);
   });
+  t=t.replace(/(^|[^!])\[([^\]]+)\]\(([^)\s]+)\)/g,(m,pre,rot,url)=>{
+    const caminho=resolverHrefMd(url,"");
+    if(!caminho) return m;
+    const pagina=paginaPorCaminhoMd(caminho)||paginaPorNome(tituloDeCaminhoMd(caminho));
+    const alvo=pagina?pagina.titulo:tituloDeCaminhoMd(caminho);
+    return pre+guardar(`<button class="codex-link${pagina?"":" pendente"}" data-codex-link="${esc(alvo)}">${esc(rot)}</button>`);
+  });
+  return esc(t).replace(/\u0001(\d+)\u0002/g,(m,i)=>guardados[Number(i)]||"");
 }
+let codexPastaAtual="";
 function ligarLinksCodex(raiz=document){
+  raiz.querySelectorAll("[data-md-tag]").forEach(el=>el.addEventListener("click",()=>{
+    codexBusca="#"+el.dataset.mdTag; telaCodex(""); }));
   raiz.querySelectorAll("[data-codex-link]").forEach(el=>el.addEventListener("click",()=>{
-    let p=paginaPorNome(el.dataset.codexLink);
-    if(!p){ p={id:uid(),codex:true,secao:"conhecimento",titulo:el.dataset.codexLink,texto:"",data:diaChave()}; salvarCodexPaginas([...codexPaginas(),p]); }
-    abrirPaginaCodex(p.id);
+    const p=paginaPorNome(el.dataset.codexLink);
+    if(p) abrirPaginaCodex(p.id);
+    else telaEditorNotaCodex(null,codexPastaAtual,el.dataset.codexLink);
   }));
 }
-let codexBusca="";
-function telaCodex(secao){
-  app.className="";
-  if(secao==="journal") return telaJournal();
-  if(secao==="grafo") return telaGrafoCodex();
-  if(secao==="stats") return telaStatsJournal();
-  const paginas=codexPaginas();
-  const q=normalizarBusca(codexBusca.trim());
-  const lista=(secao?paginas.filter(p=>p.secao===secao):paginas)
-    .filter(p=>!q||normalizarBusca(p.titulo+" "+p.texto).includes(q));
-  const titulo=secao?(CODEX_SECOES.find(s=>s[0]===secao)||[])[1]:"Codex";
-  app.innerHTML=`
-    <div class="kick">Codex</div><h1 class="big titulo">${esc(titulo)}.</h1>
-    <div class="busca-caixa tk-busca journal-busca"><input id="cx-busca" class="busca" type="search" autocomplete="off" value="${esc(codexBusca)}" aria-label="Buscar no Codex"></div>
-    ${!secao?`<div class="codex-secoes">${CODEX_SECOES.map(([id,nome])=>{
-      const n=id==="journal"?journal().length:paginas.filter(p=>p.secao===id).length;
-      return `<button class="codex-secao" data-codex-secao="${id}"><span>${nome}</span><span class="codex-conta">${n}</span></button>`;}).join("")}
-      <button class="codex-secao" data-codex-secao="grafo"><span>Grafo</span><span class="codex-conta">${paginas.length}</span></button>
-      <button class="codex-secao" data-codex-secao="stats"><span>Estatísticas</span><span class="codex-conta"></span></button></div>`:""}
-    ${lista.length&&(secao||q)?`<div class="lista">${lista.map((p,idx)=>`
-      <div class="item journal-item" style="--i:${Math.min(idx,6)}">
-        <button class="journal-abrir" data-codex-abrir="${esc(p.id)}">
-          <span class="texto-entrada">${esc(p.titulo)}</span>
-          <span class="quando">${esc((CODEX_SECOES.find(s=>s[0]===p.secao)||[])[1]||p.secao)} · ${backlinksDe(p).length} menções${p.origemJournalId?" · ligado ao Journal":""}</span>
-          ${p.texto?`<span class="codex-trecho">${esc(p.texto.slice(0,140))}</span>`:""}
-        </button>
-      </div>`).join("")}</div>`
-    :secao?`<div class="vazio vazio-composto"><strong>Nenhuma página.</strong></div>`:""}`;
-  $("#cx-busca").addEventListener("input",e=>{ codexBusca=e.target.value; const pos=e.target.selectionStart; telaCodex(secao); const c=$("#cx-busca"); c.focus(); c.setSelectionRange(pos,pos); });
-  app.querySelectorAll("[data-codex-secao]").forEach(el=>el.addEventListener("click",()=>{ location.hash="#/codex/"+el.dataset.codexSecao; }));
-  app.querySelectorAll("[data-codex-abrir]").forEach(el=>el.addEventListener("click",()=>abrirPaginaCodex(el.dataset.codexAbrir)));
-  definirFab({id:"cx-nova",rotulo:"Nova página",classe:"tk-fab",acao:()=>abrirEditarPaginaCodex(null,secao||"conhecimento")});
-}
-function abrirPaginaCodex(id){
-  const p=codexPaginas().find(x=>x.id===id); if(!p) return;
-  const bl=backlinksDe(p);
-  const tarefasProjeto=p.secao==="projetos"?tarefas().filter(t=>t.projetoId===p.id):[];
-  const feitas=tarefasProjeto.filter(t=>t.feito).length;
-  abrirFolha(`
-    ${dockCabecalho("#ffffff",esc((CODEX_SECOES.find(s=>s[0]===p.secao)||[])[1]||"Codex"))}
-    <h2 class="codex-pagina-titulo">${esc(p.titulo)}</h2>
-    <div class="codex-pagina-texto">${p.texto?renderTextoLinks(p.texto):"Sem texto."}</div>
-    ${p.origemJournalId?`<div class="quando">Ligado ao registro do Journal, sem duplicar.</div>`:""}
-    ${p.secao==="projetos"?`<div class="kick">Tarefas · ${feitas}/${tarefasProjeto.length}</div>
-      <div class="codex-tarefas">${tarefasProjeto.map(t=>`
-        <label class="codex-tarefa"><input type="checkbox" data-projeto-tarefa="${esc(t.id)}" ${t.feito?"checked":""}><span class="${t.feito?"feita":""}">${esc(t.titulo)}</span></label>`).join("")||"<div class=\"quando\">Nenhuma tarefa.</div>"}</div>
-      <button class="salvar" id="cx-nova-tarefa">Nova tarefa do projeto</button>`:""}
-    <div class="kick">Mencionado em · ${bl.length}</div>
-    <div class="codex-backlinks">${bl.map(b=>`<div class="codex-backlink"><strong>${esc(b.origem)} · ${esc(b.tipo)}</strong><span>${esc(b.data)} ${esc(b.trecho)}</span></div>`).join("")||"<div class=\"quando\">Nenhuma menção.</div>"}</div>
-    <button class="salvar" id="cx-editar">Editar</button>`,()=>{
-    ligarLinksCodex($("#folha-conteudo"));
-    $("#cx-editar").addEventListener("click",()=>abrirEditarPaginaCodex(p,p.secao));
-    const nt=$("#cx-nova-tarefa"); if(nt) nt.addEventListener("click",()=>{
-      const lista=tarefas(); const t=novaTarefaBase({titulo:"Nova tarefa",projetoId:p.id,projetoTitulo:p.titulo});
-      lista.push(t); salvarTarefas(lista); toast("Tarefa criada.","Aparece em Tarefas e no projeto."); abrirPaginaCodex(p.id);
-    });
-    document.querySelectorAll("[data-projeto-tarefa]").forEach(el=>el.addEventListener("change",()=>{
-      const lista=tarefas(); const t=lista.find(x=>x.id===el.dataset.projetoTarefa);
-      if(t){ t.feito=el.checked; salvarTarefas(lista); }
-    }));
-  },null,{classe:"dock-area dock-journal"});
-}
-function abrirEditarPaginaCodex(pagina,secaoPadrao){
-  abrirFolha(`
-    ${dockCabecalho("#ffffff","Codex")}
-    <input id="cx-titulo" class="busca codex-campo" value="${pagina?esc(pagina.titulo):""}" aria-label="Título">
-    <div class="codex-chips">${CODEX_SECOES.filter(s=>s[0]!=="journal").map(([id,nome])=>`<button class="codex-chip${(pagina?pagina.secao:secaoPadrao)===id?" on":""}" data-cx-secao="${id}">${nome}</button>`).join("")}</div>
-    <textarea id="cx-texto" class="dock-texto" aria-label="Texto">${pagina?esc(pagina.texto):""}</textarea>
-    <div class="codex-sugestoes" id="cx-sugestoes"></div>
-    <button class="salvar" id="cx-salvar">Salvar página</button>`,()=>{
-    let secao=pagina?pagina.secao:(secaoPadrao||"conhecimento");
-    document.querySelectorAll("[data-cx-secao]").forEach(el=>el.addEventListener("click",()=>{
-      secao=el.dataset.cxSecao;
-      document.querySelectorAll("[data-cx-secao]").forEach(x=>x.classList.toggle("on",x===el));
-    }));
-    ligarAutocompleteLinks($("#cx-texto"),$("#cx-sugestoes"));
-    $("#cx-salvar").addEventListener("click",()=>{
-      const titulo=$("#cx-titulo").value.trim(); if(!titulo){toast("Escreva o título.");return;}
-      const texto=$("#cx-texto").value.trim();
-      let paginas=codexPaginas();
-      if(pagina){
-        const antiga=pagina.titulo;
-        paginas=paginas.map(p=>p.id===pagina.id?{...p,titulo,texto,secao}:p);
-        if(normNome(antiga)!==normNome(titulo)){
-          const troca=s=>String(s||"").replace(new RegExp("\\[\\["+antiga.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(\\|[^\\]]+)?\\]\\]","gi"),(m,alias)=>"[["+titulo+(alias||"")+"]]");
-          paginas=paginas.map(p=>({...p,texto:troca(p.texto)}));
-          salvarJournalComCodex(journal().map(e=>({...e,texto:troca(e.texto)})));
-          paginas=codexPaginas().map(p=>p.id===pagina.id?{...p,titulo,texto:troca(texto),secao}:p);
-        }
-      } else paginas.unshift({id:uid(),codex:true,secao,titulo,texto,data:diaChave()});
-      salvarCodexPaginas(paginas); fecharFolha(); toast("Página salva.");
-      aposFecharFolha(()=>redesenharRota());
-    });
-  },null,{classe:"dock-area dock-journal"});
-}
-function ligarAutocompleteLinks(campo,caixa){
+function ligarAutocompleteLinks(campo,caixa,pastaAtualFn){
   if(!campo||!caixa) return;
   campo.addEventListener("input",()=>{
     const ate=campo.value.slice(0,campo.selectionStart);
@@ -7334,28 +7779,550 @@ function ligarAutocompleteLinks(campo,caixa){
     const q=normNome(m[1]);
     const nomes=codexPaginas().map(p=>p.titulo).filter(n=>!q||normNome(n).includes(q)).slice(0,6);
     caixa.innerHTML=nomes.map(n=>`<button class="codex-chip" data-cx-sug="${esc(n)}">${esc(n)}</button>`).join("")+
-      (m[1].trim()?`<button class="codex-chip" data-cx-sug="${esc(m[1].trim())}">Criar ${esc(m[1].trim())}</button>`:"");
+      (m[1].trim()&&!nomes.some(n=>normNome(n)===q)?`<button class="codex-chip" data-cx-sug="${esc(m[1].trim())}">Criar ${esc(m[1].trim())}</button>`:"");
     caixa.querySelectorAll("[data-cx-sug]").forEach(el=>el.addEventListener("click",()=>{
-      const pos=campo.selectionStart; const antes=campo.value.slice(0,pos).replace(/\[\[[^\]]*$/,"[["+el.dataset.cxSug+"]]");
-      campo.value=antes+campo.value.slice(pos); caixa.innerHTML=""; campo.focus();
+      const pos=campo.selectionStart;
+      const pastaOrigem=normalizarCaminho(typeof pastaAtualFn==="function"?pastaAtualFn():"");
+      const pagina=paginaPorNome(el.dataset.cxSug);
+      const destino=pagina?caminhoPagina(pagina):
+        (pastaOrigem?pastaOrigem+"/":"")+el.dataset.cxSug+".md";
+      const link=linkUniversalMd(el.dataset.cxSug,pastaOrigem,destino);
+      const antes=campo.value.slice(0,pos).replace(/\[\[[^\]]*$/,link);
+      let depois=campo.value.slice(pos);
+      if(depois.startsWith("]]")) depois=depois.slice(2);
+      campo.value=antes+depois; caixa.innerHTML=""; campo.focus();
+      campo.setSelectionRange(antes.length,antes.length);
+      campo.dispatchEvent(new Event("input",{bubbles:true}));
     }));
   });
 }
+/* ===== operações de pasta/nota (lote único, com Desfazer) ===== */
+function snapshotCofre(){ return JSON.stringify(codexBruto()); }
+function desfazerCofre(snapshot){ store.set("journal",JSON.parse(snapshot)); }
+
+/* mover/renomear nota ou pasta reescreve os links padrão que apontam
+   para ela, recalculando o caminho relativo de cada nota de origem */
+function reescreverLinksMudanca(texto,pastaAntiga,pastaNova,mapaCaminhos,mapaTitulos){
+  const guardados=[];
+  const guardar=v=>{ guardados.push(v); return "\u0001"+(guardados.length-1)+"\u0002"; };
+  let t=String(texto||"");
+  t=t.replace(/```[\s\S]*?```/g,m=>guardar(m)).replace(/`[^`\n]+`/g,m=>guardar(m));
+  t=t.replace(/\[\[([^\]|#]+)((?:#[^\]|]+)?(?:\|[^\]]+)?)\]\]/g,(m,alvo,resto)=>{
+    const novo=mapaTitulos.get(normNome(alvo.trim()));
+    return novo?"[["+novo+resto+"]]":m;
+  });
+  t=t.replace(/(^|[^!])(\[[^\]]+\])\(([^)\s]+)\)/g,(m,pre,rot,href)=>{
+    const caminhoAntigo=resolverHrefMd(href,pastaAntiga);
+    if(!caminhoAntigo) return m;
+    const caminhoNovo=mapaCaminhos.get(normNome(caminhoAntigo))||caminhoAntigo;
+    if(caminhoNovo===caminhoAntigo&&pastaAntiga===pastaNova) return m;
+    const frag=href.includes("#")?"#"+href.split("#")[1]:"";
+    return pre+rot+"("+caminhoRelativoMd(pastaNova,caminhoNovo)+frag+")";
+  });
+  return t.replace(/\u0001(\d+)\u0002/g,(m,i)=>guardados[Number(i)]||"");
+}
+function atualizacoesCofreComLinks(mudancas){
+  const antigas=codexPaginas();
+  const porId=new Map(mudancas.map(m=>[m.id,m]));
+  const novas=antigas.map(p=>porId.has(p.id)?{...p,...porId.get(p.id)}:p);
+  const mapaCaminhos=new Map(), mapaTitulos=new Map();
+  antigas.forEach((p,i)=>{
+    if(normNome(caminhoPagina(p))!==normNome(caminhoPagina(novas[i])))
+      mapaCaminhos.set(normNome(caminhoPagina(p)),caminhoPagina(novas[i]));
+    if(normNome(p.titulo)!==normNome(novas[i].titulo))
+      mapaTitulos.set(normNome(p.titulo),novas[i].titulo);
+  });
+  const atualizados=[];
+  novas.forEach((p,i)=>{
+    const textoNovo=reescreverLinksMudanca(p.texto,antigas[i].pasta,p.pasta,mapaCaminhos,mapaTitulos);
+    const mudou=porId.has(p.id)||textoNovo!==p.texto;
+    if(mudou) atualizados.push({id:p.id,titulo:p.titulo,pasta:p.pasta,secao:"",
+      ...(textoNovo!==antigas[i].texto?{texto:textoNovo}:{})});
+  });
+  journal().forEach(e=>{
+    const textoNovo=reescreverLinksMudanca(e.texto,"","",mapaCaminhos,mapaTitulos);
+    if(textoNovo!==e.texto) atualizados.push({id:e.id,texto:textoNovo});
+  });
+  return atualizados;
+}
+function criarPasta(caminho){
+  const c=normalizarCaminho(caminho); if(!c) return false;
+  if(pastasCodex().some(p=>normNome(p.caminho)===normNome(c))){ toast("Essa pasta já existe."); return false; }
+  fundirColecaoJournal([{id:uid(),pastaCodex:true,caminho:c,data:diaChave()}]);
+  return true;
+}
+function renomearPasta(de,para){
+  const origem=normalizarCaminho(de), destino=normalizarCaminho(para);
+  if(!origem||!destino||normNome(origem)===normNome(destino)) return false;
+  if(pastasCodex().some(p=>normNome(p.caminho)===normNome(destino))){ toast("Já existe pasta com esse caminho."); return false; }
+  const troca=c=>{ const n=normalizarCaminho(c);
+    return normNome(n)===normNome(origem)?destino
+      : normNome(n).startsWith(normNome(origem)+"/")?destino+n.slice(origem.length):n; };
+  const atualizados=[
+    ...atualizacoesCofreComLinks(codexPaginas().filter(p=>troca(p.pasta)!==p.pasta)
+      .map(p=>({id:p.id,pasta:troca(p.pasta)}))),
+    ...codexPastasEntidade().filter(p=>troca(p.caminho)!==p.caminho).map(p=>({id:p.id,caminho:troca(p.caminho)}))];
+  if(!codexPastasEntidade().some(p=>normNome(troca(p.caminho))===normNome(destino)))
+    atualizados.push({id:uid(),pastaCodex:true,caminho:destino,data:diaChave()});
+  fundirColecaoJournal(atualizados);
+  if(normNome(codexPastaAtual)===normNome(origem)) codexPastaAtual=destino;
+  return true;
+}
+function apagarPasta(caminho){
+  /* apaga a pasta, nunca as notas: conteúdo sobe para a pasta-mãe */
+  const alvo=normalizarCaminho(caminho), mae=paiDe(alvo);
+  const snapshot=snapshotCofre();
+  const sobe=c=>{ const n=normalizarCaminho(c);
+    if(normNome(n)===normNome(alvo)) return mae;
+    if(normNome(n).startsWith(normNome(alvo)+"/"))
+      return normalizarCaminho((mae?mae+"/":"")+n.slice(alvo.length+1));
+    return n; };
+  const entidades=codexPastasEntidade();
+  const removidos=entidades.filter(p=>normNome(p.caminho)===normNome(alvo)).map(p=>p.id);
+  const atualizados=[
+    ...atualizacoesCofreComLinks(codexPaginas().filter(p=>sobe(p.pasta)!==p.pasta)
+      .map(p=>({id:p.id,pasta:sobe(p.pasta)}))),
+    ...entidades.filter(p=>normNome(p.caminho)!==normNome(alvo)&&sobe(p.caminho)!==p.caminho)
+      .map(p=>({id:p.id,caminho:sobe(p.caminho)}))];
+  fundirColecaoJournal(atualizados,removidos);
+  codexPastaAtual=mae;
+  toast("Pasta apagada.","As notas foram para "+(mae?mae+"/":"a raiz")+".",
+    {rotulo:"Desfazer",fn:()=>{ desfazerCofre(snapshot); telaCodex(codexPastaAtual); }});
+}
+function moverNota(nota,pastaDestino){
+  const destino=normalizarCaminho(pastaDestino);
+  const snapshot=snapshotCofre();
+  fundirColecaoJournal(atualizacoesCofreComLinks([{id:nota.id,pasta:destino}]));
+  toast("Movida para "+(destino?destino+"/":"a raiz")+".","",
+    {rotulo:"Desfazer",fn:()=>{ desfazerCofre(snapshot); redesenharRota(); }});
+}
+function abrirCriarPastaSub(pai){
+  abrirSubPopup("Nova pasta",caixa=>{
+    caixa.innerHTML=`<div class="sub-rotulo">Nome da pasta${pai?" em "+esc(pai)+"/":""}</div>
+      <input id="cx-pasta-nome" class="busca codex-campo" aria-label="Nome da pasta">
+      <button type="button" class="salvar" data-codex-criar-pasta>Criar pasta</button>`;
+    caixa.querySelector("[data-codex-criar-pasta]").addEventListener("click",()=>{
+      const nome=caixa.querySelector("#cx-pasta-nome").value.trim();
+      if(!nome){ toast("Escreva o nome da pasta."); return; }
+      if(criarPasta((pai?pai+"/":"")+nome)){ fecharSubPopup(); telaCodex(pai); }
+    });
+  });
+}
+function abrirMenuPastaSub(caminho){
+  abrirSubPopup(caminho+"/",caixa=>{
+    caixa.innerHTML=`<div class="dock-linhas">
+      <button type="button" class="dock-linha" data-codex-acao="renomear"><span>Renomear pasta</span><strong></strong></button>
+      <button type="button" class="dock-linha" data-codex-acao="apagar"><span>Apagar pasta</span><strong></strong></button></div>`;
+    caixa.querySelector('[data-codex-acao="renomear"]').addEventListener("click",()=>{
+      abrirSubPopup("Renomear pasta",c2=>{
+        c2.innerHTML=`<div class="sub-rotulo">Caminho da pasta</div>
+          <input id="cx-pasta-novo" class="busca codex-campo" value="${esc(caminho)}" aria-label="Caminho da pasta">
+          <button type="button" class="salvar" data-codex-renomear-pasta>Salvar</button>`;
+        c2.querySelector("[data-codex-renomear-pasta]").addEventListener("click",()=>{
+          const novo=c2.querySelector("#cx-pasta-novo").value.trim();
+          if(!novo){ toast("Escreva o caminho."); return; }
+          if(renomearPasta(caminho,novo)){ fecharSubPopup(); telaCodex(codexPastaAtual); }
+        });
+      });
+    });
+    caixa.querySelector('[data-codex-acao="apagar"]').addEventListener("click",()=>{
+      const dentro=codexPaginas().filter(p=>normNome(p.pasta)===normNome(caminho)||
+        normNome(p.pasta).startsWith(normNome(caminho)+"/")).length;
+      abrirConfirmarSub("Apagar pasta",
+        caminho+"/ — "+(dentro?dentro+(dentro===1?" nota volta":" notas voltam")+" para "+(paiDe(caminho)?paiDe(caminho)+"/":"a raiz")+". Nada é apagado junto.":"Pasta vazia."),
+        "Apagar pasta",()=>{ apagarPasta(caminho); telaCodex(codexPastaAtual); });
+    });
+  });
+}
+function abrirMoverNotaSub(nota,aoMover,soEscolher){
+  abrirSubPopup("Mover nota",caixa=>{
+    const pastas=pastasCodex();
+    caixa.innerHTML=`<div class="dock-linhas">
+      <button type="button" class="dock-linha" data-codex-mover=""><span>Raiz</span><strong>${nota.pasta?"":"atual"}</strong></button>
+      ${pastas.map(p=>`<button type="button" class="dock-linha" data-codex-mover="${esc(p.caminho)}"><span>${esc(p.caminho)}/</span><strong>${normNome(nota.pasta)===normNome(p.caminho)?"atual":""}</strong></button>`).join("")}
+      </div>`;
+    caixa.querySelectorAll("[data-codex-mover]").forEach(el=>el.addEventListener("click",()=>{
+      fecharSubPopup(); if(!soEscolher) moverNota(nota,el.dataset.codexMover);
+      if(aoMover) aoMover(el.dataset.codexMover);
+    }));
+  });
+}
+/* ===== tela do cofre ===== */
+let codexBusca="";
+function breadcrumbCodex(atual){
+  const partes=atual?atual.split("/"):[];
+  let caminho="";
+  return `<div class="codex-breadcrumb">
+    <button data-codex-ir="">Codex</button>${partes.map(parte=>{
+      caminho=caminho?caminho+"/"+parte:parte;
+      return `<span class="codex-breadcrumb-sep" aria-hidden="true">›</span><button data-codex-ir="${esc(caminho)}">${esc(parte)}</button>`;}).join("")}</div>`;
+}
+function linhaNotaCodex(p,idx,mostrarCaminho){
+  return `<div class="item journal-item" style="--i:${Math.min(idx,6)}">
+    <button class="journal-abrir" data-codex-abrir="${esc(p.id)}" data-codex-nota="${esc(caminhoPagina(p))}">
+      <span class="texto-entrada">${esc(p.titulo)}</span>
+      ${mostrarCaminho?`<span class="quando">${esc(caminhoPagina(p))}</span>`:""}
+      ${p.texto?`<span class="codex-trecho">${esc(textoLimpoMd(p.texto).slice(0,140))}</span>`:""}
+    </button></div>`;
+}
+function telaCodex(pasta){
+  app.className="";
+  const atual=normalizarCaminho(pasta===undefined?codexPastaAtual:pasta);
+  codexPastaAtual=atual;
+  const q=normalizarBusca(codexBusca.trim());
+  const todasPastas=pastasCodex(), todasNotas=codexPaginas();
+  const vazio=!atual&&!todasPastas.length&&!todasNotas.length;
+  const subpastas=subpastasDe(atual), notas=notasEm(atual);
+  const resultados=q?todasNotas.filter(p=>normalizarBusca(p.titulo+" "+p.texto+" "+caminhoPagina(p)).includes(q)):[];
+  app.innerHTML=`
+    <div class="kick">Codex</div>
+    <h1 class="big titulo">${atual?esc(atual.split("/").pop())+"/":"Codex."}</h1>
+    ${atual?breadcrumbCodex(atual):""}
+    ${vazio&&!q?estadoVazioHTML("Nenhuma pasta. Nenhuma nota.", iconeLapiz(),
+      `<div class="codex-acoes-linha">
+        <button class="salvar" id="cx-nova" data-codex-nova-nota>Nova nota</button>
+        <button class="salvar" data-codex-nova-pasta>Nova pasta</button>
+      </div>`)
+    :`<div class="busca-caixa tk-busca journal-busca">
+        <input id="cx-busca" class="busca" type="search" autocomplete="off" data-codex-busca
+          value="${esc(codexBusca)}" aria-label="Buscar no Codex"></div>
+      ${q?(resultados.length?`<div class="lista">${resultados.map((p,i)=>linhaNotaCodex(p,i,true)).join("")}</div>`
+          :estadoVazioHTML("Nenhuma nota com essa busca.", iconeLapiz()))
+      :`${subpastas.length?`<div class="codex-secoes">${subpastas.map((pasta,i)=>`
+          <div class="codex-linha" style="--i:${Math.min(i,6)}">
+            <button class="codex-secao" data-codex-pasta="${esc(pasta.caminho)}">
+              <span>${esc(pasta.nome)}/</span><span class="codex-conta">${pasta.notas||""}</span></button>
+            <button class="codex-mais" data-codex-pasta-menu="${esc(pasta.caminho)}" aria-label="Opções da pasta ${esc(pasta.nome)}">⋯</button>
+          </div>`).join("")}</div>`:""}
+        ${notas.length?`<div class="lista">${notas.map((p,i)=>linhaNotaCodex(p,i,false)).join("")}</div>`
+          :subpastas.length?"":estadoVazioHTML("Pasta vazia.", iconeLapiz())}
+        <div class="codex-acoes-linha">
+          <button class="salvar" id="cx-nova" data-codex-nova-nota>Nova nota</button>
+          <button class="salvar" data-codex-nova-pasta>Nova pasta</button>
+          ${todasNotas.length||todasPastas.length?`<button class="salvar" data-codex-exportar>Exportar cofre .zip</button>`:""}
+        </div>`}`}`;
+  const busca=$("#cx-busca");
+  if(busca) busca.addEventListener("input",e=>{ codexBusca=e.target.value;
+    const pos=e.target.selectionStart; telaCodex(atual);
+    const c=$("#cx-busca"); c.focus(); c.setSelectionRange(pos,pos); });
+  app.querySelectorAll("[data-codex-ir]").forEach(el=>el.addEventListener("click",()=>telaCodex(el.dataset.codexIr)));
+  app.querySelectorAll("[data-codex-pasta]").forEach(el=>el.addEventListener("click",()=>telaCodex(el.dataset.codexPasta)));
+  app.querySelectorAll("[data-codex-pasta-menu]").forEach(el=>el.addEventListener("click",()=>abrirMenuPastaSub(el.dataset.codexPastaMenu)));
+  app.querySelectorAll("[data-codex-abrir]").forEach(el=>el.addEventListener("click",()=>abrirPaginaCodex(el.dataset.codexAbrir)));
+  const novaPasta=app.querySelector("[data-codex-nova-pasta]");
+  if(novaPasta) novaPasta.addEventListener("click",()=>abrirCriarPastaSub(atual));
+  const novaNota=app.querySelector("[data-codex-nova-nota]");
+  if(novaNota) novaNota.addEventListener("click",()=>telaEditorNotaCodex(null,atual));
+  const exp=app.querySelector("[data-codex-exportar]");
+  if(exp) exp.addEventListener("click",exportarCofre);
+  esconderFab();
+}
+/* ===== página da nota (leitura) ===== */
+function abrirPaginaCodex(id){
+  const p=codexPaginas().find(x=>x.id===id); if(!p) return;
+  codexPastaAtual=p.pasta;
+  const bl=backlinksDe(p);
+  const tarefasProjeto=tarefas().filter(t=>t.projetoId===p.id);
+  const feitas=tarefasProjeto.filter(t=>t.feito).length;
+  app.className="codex-pagina";
+  app.innerHTML=`
+    ${breadcrumbCodex(p.pasta)}
+    <h1 class="codex-pagina-titulo">${esc(p.titulo)}</h1>
+    ${p.data||p.categoria?`<div class="codex-pagina-meta">${
+      p.data?`<span>${esc(fmtDataNota(p.data))}</span>`:""}${
+      p.categoria?`<span class="codex-pagina-categoria">${esc(p.categoria)}</span>`:""}</div>`:""}
+    ${p.foto?`<img class="md-foto md-perfil" src="${esc(p.foto)}" alt="${esc(p.titulo)}">`:""}
+    ${camposDe(p).length?`<div class="codex-campos">${camposDe(p).map(c=>`<div class="codex-campo-linha"><span>${esc(c.rotulo)}</span><strong>${esc(c.valor)}</strong></div>`).join("")}</div>`:""}
+    <div class="codex-pagina-texto md">${p.texto&&p.texto.trim()?renderMarkdown(p.texto,{titulo:p.titulo,pasta:p.pasta}):estadoVazioHTML("Nota vazia.",iconeLapiz())}</div>
+    ${p.origemJournalId?`<div class="quando">Ligado ao registro do Journal, sem duplicar.</div>`:""}
+    ${tarefasProjeto.length?`<div class="kick codex-secao-kick">Tarefas · ${feitas}/${tarefasProjeto.length}</div>
+      <div class="codex-tarefas">${tarefasProjeto.map(t=>`
+        <label class="codex-tarefa"><input type="checkbox" data-projeto-tarefa="${esc(t.id)}" ${t.feito?"checked":""}><span class="${t.feito?"feita":""}">${esc(t.titulo)}</span></label>`).join("")}</div>`:""}
+    ${bl.length?`<div class="kick codex-secao-kick">Mencionado em · ${bl.length}</div>
+      <div class="codex-backlinks">${bl.map(b=>`<button class="codex-backlink" data-codex-backlink="${esc(b.id)}" data-origem="${esc(b.origem)}"><span class="codex-backlink-texto"><strong>${esc(b.origem==="Codex"?b.titulo:b.tipo)}</strong><span class="codex-backlink-meta">${b.origem==="Codex"?esc(b.tipo)+(b.data?" · "+esc(fmtDataNota(b.data)):""):esc(fmtDataNota(b.data))}</span>${b.trecho?`<span class="codex-backlink-trecho">${esc(b.trecho)}</span>`:""}</span><span class="codex-backlink-seta" aria-hidden="true">›</span></button>`).join("")}</div>`:""}
+    <div class="codex-acoes">
+      <button class="salvar" id="cx-editar">Editar</button>
+      <button class="salvar" id="cx-mover" data-codex-acao="mover">Mover</button>
+      <button class="salvar" id="cx-md">.md</button>
+      <button class="salvar cx-apagar" id="cx-apagar">Apagar</button>
+      <button class="salvar" id="cx-nova">Nova nota</button>
+    </div>`;
+  app.querySelectorAll("[data-codex-ir]").forEach(el=>el.addEventListener("click",()=>telaCodex(el.dataset.codexIr)));
+  ligarLinksCodex(app);
+  app.querySelectorAll("[data-md-check]").forEach(el=>el.addEventListener("click",()=>{
+    let n=0; const novo=String(p.texto||"").replace(/^(\s*[-*]\s+)\[( |x|X)\]/gm,(m,pre,estado)=>
+      n++===Number(el.dataset.mdCheck)?pre+"["+(estado.toLowerCase()==="x"?" ":"x")+"]":m);
+    fundirColecaoJournal([{...p,texto:novo}]); abrirPaginaCodex(p.id);
+  }));
+  $("#cx-editar").addEventListener("click",()=>telaEditorNotaCodex(p,p.pasta));
+  $("#cx-mover").addEventListener("click",()=>abrirMoverNotaSub(p,()=>abrirPaginaCodex(p.id)));
+  $("#cx-md").addEventListener("click",()=>baixarMarkdown(p.titulo+".md",paginaMarkdown(p)));
+  $("#cx-apagar").addEventListener("click",()=>{
+    abrirConfirmarSub("Apagar nota",caminhoPagina(p),"Apagar",()=>{
+      const copia={...p}; salvarCodexPaginas([],[p.id]);
+      toast("Nota apagada.","",{rotulo:"Desfazer",fn:()=>{ salvarCodexPaginas([copia]); abrirPaginaCodex(p.id); }});
+      telaCodex(p.pasta);
+    }); });
+  app.querySelectorAll("[data-codex-backlink]").forEach(el=>el.addEventListener("click",()=>{
+    if(el.dataset.origem==="Codex") abrirPaginaCodex(el.dataset.codexBacklink);
+    else{ const entrada=journal().find(e=>e.id===el.dataset.codexBacklink);
+      if(entrada) abrirEscreverJournal(telaJournal,entrada); }
+  }));
+  document.querySelectorAll("[data-projeto-tarefa]").forEach(el=>el.addEventListener("change",()=>{
+    const lista=tarefas(); const t=lista.find(x=>x.id===el.dataset.projetoTarefa);
+    if(t){ t.feito=el.checked; salvarTarefas(lista); abrirPaginaCodex(p.id); }
+  }));
+  esconderFab();
+  $("#cx-nova").addEventListener("click",()=>telaEditorNotaCodex(null,p.pasta));
+}
+/* ===== página de escrita: editor Markdown (nunca pop-up) ===== */
+function telaEditorNotaCodex(nota,pastaPadrao,tituloInicial){
+  app.className="codex-editor-pagina";
+  let pasta=normalizarCaminho(nota?nota.pasta:(pastaPadrao||""));
+  const titulo0=nota?nota.titulo:(tituloInicial||"");
+  const texto0=nota?nota.texto:"";
+  app.innerHTML=`
+    <div class="codex-editor-topo">
+      <button class="codex-voltar" id="cx-voltar" aria-label="Voltar">‹</button>
+      <button class="codex-editor-pasta" id="cx-pasta-atual">${pasta?esc(pasta)+"/":"Raiz"}</button>
+      <div class="codex-editor-abas">
+        <button class="on" data-cx-modo="escrever">Escrever</button>
+        <button data-cx-modo="ver">Ver</button>
+      </div>
+    </div>
+    <input id="cx-titulo" class="codex-titulo-campo" value="${esc(titulo0)}" aria-label="Título da nota" autocomplete="off">
+    <div class="codex-toolbar" role="toolbar" aria-label="Markdown">
+      <button data-md="titulo">Título</button>
+      <button data-md="negrito"><strong>B</strong></button>
+      <button data-md="italico"><em>I</em></button>
+      <button data-md="lista">Lista</button>
+      <button data-md="check">Check</button>
+      <button data-md="citacao">Citação</button>
+      <button data-md="codigo">Código</button>
+      <button data-md="destaque">Destaque</button>
+      <button data-md="tachado">Tachado</button>
+      <button data-md="cor">Cor</button>
+      <button data-md="link">Link</button>
+    </div>
+    <div class="codex-editor-corpo">
+      <div class="cx-editor-caixa" id="cx-caixa">
+        <pre class="codex-editor-texto cx-espelho" aria-hidden="true"><code id="cx-espelho-codigo"></code></pre>
+        <textarea id="cx-texto" class="codex-editor-texto" aria-label="Texto da nota em Markdown" spellcheck="false" autocomplete="off">${esc(texto0)}</textarea>
+      </div>
+      <div id="cx-preview" class="codex-editor-preview md" hidden></div>
+    </div>
+    <div class="cx-selecao-barra" id="cx-selecao" role="toolbar" aria-label="Formatar seleção" hidden>
+      <button data-sel="negrito" aria-label="Negrito"><strong>B</strong></button>
+      <button data-sel="italico" aria-label="Itálico"><em>I</em></button>
+      <button data-sel="destaque">Destaque</button>
+      <button data-sel="tachado"><s>T</s></button>
+      <button data-sel="codigo">Código</button>
+      <button data-sel="cor">Cor</button>
+      <button data-sel="link">Link</button>
+    </div>
+    <div class="codex-sugestoes" id="cx-sugestoes"></div>
+    <button class="salvar codex-editor-salvar" id="cx-salvar">Salvar nota</button>`;
+  const campoTitulo=$("#cx-titulo"), campo=$("#cx-texto"), preview=$("#cx-preview");
+  const sujo=()=>campoTitulo.value!==titulo0||campo.value!==texto0||
+    pasta!==normalizarCaminho(nota?nota.pasta:(pastaPadrao||""));
+  const atualizarPreview=()=>{ preview.innerHTML=campo.value.trim()
+    ?renderMarkdown(campo.value,{titulo:campoTitulo.value,pasta}):""; ligarLinksCodex(preview); };
+  /* espelho colorido: textarea transparente por cima, sintaxe pintada atrás */
+  const caixa=$("#cx-caixa"), espelhoCodigo=$("#cx-espelho-codigo");
+  const titulosNorm=new Set(codexPaginas().flatMap(x=>[normNome(x.titulo),normNome(caminhoPagina(x).replace(/\.md$/i,""))]));
+  let pinturaAgendada=false;
+  const pintarEspelho=()=>{ if(pinturaAgendada) return; pinturaAgendada=true;
+    requestAnimationFrame(()=>{ pinturaAgendada=false;
+      try{ espelhoCodigo.innerHTML=campo.value.length>100000?esc(campo.value)
+        :destacarMarkdownEditor(campo.value,titulosNorm)+(campo.value.endsWith("\n")?" ":""); }
+      catch(e){ espelhoCodigo.textContent=campo.value; }
+      sincronizarEspelho(); }); };
+  const sincronizarEspelho=()=>{ espelhoCodigo.style.transform=
+    `translate3d(${-campo.scrollLeft}px,${-campo.scrollTop}px,0)`; };
+  campo.addEventListener("scroll",sincronizarEspelho,{passive:true});
+  if(window.ResizeObserver) new ResizeObserver(sincronizarEspelho).observe(campo);
+  campo.addEventListener("input",()=>{ atualizarPreview(); pintarEspelho(); });
+  atualizarPreview(); pintarEspelho();
+  ligarAutocompleteLinks(campo,$("#cx-sugestoes"),()=>pasta);
+  app.querySelectorAll("[data-cx-modo]").forEach(el=>el.addEventListener("click",()=>{
+    app.querySelectorAll("[data-cx-modo]").forEach(x=>x.classList.toggle("on",x===el));
+    const ver=el.dataset.cxModo==="ver";
+    caixa.hidden=ver; preview.hidden=!ver;
+    if(ver) atualizarPreview(); else campo.focus();
+  }));
+  const envolver=(antes,depois)=>{ const a=campo.selectionStart??campo.value.length;
+    const b=campo.selectionEnd??a; const sel=campo.value.slice(a,b);
+    campo.focus();
+    if(campo.setRangeText) campo.setRangeText(antes+sel+depois,a,b,"end");
+    else campo.value=campo.value.slice(0,a)+antes+sel+depois+campo.value.slice(b);
+    campo.setSelectionRange(a+antes.length,a+antes.length+sel.length);
+    campo.dispatchEvent(new Event("input",{bubbles:true})); };
+  const prefixoLinha=p=>{ const a=campo.selectionStart??campo.value.length;
+    const inicio=campo.value.lastIndexOf("\n",a-1)+1;
+    campo.focus();
+    if(campo.setRangeText) campo.setRangeText(p,inicio,inicio,"end");
+    else campo.value=campo.value.slice(0,inicio)+p+campo.value.slice(inicio);
+    campo.setSelectionRange(a+p.length,a+p.length);
+    campo.dispatchEvent(new Event("input",{bubbles:true})); };
+  const ciclarTitulo=()=>{ const a=campo.selectionStart??0;
+    const inicio=campo.value.lastIndexOf("\n",a-1)+1;
+    const fimLinha=campo.value.indexOf("\n",inicio);
+    const linha=campo.value.slice(inicio,fimLinha<0?undefined:fimLinha);
+    const m=linha.match(/^(#{1,3})\s+/);
+    const novo=!m?"# ":m[1].length===1?"## ":m[1].length===2?"### ":"";
+    campo.focus();
+    if(campo.setRangeText) campo.setRangeText(novo,inicio,inicio+(m?m[0].length:0),"end");
+    else campo.value=campo.value.slice(0,inicio)+novo+campo.value.slice(inicio+(m?m[0].length:0));
+    campo.setSelectionRange(Math.max(inicio,a+(novo.length-(m?m[0].length:0))),
+      Math.max(inicio,a+(novo.length-(m?m[0].length:0))));
+    campo.dispatchEvent(new Event("input",{bubbles:true})); };
+  const aplicarCor=(tipo,cor)=>{
+    const a=campo.selectionStart??campo.value.length, b=campo.selectionEnd??a;
+    /* se a seleção já está dentro de um span de cor, troca/remove as tags */
+    const antes=campo.value.slice(0,a), depois=campo.value.slice(b);
+    const abre=antes.match(/<(?:span style="(?:color|background)|mark style="background):#[0-9a-f]{6}(?:;border-radius:4px)?">$/i);
+    const fecha=depois.startsWith("</span>")||depois.startsWith("</mark>");
+    if(abre&&fecha){
+      const ini=a-abre[0].length, fim=b+(depois.startsWith("</mark>")?7:7), sel=campo.value.slice(a,b);
+      const trecho=cor?(tipo==="background"?`<mark style="background:${cor}">${sel}</mark>`
+        :`<span style="color:${cor}">${sel}</span>`):sel;
+      campo.focus();
+      if(campo.setRangeText) campo.setRangeText(trecho,ini,fim,"end");
+      else campo.value=campo.value.slice(0,ini)+trecho+campo.value.slice(fim);
+      const desloc=cor?trecho.indexOf(">")+1:0;
+      campo.setSelectionRange(ini+desloc,ini+desloc+sel.length);
+    } else if(cor&&tipo==="background") envolver(`<mark style="background:${cor}">`,"</mark>");
+    else if(cor) envolver(`<span style="color:${cor}">`,"</span>");
+    campo.dispatchEvent(new Event("input",{bubbles:true})); };
+  const abrirPaletaCor=()=>abrirSubPopup("Cor do texto",caixaCor=>{
+    const amostra=(tipo,cor)=>`<button type="button" class="cx-cor-amostra" data-cx-cor="${tipo}:${cor}" aria-label="${tipo==="color"?"Texto":"Fundo"} ${cor}" style="${tipo==="color"?"color:"+cor+";border-color:"+cor:"background:"+cor+"40;border-color:"+cor}">A</button>`;
+    caixaCor.innerHTML=`<div class="cx-cor-rotulo">Cor do texto</div>
+      <div class="cx-cor-grade">${CORES_CODEX.map(c=>amostra("color",c)).join("")}</div>
+      <div class="cx-cor-rotulo">Marca-texto</div>
+      <div class="cx-cor-grade">${CORES_CODEX.map(c=>amostra("background",c)).join("")}</div>
+      <button type="button" class="salvar cx-cor-sem" data-cx-cor="sem">Sem cor</button>`;
+    caixaCor.querySelectorAll("[data-cx-cor]").forEach(el=>el.addEventListener("click",()=>{
+      fecharSubPopup();
+      if(el.dataset.cxCor==="sem") aplicarCor(null,null);
+      else{ const [tipo,cor]=el.dataset.cxCor.split(":"); aplicarCor(tipo,cor); }
+    }));
+  });
+  app.querySelectorAll("[data-md]").forEach(el=>{
+    el.addEventListener("pointerdown",e=>e.preventDefault());
+    el.addEventListener("click",()=>{
+    const k=el.dataset.md;
+    if(k==="titulo") ciclarTitulo();
+    else if(k==="negrito") envolver("**","**");
+    else if(k==="italico") envolver("*","*");
+    else if(k==="lista") prefixoLinha("- ");
+    else if(k==="check") prefixoLinha("- [ ] ");
+    else if(k==="citacao") prefixoLinha("> ");
+    else if(k==="codigo") envolver("`","`");
+    else if(k==="destaque") envolver("==","==");
+    else if(k==="tachado") envolver("~~","~~");
+    else if(k==="cor") abrirPaletaCor();
+    else if(k==="link") envolver("[[","]]");
+    }); });
+  /* seleção dinâmica (Phellype, 01/01/2027): selecionar texto com as
+     alças nativas do aparelho mostra a barra de formatação; tocar
+     num botão não perde seleção nem cursor (pointerdown contido) e
+     formatar de novo desfaz o envoltório. */
+  const barraSelecao=$("#cx-selecao");
+  const atualizarBarraSelecao=()=>{
+    const tem=campo.selectionStart!==null&&campo.selectionEnd> campo.selectionStart;
+    barraSelecao.hidden=!tem;
+  };
+  ["select","keyup","touchend","mouseup","input"].forEach(ev=>
+    campo.addEventListener(ev,()=>setTimeout(atualizarBarraSelecao,0),{passive:true}));
+  document.addEventListener("selectionchange",()=>{
+    if(document.activeElement===campo) atualizarBarraSelecao(); });
+  const alternarEnvolver=(antes,depois)=>{
+    const a=campo.selectionStart??0, b=campo.selectionEnd??a;
+    const sel=campo.value.slice(a,b);
+    if(campo.value.slice(a-antes.length,a)===antes&&
+       campo.value.slice(b,b+depois.length)===depois){
+      campo.focus();
+      if(campo.setRangeText) campo.setRangeText(sel,a-antes.length,b+depois.length,"end");
+      else campo.value=campo.value.slice(0,a-antes.length)+sel+campo.value.slice(b+depois.length);
+      campo.setSelectionRange(a-antes.length,a-antes.length+sel.length);
+      campo.dispatchEvent(new Event("input",{bubbles:true}));
+      atualizarBarraSelecao();
+    } else envolver(antes,depois);
+  };
+  barraSelecao.querySelectorAll("[data-sel]").forEach(el=>{
+    el.addEventListener("pointerdown",e=>e.preventDefault());
+    el.addEventListener("click",()=>{
+      const k=el.dataset.sel;
+      if(k==="negrito") alternarEnvolver("**","**");
+      else if(k==="italico") alternarEnvolver("*","*");
+      else if(k==="destaque") alternarEnvolver("==","==");
+      else if(k==="tachado") alternarEnvolver("~~","~~");
+      else if(k==="codigo") alternarEnvolver("`","`");
+      else if(k==="cor") abrirPaletaCor();
+      else if(k==="link") envolver("[[","]]");
+      atualizarBarraSelecao();
+    }); });
+  $("#cx-pasta-atual").addEventListener("click",()=>{
+    /* no editor, tocar na pasta só escolhe onde a nota vai morar;
+       grava junto ao salvar */
+    abrirMoverNotaSub({pasta},destino=>{
+      pasta=normalizarCaminho(destino);
+      $("#cx-pasta-atual").textContent=pasta?pasta+"/":"Raiz";
+    },true);
+  });
+  const voltar=()=>{ if(nota&&nota.id) abrirPaginaCodex(nota.id); else telaCodex(pasta); };
+  $("#cx-voltar").addEventListener("click",()=>{
+    if(!sujo()){ voltar(); return; }
+    abrirConfirmarSub("Descartar alterações?","A nota ainda não foi salva.","Descartar",voltar);
+  });
+  const salvar=()=>{
+    const titulo=campoTitulo.value.trim();
+    if(!titulo){ toast("Escreva o título."); campoTitulo.focus(); return; }
+    if(codexPaginas().some(x=>normNome(x.titulo)===normNome(titulo)&&(!nota||x.id!==nota.id))){
+      toast("Já existe nota com esse título."); return; }
+    const texto=converterTextoUniversal(campo.value.replace(/\s+$/,""),pasta);
+    if(nota&&nota.id){
+      fundirColecaoJournal(atualizacoesCofreComLinks([{id:nota.id,titulo,texto,pasta}]));
+      toast("Nota salva.");
+      abrirPaginaCodex(nota.id);
+    } else {
+      const nova={id:uid(),codex:true,titulo,texto,pasta,data:diaChave()};
+      fundirColecaoJournal([nova]);
+      toast("Nota salva.");
+      abrirPaginaCodex(nova.id);
+    }
+  };
+  $("#cx-salvar").addEventListener("click",salvar);
+  campo.addEventListener("keydown",e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){ e.preventDefault(); salvar(); }
+  });
+  esconderFab(); /* Salvar já está na página: flutuante duplicado fora */
+}
+function abrirEditarPaginaCodex(pagina,pastaPadrao){
+  /* compatibilidade: editar nota é página, nunca pop-up */
+  telaEditorNotaCodex(pagina&&pagina.id?pagina:null,
+    pastaPadrao!==undefined?pastaPadrao:(pagina?pagina.pasta:""),
+    pagina&&!pagina.id?pagina.titulo:"");
+}
+
+
 function telaGrafoCodex(){
   app.className="";
   const paginas=codexPaginas();
   const nos=paginas.map((p,i)=>{const a=(i/Math.max(1,paginas.length))*Math.PI*2;return{p,x:180+Math.cos(a)*125,y:190+Math.sin(a)*135,r:10+Math.min(18,backlinksDe(p).length*4)};});
   const arestas=[];
-  paginas.forEach(p=>linksDe(p.texto).forEach(l=>{const alvo=paginaPorNome(l.alvo);if(alvo)arestas.push([p.id,alvo.id]);}));
-  journal().forEach(e=>linksDe(e.texto).forEach(l=>{const alvo=paginaPorNome(l.alvo);if(alvo)arestas.push([e.id,alvo.id]);}));
+  paginas.forEach(p=>linksDe(p.texto,p.pasta).forEach(l=>{const alvo=paginaPorNome(l.alvo);if(alvo)arestas.push([p.id,alvo.id]);}));
+  journal().forEach(e=>linksDe(e.texto,"").forEach(l=>{const alvo=paginaPorNome(l.alvo);if(alvo)arestas.push([e.id,alvo.id]);}));
   const pos=id=>nos.find(n=>n.p.id===id);
   app.innerHTML=`<div class="kick">Codex</div><h1 class="big titulo">Grafo.</h1>
+    <div class="acao-pagina"><button type="button" id="cx-nova">+ Nova nota</button></div>
     ${paginas.length?`<svg class="codex-grafo" viewBox="0 0 360 380" role="img" aria-label="Grafo do Codex">
       ${arestas.map(([a,b])=>{const A=pos(a),B=pos(b);return A&&B?`<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}"/>`:"";}).join("")}
       ${nos.map(n=>`<g data-grafo-no="${esc(n.p.id)}" tabindex="0"><circle cx="${n.x}" cy="${n.y}" r="${n.r}"/><text x="${n.x}" y="${n.y+n.r+16}">${esc(n.p.titulo.slice(0,18))}</text></g>`).join("")}
-    </svg>`:`<div class="vazio vazio-composto"><strong>Nenhuma página.</strong></div>`}`;
+    </svg>`:estadoVazioHTML("Nenhuma página.", iconeLapiz())}`;
   app.querySelectorAll("[data-grafo-no]").forEach(el=>el.addEventListener("click",()=>abrirPaginaCodex(el.dataset.grafoNo)));
-  definirFab({id:"cx-nova",rotulo:"Nova página",classe:"tk-fab",acao:()=>abrirEditarPaginaCodex(null,"conhecimento")});
+  esconderFab();
+  $("#cx-nova").addEventListener("click",()=>telaEditorNotaCodex(null,""));
 }
 function humorMedioDia(data){
   const hs=journal().filter(e=>e.data===data&&Number(e.humor)>=1).map(e=>Number(e.humor));
@@ -7376,15 +8343,17 @@ function telaStatsJournal(){
   const ano=new Date().getFullYear();
   const diasAno=[]; for(let d=new Date(ano,0,1);d.getFullYear()===ano;d.setDate(d.getDate()+1)) diasAno.push(d.toISOString().slice(0,10));
   app.innerHTML=`<div class="kick">Codex · Journal</div><h1 class="big titulo">Estatísticas.</h1>
+    <div class="acao-pagina"><button type="button" id="j-nova-entrada">+ Nova entrada</button></div>
     <div class="quando">Correlação, não causa. Humor médio 1–5, com e sem a atividade.</div>
     ${linhas.length?`<div class="lista">${linhas.map(l=>`<div class="item journal-item"><div>
       <div class="texto-entrada">${esc(l.a)}</div>
       <div class="quando">${l.conf==="baixa"?"Poucos dados":(l.dif>=0?"+":"")+l.dif.toFixed(2)+" de humor"} · com ${l.n} · sem ${l.nsem} · confiança ${l.conf}</div>
-    </div></div>`).join("")}</div>`:`<div class="vazio vazio-composto"><strong>Sem humor registrado.</strong></div>`}
+    </div></div>`).join("")}</div>`:estadoVazioHTML("Sem humor registrado.", iconeLapiz())}
     <div class="kick">Ano em pixels · ${ano}</div>
     <div class="codex-pixels">${diasAno.map(d=>{const h=humorMedioDia(d);return `<span class="codex-pixel h${h?Math.round(h):0}" title="${d}"></span>`;}).join("")}</div>
     <div class="quando">Vazio, Mal, Baixo, Neutro, Bem, Ótimo.</div>`;
-  definirFab({id:"j-nova-entrada",rotulo:"Nova entrada",classe:"tk-fab",acao:()=>abrirEscreverJournal(telaStatsJournal)});
+  esconderFab();
+  $("#j-nova-entrada").addEventListener("click",()=>abrirEscreverJournal(telaStatsJournal));
 }
 
 
@@ -7538,11 +8507,7 @@ function telaObjetivos() {
         </div>
       </div>`;
     }).join("")}</div>`
-    : `<div class="objetivo-vazio">
-        ${finSimboloHTML({ nome: "Objetivo", cor: FIN_CORES[1], simbolo: "alvo" },
-          "objetivo-vazio-simbolo")}
-        <div class="objetivo-vazio-texto">Nenhum objetivo ainda.</div>
-      </div>`}`;
+    : estadoVazioHTML("Nenhum objetivo ainda.", iconeAlvo())}`;
   app.querySelectorAll(".objetivo-adicionar:not(.objetivo-de-novo):not(.objetivo-detalhe)")
     .forEach(el => el.addEventListener("click", () =>
       abrirAdicionarValor(el.dataset.id)));
@@ -10588,8 +11553,7 @@ function telaFinContas() {
       <span class="fin-numero-chev" aria-hidden="true">›</span>
     </button>
     ${ativas.length ? `<div class="lista fin-cascata">${ativas.map(itemConta).join("")}</div>`
-    : `<div class="vazio vazio-composto fin-cascata-item" style="--i:0"><span class="vazio-simbolo" aria-hidden="true">◉</span><strong>${f.contas.length
-        ? "Nenhuma conta ativa." : "Nenhuma conta cadastrada."}</strong></div>`}
+    : estadoVazioHTML(f.contas.length ? "Nenhuma conta ativa." : "Nenhuma conta cadastrada.", iconeAlvo())}
     ${arquivadas.length ? `<div class="fin-secao fin-arquivadas">
       <div class="fin-secao-topo"><span>Arquivadas</span></div>
       <div class="lista fin-cascata">${arquivadas.map(itemConta).join("")}</div></div>` : ""}
@@ -11162,7 +12126,9 @@ function telaFinTransacoes() {
     /* segurar uma transação entra em lote com ela selecionada */
     resultado.querySelectorAll("[data-fin-transacao]").forEach(el => {
       let timer = null;
-      el.addEventListener("pointerdown", () => {
+      let x0 = 0, y0 = 0;
+      el.addEventListener("pointerdown", e => {
+        x0 = e.clientX; y0 = e.clientY;
         timer = setTimeout(() => {
           if (finModoLote) return;
           finModoLote = true;
@@ -11172,6 +12138,9 @@ function telaFinTransacoes() {
         }, 450);
       });
       const cancelar = () => clearTimeout(timer);
+      el.addEventListener("pointermove", e => {
+        if (Math.hypot(e.clientX - x0, e.clientY - y0) > 12) cancelar();
+      });
       el.addEventListener("pointerup", cancelar);
       el.addEventListener("pointerleave", cancelar);
       el.addEventListener("pointercancel", cancelar);
@@ -11570,21 +12539,13 @@ function abrirOpcoesNovaTransacao(aoMudar = telaFinTransacoes, origem = null, co
     ["receita", "Receita", 0,
       `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`]
   ];
-  /* frequentes ja nas opcoes (4 toques): loja recente traz titulo,
-     categoria e conta; falta so o valor e o ok */
-  const frequentesOpcoes = finLojasRecentes(financas(), "despesa", 6)
-    .filter(t => t.categoriaId && t.status !== "pendente").slice(0, 3);
+  /* sem sugestão de últimas transações aqui (Phellype, 01/01/2027):
+     o flutuante de Finanças só oferece Receita/Despesa/Transferência */
   const camada = document.createElement("div");
   camada.className = "fin-rapido";
   camada.innerHTML = `
     <button class="fin-rapido-veu" aria-label="Fechar opções"></button>
     <div class="fin-rapido-opcoes" role="menu" aria-label="Tipo de lançamento">
-      ${frequentesOpcoes.map((t, i) => `
-        <button type="button" role="menuitem" class="fin-rapido-frequente"
-          data-fin-frequente="${esc(t.id)}" style="--ordem:${3 + i};--volta:0"
-          aria-label="Repetir ${esc(t.descricao)} ${esc(finRS(t.valorBase ?? t.valor))}">
-          <span class="fin-rapido-nome">${esc(t.descricao)} · ${esc(finRS(t.valorBase ?? t.valor))}</span>
-        </button>`).join("")}
       ${opcoes.map(([tipo, nome, ordem, icone]) => `
         <button type="button" role="menuitem" class="fin-rapido-opcao ${tipo}"
           data-fin-nova-tipo="${tipo}" style="--ordem:${ordem};--volta:${2 - ordem}">
@@ -11603,7 +12564,7 @@ function abrirOpcoesNovaTransacao(aoMudar = telaFinTransacoes, origem = null, co
   const largura = innerWidth, altura = innerHeight;
   const centroX = rect ? (rect.width > 90 ? rect.right - 30 : rect.left + rect.width / 2) : largura - 50;
   const centroY = rect ? rect.top + rect.height / 2 : altura - 84;
-  const tamanho = rect && rect.width <= 90 ? Math.max(56, Math.min(64, rect.width)) : 60;
+  const tamanho = rect && rect.width <= 90 ? Math.max(44, Math.min(48, rect.width)) : 48;
   fecharBotao.style.width = fecharBotao.style.height = tamanho + "px";
   fecharBotao.style.left = (centroX - tamanho / 2) + "px";
   fecharBotao.style.top = (centroY - tamanho / 2) + "px";
@@ -11632,20 +12593,6 @@ function abrirOpcoesNovaTransacao(aoMudar = telaFinTransacoes, origem = null, co
   camada.querySelector(".fin-rapido-veu").addEventListener("click", () => fechar());
   fecharBotao.addEventListener("click", () => fechar());
   camada.addEventListener("keydown", e => { if (e.key === "Escape") fechar(); });
-  camada.querySelectorAll("[data-fin-frequente]").forEach(botao =>
-    botao.addEventListener("click", () => {
-      if (escolhendo || fechando) return;
-      const t = frequentesOpcoes.find(x => x.id === botao.dataset.finFrequente);
-      if (!t) return;
-      escolhendo = true;
-      vibrar("leve");
-      fechar();
-      abrirFormTransacao("", aoMudar, { ...ctx, tipo: "despesa",
-        descricao: t.descricao, categoriaId: t.categoriaId,
-        valor: brl(t.valorBase ?? t.valor),
-        descricaoPix: t.descricaoPix || "",
-        contaId: t.contaId || ctx.contaId });
-    }));
   camada.querySelectorAll("[data-fin-nova-tipo]").forEach(botao =>
     botao.addEventListener("click", () => {
       if (escolhendo || fechando) return;
@@ -15091,12 +16038,20 @@ function abrirCaptura(tipoInicial = "pensamento") {
   }, null, { classe: "dock-area dock-captura" });
 }
 
-/* vibração tátil em todo toque acionável do aplicativo: botões,
-   opções, itens, interruptores e foto do cupom. O limitador em
-   vibrar() impede vibração dobrada quando o handler também vibra. */
+/* vibração tátil só na ação confirmada (ordem dele 01/01/2027):
+   antes vibrava no pointerdown, então arrastar a lista tocando num
+   item vibrava mesmo sem abrir nada. Agora vibra no clique que
+   executa, e clique depois de arrasto (>12px) não vibra. O
+   limitador em vibrar() impede vibração dobrada com o handler. */
+let _toqueVibracao = null;
 document.addEventListener("pointerdown", e => {
-  if (e.target.closest("button,[role=button],.fin-cupom-foto,.seletor,.item,.cal-mes-dia,input[type=checkbox],input[type=radio]"))
-    vibrar(e.target.closest("[data-valor-tecla],[data-horario-tecla]") ? "tecla" : "leve");
+  _toqueVibracao = { x: e.clientX, y: e.clientY };
+}, { passive: true });
+document.addEventListener("click", e => {
+  const alvo = e.target.closest("button,[role=button],.fin-cupom-foto,.seletor,.item,.cal-mes-dia,input[type=checkbox],input[type=radio]");
+  if (!alvo || alvo.disabled) return;
+  if (_toqueVibracao && Math.hypot(e.clientX - _toqueVibracao.x, e.clientY - _toqueVibracao.y) > 12) return;
+  vibrar(alvo.closest("[data-valor-tecla],[data-horario-tecla]") ? "tecla" : "leve");
 }, { passive: true });
 
 
@@ -16097,11 +17052,12 @@ const ROTAS_SYNAPSE = () => ({
     "rotina/journal": telaJournal,
     codex: () => telaCodex(),
     "codex/journal": telaJournal,
-    "codex/identidade": () => telaCodex("identidade"),
-    "codex/pessoas": () => telaCodex("pessoas"),
-    "codex/conhecimento": () => telaCodex("conhecimento"),
-    "codex/decisoes": () => telaCodex("decisoes"),
-    "codex/projetos": () => telaCodex("projetos"),
+    "codex/identidade": () => telaCodex("Identidade"),
+    "codex/pessoas": () => telaCodex("Pessoas"),
+    "codex/conhecimento": () => telaCodex("Conhecimento"),
+    "codex/decisoes": () => telaCodex("Decisões"),
+    "codex/projetos": () => telaCodex("Projetos"),
+    "codex/itens": () => telaCodex("Itens"),
     "codex/grafo": telaGrafoCodex,
     "codex/stats": telaStatsJournal,
     "financas/resumo": telaFinResumo,
@@ -16174,6 +17130,14 @@ function render() {
 }
 addEventListener("hashchange", render);
 render();
+/* v156 pré-carregamento: tela de carregamento honesta do index sai
+   só depois da primeira tela renderizada de verdade. */
+requestAnimationFrame(() => {
+  const c = document.getElementById("carregando");
+  if (!c) return;
+  c.classList.add("pronto");
+  setTimeout(() => c.remove(), 350);
+});
 
 
 /* ===== sincronização Supabase (v132: sem perda silenciosa) =====

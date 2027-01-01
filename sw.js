@@ -1,6 +1,41 @@
-const CACHE = "synapse-v151";
-const CACHE_FONTES = "synapse-fontes-v1";
-const ARQUIVOS = [".","index.html","style.css","app.js","config.js","manifest.webmanifest","icon.svg","icons/icon-192.png","icons/icon-512.png"];
+const CACHE = "synapse-v158";
+/* v2: fonts.css ganhou Manrope 400/600 reais (segunda passada
+   v157); sem subir o nome, o cache estável serviria a fonte
+   antiga para sempre. Contagem do pré-carregamento não muda:
+   continua um arquivo só (39 no total). */
+const CACHE_FONTES = "synapse-fontes-v2";
+const ARQUIVOS = [".","index.html","style.css","app.js","config.js","manifest.webmanifest","icon.svg","icons/icon-192.png","icons/icon-512.png","icons/icon-1024.png","icons/apple-touch-icon.png","icons/favicon-32.png"];
+/* v156 pré-carregamento (ordem 01/01/2027): fonte e logos de banco
+   entram no install, não na hora de usar. Fonte mora no cache
+   estável; logos são best-effort (um 404 não derruba o install). */
+const LOGOS = [
+  "assets/logos/avenue.webp",
+  "assets/logos/bb.webp",
+  "assets/logos/bradesco.webp",
+  "assets/logos/btg.webp",
+  "assets/logos/c6.webp",
+  "assets/logos/caixa.webp",
+  "assets/logos/clear.webp",
+  "assets/logos/genial.webp",
+  "assets/logos/inter.webp",
+  "assets/logos/interempresas.webp",
+  "assets/logos/ion.webp",
+  "assets/logos/itau.webp",
+  "assets/logos/mercadopago.webp",
+  "assets/logos/modal.webp",
+  "assets/logos/neon.webp",
+  "assets/logos/next.webp",
+  "assets/logos/nomad.webp",
+  "assets/logos/nubank.webp",
+  "assets/logos/pagbank.webp",
+  "assets/logos/picpay.webp",
+  "assets/logos/rico.webp",
+  "assets/logos/santander.webp",
+  "assets/logos/sofisa.webp",
+  "assets/logos/toro.webp",
+  "assets/logos/wise.webp",
+  "assets/logos/xp.webp"
+];
 
 /* v133 PONTE+LUPA: conjunto atômico por versão (v132) + fonte fora do
    precache por versão. Antes fonts.css (257 KB) rebaixava a cada
@@ -10,7 +45,14 @@ const ARQUIVOS = [".","index.html","style.css","app.js","config.js","manifest.we
    rede é reserva e só cacheia resposta ok (404/500 nunca vira o
    index offline). Troca de versão pelo fluxo da página. */
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)));
+  e.waitUntil(Promise.all([
+    caches.open(CACHE).then(c => c.addAll(ARQUIVOS)),
+    caches.open(CACHE_FONTES).then(c =>
+      c.match("assets/fonts.css").then(tem =>
+        tem ? null : c.add("assets/fonts.css"))).catch(() => {}),
+    caches.open(CACHE).then(c =>
+      Promise.allSettled(LOGOS.map(l => c.add(l))))
+  ]));
 });
 
 self.addEventListener("message", e => {
