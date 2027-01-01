@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:158 */
-const VERSAO_INSTALADA = 158;
+/* SYNAPSE_VERSAO:159 */
+const VERSAO_INSTALADA = 159;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -640,7 +640,7 @@ function definirFab({ id, rotulo, classe, acao, popup = false }) {
 /* v158 (Phellype, 01/01/2027 17:10): flutuante só nos principais
    onde é necessidade — Tarefas e Finanças. Home e demais áreas sem
    flutuante; a ação principal de cada página mora na própria página,
-   discreta, e a busca global mora no menu lateral. */
+   discreta, e a busca global fora do menu (Phellype, 01/01/2027 17:24: retirar). */
 /* REGRA RÍGIDA (Phellype, 01/01/2027): nenhum botão flutuante enorme
    ocupando a tela. Teto 48px, discreto, sem roubar espaço do
    conteúdo em nenhuma página; onde a ação já está na página
@@ -802,9 +802,6 @@ function abrirBuscaGlobal() {
   }, null, { classe: "dock-area", titulo: "Buscar" });
 }
 fabGlobal.addEventListener("click", e => { if (fabAcao) fabAcao(e); });
-document.getElementById("menu-buscar")?.addEventListener("click", () => {
-  fecharMenu(); abrirBuscaGlobal();
-});
 fabGlobal.addEventListener("pointerdown", () => {
   promover(folha, "transform", 700);
   promover(folhaScrim, "opacity", 700);

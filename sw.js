@@ -1,4 +1,4 @@
-const CACHE = "synapse-v158";
+const CACHE = "synapse-v159";
 /* v2: fonts.css ganhou Manrope 400/600 reais (segunda passada
    v157); sem subir o nome, o cache estável serviria a fonte
    antiga para sempre. Contagem do pré-carregamento não muda:
