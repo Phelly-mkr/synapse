@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:161 */
-const VERSAO_INSTALADA = 161;
+/* SYNAPSE_VERSAO:162 */
+const VERSAO_INSTALADA = 162;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -16589,7 +16589,8 @@ async function invBuscarCotacoes(f) {
         let preco = 0, em = "";
         if (p.tipo === "acao") {
           const r = await fetch("https://dadosb3.com/empresas/" +
-            encodeURIComponent(codigo) + "/precos?limite=5");
+            encodeURIComponent(codigo) + "/precos?limite=5",
+            { headers: { accept: "application/json" } });
           if (!r.ok) throw new Error("Dados B3 " + r.status);
           const j = await r.json();
           const lista = j.precos || j.data || (Array.isArray(j) ? j : []);
@@ -16601,7 +16602,8 @@ async function invBuscarCotacoes(f) {
           const rota = p.tipo === "etf" ? "etfs" : p.tipo === "bdr" ? "bdrs"
             : "fiis";
           const r = await fetch("https://dadosb3.com/" + rota + "/" +
-            encodeURIComponent(codigo) + "?formato=json");
+            encodeURIComponent(codigo) + "?formato=json",
+            { headers: { accept: "application/json" } });
           if (!r.ok) throw new Error("Dados B3 " + r.status);
           const j = await r.json();
           preco = Number(j.ultimo_fechamento?.fechamento ||
@@ -16625,15 +16627,23 @@ async function invBuscarCotacoes(f) {
 }
 async function invBuscarIndices(f) {
   const m = invMeta(f);
-  const pegar = async (serie, ultimos) => {
+  /* Limites reais da API do Banco Central, testados em 01/01/2027:
+     "ultimos" aceita no máximo 20 valores (pedir 400 do CDI e 60 da
+     Selic derrubava a busca inteira e a tela dizia "fora do ar").
+     Série longa do CDI vem por intervalo de datas. */
+  const pegar = async caminho => {
     const r = await fetch("https://api.bcb.gov.br/dados/serie/bcdata.sgs." +
-      serie + "/dados/ultimos/" + ultimos + "?formato=json");
+      caminho + (caminho.includes("?") ? "&" : "?") + "formato=json");
     if (!r.ok) throw new Error("Banco Central " + r.status);
     return r.json();
   };
+  const brData = d => String(d.getDate()).padStart(2, "0") + "/" +
+    String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
+  const fim = new Date(), ini = new Date(Date.now() - 400 * 86400000);
   try {
     const [cdiSerie, selic, ipca] = await Promise.all([
-      pegar(12, 400), pegar(432, 60), pegar(433, 12)]);
+      pegar("12/dados?dataInicial=" + brData(ini) + "&dataFinal=" + brData(fim)),
+      pegar("432/dados/ultimos/20"), pegar("433/dados/ultimos/12")]);
     const serie = (Array.isArray(cdiSerie) ? cdiSerie : []).map(x => ({
       data: String(x.data || "").split("/").reverse().join("-"),
       valor: Number(String(x.valor).replace(",", ".")) || 0
@@ -16692,7 +16702,8 @@ async function invBuscarDividendos(f) {
     try {
       if (p.tipo === "acao") {
         const r = await fetch("https://dadosb3.com/empresas/" +
-          encodeURIComponent(codigo) + "/dividendos");
+          encodeURIComponent(codigo) + "/dividendos",
+          { headers: { accept: "application/json" } });
         if (!r.ok) throw new Error("Dados B3 " + r.status);
         const j = await r.json();
         const classe = codigo.endsWith("3") ? "ON"
@@ -16704,7 +16715,8 @@ async function invBuscarDividendos(f) {
         const rota = p.tipo === "etf" ? "etfs" : p.tipo === "bdr" ? "bdrs"
           : "fiis";
         const r = await fetch("https://dadosb3.com/" + rota + "/" +
-          encodeURIComponent(codigo) + "?formato=json");
+          encodeURIComponent(codigo) + "?formato=json",
+            { headers: { accept: "application/json" } });
         if (!r.ok) throw new Error("Dados B3 " + r.status);
         const j = await r.json();
         for (const x of (j.proventos_recentes || j.proventos || []))
@@ -16725,7 +16737,8 @@ async function invBuscarTesouro(f) {
   const titulos = invPosicoes(f).filter(p => p.tipo === "tesouro");
   if (!titulos.length) return { ok: true };
   try {
-    const r = await fetch("https://dadosb3.com/tesouro/taxas");
+    const r = await fetch("https://dadosb3.com/tesouro/taxas",
+      { headers: { accept: "application/json" } });
     if (!r.ok) throw new Error("Tesouro " + r.status);
     const j = await r.json();
     const lista = Array.isArray(j) ? j : (j.titulos || j.data || []);
@@ -16756,6 +16769,136 @@ async function invBuscarTesouro(f) {
     return { ok: false, erro: String(e && e.message || e) };
   }
 }
+/* Conferir as fontes de verdade, mesmo com a carteira vazia: a aba
+   Status existe para verificar todas as APIs (pedido dele 18:12), e
+   antes cotações/dividendos/Tesouro só registravam fonte se houvesse
+   ativo na carteira — com tudo zerado ficava "não conferido" para
+   sempre. A prova usa PETR4 e a lista do Tesouro, sem tocar nos
+   dados dele: nada entra na carteira nem nos proventos. */
+let invConferindoFontes = false;
+async function invConferirFontes(f) {
+  if (invConferindoFontes) return;
+  invConferindoFontes = true;
+  const json = { headers: { accept: "application/json" } };
+  const provaCotacao = async () => {
+    try {
+      const cfg = window.SYNAPSE_CONFIG || {};
+      const base = String(cfg.supabaseUrl || "").replace(/\/$/, "");
+      if (!base) throw new Error("sem servidor");
+      const r = await fetch(base + "/functions/v1/inv-coletar", {
+        method: "POST",
+        headers: { "content-type": "application/json",
+          authorization: "Bearer " + (cfg.supabaseAnonKey || "") },
+        body: JSON.stringify({ tickers: ["PETR4"], oQue: "cotacoes" }) });
+      if (!r.ok) throw new Error("servidor " + r.status);
+      const j = await r.json();
+      const c = (j.cotacoes || [])[0];
+      if (!(Number(c?.preco) > 0)) throw new Error("servidor sem preço");
+      invFonteRegistrar(f, "cotacoes", true,
+        "conferido com PETR4 · " + invRS(c.preco) + " · 15 min de atraso");
+    } catch (e) {
+      try {
+        const r = await fetch(
+          "https://dadosb3.com/empresas/PETR4/precos?limite=5", json);
+        if (!r.ok) throw new Error("Dados B3 " + r.status);
+        invFonteRegistrar(f, "cotacoes", true,
+          "conferido com PETR4 · fechamento do Dados B3");
+      } catch (e2) {
+        invFonteRegistrar(f, "cotacoes", false,
+          String(e2 && e2.message || e2));
+      }
+    }
+  };
+  const provaDividendos = async () => {
+    try {
+      const r = await fetch(
+        "https://dadosb3.com/empresas/PETR4/dividendos", json);
+      if (!r.ok) throw new Error("Dados B3 " + r.status);
+      const j = await r.json();
+      if (!Array.isArray(j.proventos)) throw new Error("resposta estranha");
+      invFonteRegistrar(f, "dividendos", true,
+        "conferido com PETR4 · " + j.proventos.length + " proventos na fonte");
+    } catch (e) {
+      invFonteRegistrar(f, "dividendos", false, String(e && e.message || e));
+    }
+  };
+  const provaTesouro = async () => {
+    try {
+      const r = await fetch("https://dadosb3.com/tesouro/taxas", json);
+      if (!r.ok) throw new Error("Tesouro " + r.status);
+      const j = await r.json();
+      const n = Number(j.n) || (j.titulos || j.data || []).length;
+      if (!n) throw new Error("lista vazia");
+      invFonteRegistrar(f, "tesouro", true,
+        "conferido · " + n + " títulos na lista do dia");
+    } catch (e) {
+      invFonteRegistrar(f, "tesouro", false, String(e && e.message || e));
+    }
+  };
+  try {
+    await Promise.allSettled([provaCotacao(), provaDividendos(),
+      provaTesouro(), invBuscarIndices(f)]);
+    salvarFinancas(f);
+  } finally { invConferindoFontes = false; }
+}
+
+/* Busca de ticker ao lançar, sem depender da carteira: digitar PETR4,
+   HGLG11 ou só o começo (PETR, HGLG) acha o ativo real no Dados B3
+   gratuito, com nome e último preço. Código que não existe diz que
+   não achou, sem travar e sem inventar. */
+const invBuscaCache = {};
+async function invBuscarTicker(termo) {
+  const q = String(termo || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (q.length < 4) return [];
+  if (invBuscaCache[q]) return invBuscaCache[q];
+  const candidatos = /^[A-Z]{4}$/.test(q)
+    ? [q + "3", q + "4", q + "11", q + "34"] : [q];
+  const json = { headers: { accept: "application/json" } };
+  const rotas = [["acao", "empresas"], ["fii", "fiis"],
+    ["etf", "etfs"], ["bdr", "bdrs"]];
+  const achados = [];
+  await Promise.all(candidatos.map(async codigo => {
+    for (const [tipo, rota] of rotas) {
+      try {
+        const r = await fetch("https://dadosb3.com/" + rota + "/" +
+          encodeURIComponent(codigo), json);
+        if (!r.ok) continue;
+        const j = await r.json();
+        const nome = j.nome || j.cadastro?.nome || j.emissor?.empresa || "";
+        const preco = Number(j.ultimo?.fechamento ||
+          j.ultimo_fechamento?.fechamento || j.fechamento || 0);
+        if (nome || preco > 0) {
+          achados.push({ codigo, tipo, nome, preco });
+          break;
+        }
+      } catch {}
+    }
+  }));
+  /* preço dos achados pela função do servidor (Yahoo, 15 min) */
+  if (achados.length) {
+    try {
+      const cfg = window.SYNAPSE_CONFIG || {};
+      const base = String(cfg.supabaseUrl || "").replace(/\/$/, "");
+      const r = await fetch(base + "/functions/v1/inv-coletar", {
+        method: "POST",
+        headers: { "content-type": "application/json",
+          authorization: "Bearer " + (cfg.supabaseAnonKey || "") },
+        body: JSON.stringify({ tickers: achados.map(a => a.codigo),
+          oQue: "cotacoes" }) });
+      if (r.ok) {
+        const j = await r.json();
+        for (const c of (j.cotacoes || [])) {
+          const a = achados.find(x => x.codigo === c.codigo);
+          if (a && Number(c.preco) > 0) a.preco = Number(c.preco);
+        }
+      }
+    } catch {}
+  }
+  achados.sort((a, b) => a.codigo.localeCompare(b.codigo));
+  invBuscaCache[q] = achados;
+  return achados;
+}
+
 function invAtualizarTudo(f, redesenhar) {
   Promise.allSettled([invBuscarCotacoes(f), invBuscarIndices(f),
       invBuscarTesouro(f), invBuscarDividendos(f)])
@@ -17156,6 +17299,7 @@ function abrirLancamentoInvestimento(posicaoId = "", lancamentoId = "") {
       $("#inv-campos").innerHTML =
         campo(rf ? "Banco" : tesouro ? "Título" : "Ativo", "inv-codigo",
           p0?.codigo || p0?.nome || "", `autocomplete="off" autocapitalize="characters"`) +
+        (rf || tesouro ? "" : `<div id="inv-busca-resultado"></div>`) +
         (rf || tesouro ? "" : campo("Nome", "inv-nome", p0?.nome || "")) +
         campo(rf ? "Valor aplicado" : "Quantidade", "inv-qtd",
           l0 ? String(l0.quantidade).replace(".", ",") : "",
@@ -17214,6 +17358,53 @@ function abrirLancamentoInvestimento(posicaoId = "", lancamentoId = "") {
       folhaConteudo.querySelectorAll("input").forEach(i =>
         i.addEventListener("input", nota));
       nota();
+      /* busca do ativo enquanto digita: PETR4, HGLG11 ou só o começo */
+      const campoCodigo = $("#inv-codigo");
+      const caixaBusca = $("#inv-busca-resultado");
+      if (campoCodigo && caixaBusca) {
+        let timerBusca = null, buscaToken = 0;
+        campoCodigo.addEventListener("input", () => {
+          const termo = campoCodigo.value.trim().toUpperCase();
+          clearTimeout(timerBusca);
+          const token = ++buscaToken;
+          if (termo.replace(/[^A-Z0-9]/g, "").length < 4) {
+            caixaBusca.innerHTML = ""; return;
+          }
+          caixaBusca.innerHTML =
+            `<div class="inv-note">Procurando ${esc(termo)} na bolsa</div>`;
+          timerBusca = setTimeout(async () => {
+            const achados = await invBuscarTicker(termo);
+            if (token !== buscaToken || !caixaBusca.isConnected) return;
+            caixaBusca.innerHTML = achados.length
+              ? achados.map(a => `<button type="button" class="inv-row"
+                  data-inv-achado="${esc(a.codigo)}" data-inv-achado-tipo="${esc(a.tipo)}"
+                  data-inv-achado-nome="${esc(a.nome)}" data-inv-achado-preco="${a.preco}">
+                  <span class="inv-row-l"><span class="inv-row-nome">${esc(a.codigo)}</span>
+                  <span class="inv-row-sub">${esc(a.nome)} · ${esc(INV_TIPOS[a.tipo] || a.tipo)}</span></span>
+                  <span class="inv-row-r"><span>${a.preco > 0 ? invRS(a.preco) : ""}</span>
+                  ${a.preco > 0 ? `<span class="inv-row-rs">último preço</span>` : ""}</span></button>`).join("")
+              : `<div class="inv-note">Não achei ${esc(termo)} na bolsa. Confira o código, por exemplo PETR4 ou HGLG11. Você ainda pode salvar na mão se tiver certeza.</div>`;
+            caixaBusca.querySelectorAll("[data-inv-achado]").forEach(b =>
+              b.addEventListener("click", () => {
+                campoCodigo.value = b.dataset.invAchado;
+                const nome = $("#inv-nome");
+                if (nome && b.dataset.invAchadoNome)
+                  nome.value = b.dataset.invAchadoNome;
+                const preco = $("#inv-preco");
+                const precoAchado = Number(b.dataset.invAchadoPreco) || 0;
+                if (preco && precoAchado > 0 && !preco.value)
+                  preco.value = String(precoAchado).replace(".", ",");
+                if (INV_TIPOS[b.dataset.invAchadoTipo])
+                  tipo = b.dataset.invAchadoTipo;
+                folhaConteudo.querySelectorAll("[data-inv-tipo]").forEach(x =>
+                  x.classList.toggle("sel", x.dataset.invTipo === tipo));
+                caixaBusca.innerHTML =
+                  `<div class="inv-note">${esc(b.dataset.invAchado)} achado na bolsa. Confira quantidade e preço da sua compra.</div>`;
+                nota();
+              }));
+          }, 500);
+        });
+      }
     };
     folhaConteudo.querySelectorAll("[data-inv-op]").forEach(b =>
       b.addEventListener("click", () => {
@@ -17367,8 +17558,18 @@ function abrirProventoManual() {
 }
 
 /* ---- Configurações > Status ---- */
+let statusConferiuAoAbrir = false;
 function telaStatusFontes() {
   const f = financas();
+  /* abrir a aba confere as fontes de verdade, mesmo com a carteira
+     vazia; o redesenho depois da conferência não confere de novo */
+  if (!statusConferiuAoAbrir) {
+    statusConferiuAoAbrir = true;
+    app.scrollTop = 0;
+    invConferirFontes(f).then(() => {
+      if (rotaAtual() === "configuracoes/status") telaStatusFontes();
+    });
+  }
   const m = invMeta(f);
   let syncDetalhe = "seus dados no servidor do Synapse";
   let syncOk = true;
@@ -17413,9 +17614,10 @@ function telaStatusFontes() {
       <button type="button" class="inv-chip sel" aria-current="page">Status</button>
       <button type="button" class="inv-chip" data-status-ir="configuracoes/atualizacoes">Atualizações</button>
     </div>
-    <div class="inv-pill"><i></i>Conferido agora · ${
-      new Date().toLocaleTimeString("pt-BR",
-        { hour: "2-digit", minute: "2-digit" })}</div>
+    <div class="inv-pill"><i></i>${invConferindoFontes
+      ? "Conferindo as fontes agora"
+      : "Conferido agora · " + new Date().toLocaleTimeString("pt-BR",
+          { hour: "2-digit", minute: "2-digit" })}</div>
     <div class="inv-sec">Investimentos</div>
     ${INV_FONTES.filter(x => x[2] === "Investimentos").map(linhaFonte).join("")}
     <div class="inv-sec">Aplicativo</div>
@@ -17428,16 +17630,16 @@ function telaStatusFontes() {
     }));
   $("#status-conferir").addEventListener("click", () => {
     toast("Conferindo as fontes.");
-    Promise.allSettled([invBuscarCotacoes(f), invBuscarIndices(f),
-      invBuscarDividendos(f), invBuscarTesouro(f)]).then(() => {
+    invConferirFontes(f).then(() => {
       if (rotaAtual() === "configuracoes/status") telaStatusFontes();
     });
+    telaStatusFontes();
   });
 }
 window.__synapseInv = { invValorRendaFixa, invImpostoMes, invProventoValor,
   invRecalcularPosicao, invAliquotaRegressiva, invQuantidadeNaData,
   invBuscarCotacoes, invBuscarIndices, invBuscarDividendos,
-  invBuscarTesouro, invMeta };
+  invBuscarTesouro, invMeta, invConferirFontes, invBuscarTicker };
 
 function telaConfiguracoes() {
   const apk = versaoApkInfo();
@@ -18277,6 +18479,7 @@ function render() {
   if (folhaAberta) { fecharFolha(() => render()); return; }
   fecharFolha();
   const rota = rotaAtual();
+  if (rota !== "configuracoes/status") statusConferiuAoAbrir = false;
   const desenhar = () => {
     fabDefinidoNaTela = false;
     if (rota === "captura") { telaHome(); setTimeout(() => abrirCaptura("pensamento"), 60); }
