@@ -8,7 +8,7 @@
 <!-- v133 PONTE: CSP fecha exfiltração de XSS/ponte; connect-src só os
      destinos reais (Supabase, atualização, mercado, SEFAZ). Script
      inline do reload entra por hash, sem unsafe-inline. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-YfFxvaF6zFUoDqZC6S+8RC4vZLumy8LqjM/gMyz9PJU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://*.supabase.co https://raw.githubusercontent.com https://phelly-mkr.github.io https://cdn.jsdelivr.net https://raw.githack.com https://*.gov.br; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-YfFxvaF6zFUoDqZC6S+8RC4vZLumy8LqjM/gMyz9PJU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://*.supabase.co https://raw.githubusercontent.com https://phelly-mkr.github.io https://cdn.jsdelivr.net https://raw.githack.com https://*.gov.br https://query1.finance.yahoo.com https://brapi.dev https://dadosb3.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -23,7 +23,7 @@
 <link rel="preload" href="app.js" as="script">
 <link rel="stylesheet" href="assets/fonts.css">
 <link rel="stylesheet" href="style.css">
-  <meta name="synapse-conteudo" content="160">
+  <meta name="synapse-conteudo" content="161">
 </head>
 <body>
 <button id="handle" aria-label="Abrir menu" aria-expanded="false"><svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M1 7h28"/><path d="M1 16h18"/></svg></button>
@@ -53,6 +53,7 @@
         <button class="sub" data-go="financas/resumo">Resumo</button>
         <button class="sub" data-go="financas/contas">Contas</button>
         <button class="sub" data-go="financas/transacoes">Transações</button>
+        <button class="sub" data-go="financas/investimentos">Investimentos</button>
         <div class="sub-separador">Planejar</div>
         <button class="sub" data-go="financas/orcamentos">Orçamentos</button>
         <button class="sub" data-go="financas/objetivos">Objetivos</button>

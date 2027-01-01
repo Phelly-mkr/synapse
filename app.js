@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:160 */
-const VERSAO_INSTALADA = 160;
+/* SYNAPSE_VERSAO:161 */
+const VERSAO_INSTALADA = 161;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -613,13 +613,14 @@ fabGlobal.hidden = true;
 fabGlobal.innerHTML = iconeTresPontos();
 document.body.appendChild(fabGlobal);
 let fabAcao = null, fabDefinidoNaTela = false;
-function definirFab({ id, rotulo, classe, acao, popup = false }) {
+function definirFab({ id, rotulo, classe, acao, popup = false, icone = null }) {
   fabDefinidoNaTela = true;
   const mesmo = fabGlobal.dataset.fabId === id && !fabGlobal.hidden;
   fabAcao = acao;
   fabGlobal.dataset.fabId = id;
   fabGlobal.id = id; /* ids antigos preservados (testes/atalhos) */
   fabGlobal.className = classe + " acesso-rapido fab-global";
+  fabGlobal.innerHTML = icone || iconeTresPontos();
   fabGlobal.setAttribute("aria-label", rotulo);
   if (popup) {
     fabGlobal.setAttribute("aria-haspopup", "menu");
@@ -1265,10 +1266,10 @@ let voltarDirecaoPendente = false; /* render desliza pra esquerda ao voltar */
    Chegar na Home zera a pilha (Home é o fundo: voltar nela sai). */
 const ROTAS_VOLTAR = new Set(["home", "rotina/tarefas", "rotina/calendario",
   "rotina/habitos", "rotina/journal", "codex", "codex/journal", "financas/resumo", "financas/contas",
-  "financas/transacoes", "financas/orcamentos", "financas/objetivos",
+  "financas/transacoes", "financas/investimentos", "financas/orcamentos", "financas/objetivos",
   "financas/analisar", "financas/relatorios", "financas/graficos",
   "financas/categorias", "configuracoes", "configuracoes/notificacoes",
-  "configuracoes/copia", "configuracoes/atualizacoes"]);
+  "configuracoes/copia", "configuracoes/atualizacoes", "configuracoes/status"]);
 const rotaNormalizadaVoltar = () => {
   const rota = rotaAtual();
   return ROTAS_VOLTAR.has(rota) ? rota : "home"; /* captura/desconhecida = Home */
@@ -2105,6 +2106,12 @@ function atualizarEstadoMenu() {
         ? (f.contas || []).length + ((f.contas || []).length === 1 ? " conta" : " contas") : "",
       "financas/transacoes": pendentesFin
         ? pendentesFin + (pendentesFin === 1 ? " pendente" : " pendentes") : "",
+      "financas/investimentos": (() => {
+        const total = (f.investimentos || [])
+          .reduce((soma, i) => soma + (Number(i.valorAtual) || 0), 0);
+        return total > 0 ? (f.configResumo.privadoAtivo ? "R$ •••"
+          : "R$ " + brl(total).split(",")[0]) : "";
+      })(),
       "financas/objetivos": obj && obj.meta > 0
         ? (f.configResumo.privadoAtivo ? "••%"
           : Math.min(100, Math.round(obj.guardado / obj.meta * 100)) + "%") : ""
@@ -9622,6 +9629,17 @@ function finNormalizar(f) {
       conferidoEm: String(c.conferidoEm || "") })),
     investimentos: arr("investimentos").map(i => ({ ...i, id: i.id || uid(),
       contaId: String(i.contaId || ""),
+      tipo: String(i.tipo || ""), codigo: String(i.codigo || ""),
+      nome: String(i.nome || ""),
+      lancamentos: (Array.isArray(i.lancamentos) ? i.lancamentos : [])
+        .filter(l => l && typeof l === "object")
+        .map(l => ({ ...l, id: l.id || uid(),
+          operacao: ["compra","venda","aporte","resgate"].includes(l.operacao)
+            ? l.operacao : "compra",
+          data: finDataValida(l.data) || diaChave(),
+          quantidade: Math.abs(Number(l.quantidade) || 0),
+          preco: Math.abs(Number(l.preco) || 0),
+          taxas: Math.abs(Number(l.taxas) || 0) })),
       valorAtual: Number(i.valorAtual) || 0 })),
     transacoes: arr("transacoes").map(t => {
       const data = finDataValida(t.data) || diaChave();
@@ -16256,6 +16274,1171 @@ function rotuloPermissaoNotificacao() {
   return Notification.permission === "granted" ? "Permitidas"
     : Notification.permission === "denied" ? "Bloqueadas" : "Não pedida";
 }
+
+/* ===== v161 Investimentos (pacote local, aguardando aprovação) =====
+   Dentro de Finanças, depois de Transações. Tipos: ações, BDR, ETF,
+   FII, Fiagro, Tesouro, CDB/LCI/LCA. Sem fundo de investimento e sem
+   caixinha por enquanto (Phellype, 01/01/2027 18:18).
+   Fontes só gratuitas: Yahoo (cotação, 15 min de atraso dito na tela,
+   renova a cada 1 min com a tela aberta), brapi reserva, Dados B3
+   (dividendos), Tesouro Transparente, Banco Central (CDI/Selic/IPCA).
+   Manual sempre disponível. Imposto é estimativa calculada no
+   aparelho; regra conferida em fonte oficial antes de codar. */
+const INV_TIPOS = {
+  acao: "Ação", bdr: "BDR", etf: "ETF", fii: "Fundo imobiliário",
+  fiagro: "Fiagro", tesouro: "Tesouro Direto",
+  cdb: "CDB", lci: "LCI", lca: "LCA"
+};
+const INV_GRUPOS = [
+  ["acoes", "Ações", ["acao", "bdr", "etf"], "BDR e ETF aqui"],
+  ["fiis", "Fundos imobiliários", ["fii", "fiagro"], "Fiagro aqui"],
+  ["tesouro", "Tesouro Direto", ["tesouro"], ""],
+  ["renda-fixa", "Renda fixa", ["cdb", "lci", "lca"], "CDB · LCI · LCA"]
+];
+const invEhBolsa = t => ["acao", "bdr", "etf", "fii", "fiagro"].includes(t);
+const invEhRF = t => ["cdb", "lci", "lca"].includes(t);
+let invAba = "carteira", invAtivoId = "", invFiltroTipo = "todos";
+let invTimerCotacao = null, invUltimaBusca = 0;
+
+function invMeta(f) {
+  if (!f.investimentosMeta || typeof f.investimentosMeta !== "object")
+    f.investimentosMeta = {};
+  const m = f.investimentosMeta;
+  if (!Array.isArray(m.proventos)) m.proventos = [];
+  if (!m.cotacoes || typeof m.cotacoes !== "object") m.cotacoes = {};
+  if (!m.indices || typeof m.indices !== "object") m.indices = {};
+  if (!m.fontes || typeof m.fontes !== "object") m.fontes = {};
+  if (!m.config || typeof m.config !== "object") m.config = {};
+  /* JCP 17,5% desde 01/01/2026 (LC 224/2025, conferido no Cofre) */
+  if (!(Number(m.config.jcpAliquota) > 0) || m.config.jcpAliquota === 0.15)
+    m.config.jcpAliquota = 0.175;
+  return m;
+}
+const invPosicoes = f => (f.investimentos || []).filter(p => p && p.tipo);
+function invSalvar(f) { invRecalcularTodas(f); salvarFinancas(f); }
+
+/* preço médio nasce dos lançamentos; venda realiza lucro/prejuízo */
+function invRecalcularPosicao(f, p) {
+  const m = invMeta(f);
+  const lancs = [...(p.lancamentos || [])].sort((a, b) =>
+    String(a.data).localeCompare(String(b.data)));
+  let qtd = 0, custo = 0;
+  for (const l of lancs) {
+    const q = Number(l.quantidade) || 0, preco = Number(l.preco) || 0;
+    const taxas = Number(l.taxas) || 0;
+    if (l.operacao === "venda" || l.operacao === "resgate") {
+      const medio = qtd > 0 ? custo / qtd : 0;
+      l.lucro = q * preco - taxas - q * medio;
+      custo = Math.max(0, custo - q * medio);
+      qtd = Math.max(0, qtd - q);
+      if (qtd === 0) custo = 0;
+    } else {
+      custo += q * preco + taxas;
+      qtd += q;
+      l.lucro = 0;
+    }
+  }
+  p.quantidade = qtd;
+  p.custoTotal = custo;
+  p.precoMedio = qtd > 0 ? custo / qtd : 0;
+  if (invEhRF(p.tipo)) {
+    const v = invValorRendaFixa(f, p);
+    p.valorAtual = v.bruto;
+    p.rendimento = v.rendimento;
+    p.impostoEstimado = v.imposto;
+    p.valorLiquido = v.liquido;
+    p.calculoEm = v.calculoEm;
+  } else {
+    const cot = m.cotacoes[String(p.codigo || "").toUpperCase()];
+    if (cot && Number(cot.preco) > 0 && p.precoFonte !== "manual") {
+      p.precoAtual = Number(cot.preco);
+      p.precoEm = cot.em || "";
+      p.precoFonte = cot.fonte || "bolsa";
+    }
+    if (!(Number(p.precoAtual) > 0)) p.precoAtual = p.precoMedio;
+    p.valorAtual = qtd * (Number(p.precoAtual) || 0);
+    p.rendimento = p.valorAtual - custo;
+    if (p.tipo === "tesouro" && p.rendimento > 0) {
+      const primeira = (p.lancamentos || [])
+        .map(l => l.data).filter(Boolean).sort()[0] || diaChave();
+      p.impostoEstimado = p.rendimento *
+        invAliquotaRegressiva(invDiasEntre(primeira, diaChave()));
+    } else p.impostoEstimado = 0;
+    p.valorLiquido = p.valorAtual - (p.impostoEstimado || 0);
+  }
+  return p;
+}
+function invRecalcularTodas(f) {
+  for (const p of invPosicoes(f)) invRecalcularPosicao(f, p);
+}
+const invPatrimonio = f => invPosicoes(f)
+  .reduce((s, p) => s + (Number(p.valorAtual) || 0), 0);
+const invCusto = f => invPosicoes(f)
+  .reduce((s, p) => s + (Number(p.custoTotal) || 0), 0);
+
+/* ---- imposto: estimativa, regra oficial conferida ---- */
+const invAliquotaRegressiva = dias =>
+  dias <= 180 ? 0.225 : dias <= 360 ? 0.20 : dias <= 720 ? 0.175 : 0.15;
+const INV_IOF = [0,96,93,90,86,83,80,76,73,70,66,63,60,56,53,50,46,43,40,
+  36,33,30,26,23,20,16,13,10,6,3,0];
+const invDiasEntre = (a, b) => Math.max(0, Math.round(
+  (new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000));
+
+function invValorRendaFixa(f, p, hoje = diaChave()) {
+  const m = invMeta(f), c = p.contrato || {};
+  const principal = Math.max(0, (p.lancamentos || [])
+    .reduce((s, l) => s + (l.operacao === "venda" || l.operacao === "resgate"
+      ? -1 : 1) * (Number(l.valor) || (Number(l.quantidade) || 0) *
+      (Number(l.preco) || 0)), 0)) || Number(c.valor) || 0;
+  const inicio = c.dataInicio || (p.lancamentos || [])[0]?.data || hoje;
+  const dias = invDiasEntre(inicio, hoje);
+  const taxa = Number(c.taxa) || 0;
+  let bruto = principal;
+  if (c.indexador === "cdi") {
+    const cdi = Number(m.indices.cdiAnual) || 0;
+    const serie = Array.isArray(m.indices.serieCdi) ? m.indices.serieCdi : [];
+    const doPeriodo = serie.filter(s => s.data > inicio && s.data <= hoje);
+    if (doPeriodo.length >= Math.min(dias, 5) && doPeriodo.length) {
+      bruto = principal * doPeriodo.reduce((acc, s) =>
+        acc * (1 + (Number(s.valor) || 0) / 100 * taxa / 100), 1);
+      const faltam = Math.max(0, dias - doPeriodo.length);
+      if (faltam && cdi > 0)
+        bruto *= Math.pow(1 + cdi / 100, faltam / 365 * taxa / 100);
+    } else if (cdi > 0) {
+      bruto = principal * Math.pow(1 + cdi / 100, dias / 365 * taxa / 100);
+    }
+  } else if (c.indexador === "ipca") {
+    const ipca = Number(m.indices.ipca12m) || 0;
+    const anual = (1 + ipca / 100) * (1 + taxa / 100) - 1;
+    bruto = principal * Math.pow(1 + anual, dias / 365);
+  } else {
+    bruto = principal * Math.pow(1 + taxa / 100, dias / 365);
+  }
+  const rendimento = Math.max(0, bruto - principal);
+  let imposto = 0, iof = 0;
+  if ((p.tipo === "lci" || p.tipo === "lca") && inicio >= "2027-01-01") {
+    /* Lei 15.588/2026: LCI/LCA emitida e integralizada até 31/12/2026
+       segue isenta; título novo paga 5% na fonte sobre o rendimento */
+    imposto = rendimento * 0.05;
+  }
+  if (p.tipo === "cdb") {
+    if (dias >= 1 && dias <= 30)
+      iof = rendimento * (INV_IOF[Math.min(30, dias)] || 0) / 100;
+    imposto = Math.max(0, rendimento - iof) * invAliquotaRegressiva(dias);
+  }
+  return { principal, bruto, rendimento, imposto: imposto + iof, iof,
+    liquido: bruto - imposto - iof, dias, calculoEm: hoje,
+    aliquota: p.tipo === "cdb" ? invAliquotaRegressiva(dias)
+      : (p.tipo === "lci" || p.tipo === "lca") && inicio >= "2027-01-01"
+        ? 0.05 : 0 };
+}
+
+/* DARF estimado do mês: vendas realizadas + prejuízo compensável */
+function invImpostoMes(f, mes) {
+  const m = invMeta(f);
+  let vendasAcoes = 0, lucroAcoes = 0, lucroEtfBdr = 0, lucroFii = 0;
+  let lucroTesouro = 0;
+  for (const p of invPosicoes(f)) {
+    for (const l of (p.lancamentos || [])) {
+      if (!String(l.data || "").startsWith(mes)) continue;
+      if (l.operacao !== "venda" && l.operacao !== "resgate") continue;
+      const total = (Number(l.quantidade) || 0) * (Number(l.preco) || 0);
+      const lucro = Number(l.lucro) || 0;
+      if (p.tipo === "acao") { vendasAcoes += total; lucroAcoes += lucro; }
+      else if (p.tipo === "etf" || p.tipo === "bdr") lucroEtfBdr += lucro;
+      else if (p.tipo === "fii" || p.tipo === "fiagro") lucroFii += lucro;
+      else if (p.tipo === "tesouro") lucroTesouro += lucro;
+    }
+  }
+  const isentoAcoes = vendasAcoes <= 20000;
+  const prejuizoAcoes = Number(m.config.prejuizoAcoes) || 0;
+  const prejuizoFii = Number(m.config.prejuizoFii) || 0;
+  const baseAcoes = isentoAcoes ? 0
+    : Math.max(0, lucroAcoes + lucroEtfBdr - prejuizoAcoes);
+  const baseEtfBdr = isentoAcoes
+    ? Math.max(0, lucroEtfBdr - prejuizoAcoes) : 0;
+  const impostoAcoes = (baseAcoes + baseEtfBdr) * 0.15;
+  const impostoFii = Math.max(0, lucroFii - prejuizoFii) * 0.20;
+  const jcpBruto = m.proventos
+    .filter(x => x.tipo === "jcp" && String(x.dataPagamento || "").startsWith(mes))
+    .reduce((s, x) => s + invProventoValor(f, x).bruto, 0);
+  const jcpRetido = jcpBruto * (Number(m.config.jcpAliquota) || 0.175);
+  const darf = impostoAcoes + impostoFii;
+  const [ano, mm] = mes.split("-").map(Number);
+  const venc = new Date(ano, mm + 1, 0); /* mês seguinte ao da venda */
+  while ([0, 6].includes(venc.getDay())) venc.setDate(venc.getDate() - 1);
+  return { mes, vendasAcoes, isentoAcoes, lucroAcoes, lucroEtfBdr, lucroFii,
+    lucroTesouro, impostoAcoes, impostoFii, jcpBruto, jcpRetido, darf,
+    darfCodigo: "6015",
+    darfVencimento: venc.getFullYear() + "-" +
+      String(venc.getMonth() + 1).padStart(2, "0") + "-" +
+      String(venc.getDate()).padStart(2, "0") };
+}
+
+/* proventos: quantidade na data-com × valor por unidade */
+function invQuantidadeNaData(p, data) {
+  let q = 0;
+  for (const l of [...(p.lancamentos || [])]
+      .sort((a, b) => String(a.data).localeCompare(String(b.data)))) {
+    if (String(l.data) > data) break;
+    q += (l.operacao === "venda" || l.operacao === "resgate" ? -1 : 1) *
+      (Number(l.quantidade) || 0);
+  }
+  return Math.max(0, q);
+}
+function invProventoValor(f, x) {
+  const p = invPosicoes(f).find(y =>
+    String(y.codigo || "").toUpperCase() === String(x.codigo || "").toUpperCase());
+  const qtd = x.quantidade !== undefined && x.quantidade !== null
+    ? Number(x.quantidade) || 0
+    : p ? invQuantidadeNaData(p, x.dataCom || x.dataPagamento || diaChave()) : 0;
+  const bruto = qtd * (Number(x.valorPorUnidade) || 0) ||
+    Number(x.valorTotal) || 0;
+  const aliq = x.tipo === "jcp"
+    ? Number(invMeta(f).config.jcpAliquota) || 0.175 : 0;
+  return { quantidade: qtd, bruto, retido: bruto * aliq,
+    liquido: bruto * (1 - aliq) };
+}
+const invProventoEstado = x =>
+  String(x.dataPagamento || "") <= diaChave() ? "recebido" : "a-receber";
+const INV_PROVENTO_NOME = { dividendo: "dividendo", jcp: "juros sobre capital",
+  rendimento: "rendimento", cupom: "cupom" };
+
+/* ---- fontes: status permanente (Configurações > Status) ---- */
+const INV_FONTES = [
+  ["cotacoes", "Cotações da bolsa", "Investimentos",
+   "preço com 15 min de atraso · renova a cada 1 min com a tela aberta"],
+  ["dividendos", "Dividendos", "Investimentos",
+   "busca 1 vez por noite · só os ativos da sua carteira"],
+  ["tesouro", "Tesouro Direto", "Investimentos",
+   "preço oficial do dia · atualiza 1 vez por dia"],
+  ["banco-central", "Banco Central", "Investimentos",
+   "CDI, Selic e IPCA · para CDB, LCI, LCA e comparação"],
+  ["sincronizacao", "Sincronização", "Aplicativo", "servidor do Synapse"],
+  ["atualizacoes", "Atualizações", "Aplicativo", "versão do aplicativo"]
+];
+function invFonteRegistrar(f, chave, ok, detalhe) {
+  const m = invMeta(f);
+  const atual = m.fontes[chave] || {};
+  const agora = new Date().toISOString();
+  m.fontes[chave] = ok
+    ? { estado: "no-ar", ultimoOk: agora, detalhe: detalhe || "",
+        foraDesde: "" }
+    : { estado: "fora-do-ar", ultimoOk: atual.ultimoOk || "",
+        detalhe: detalhe || "",
+        foraDesde: atual.estado === "fora-do-ar" && atual.foraDesde
+          ? atual.foraDesde : agora };
+}
+const invIdadeTexto = iso => {
+  if (!iso) return "ainda não atualizou";
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  if (min < 1) return "agora";
+  if (min < 60) return "há " + min + " min";
+  const h = Math.floor(min / 60);
+  if (h < 24) return "há " + h + "h";
+  const d = Math.floor(h / 24);
+  return d === 1 ? "há 1 dia" : "há " + d + " dias";
+};
+const invHoraTexto = iso => iso
+  ? new Date(iso).toLocaleTimeString("pt-BR",
+      { hour: "2-digit", minute: "2-digit" }) : "";
+
+/* ---- busca gratuita: cotação, índices, dividendos ---- */
+/* Cotação: Yahoo não deixa o navegador ler direto (sem CORS, teste
+   do Ponte em 01/01/2027), então o caminho principal é a função do
+   servidor (inv-coletar, código em servidor/, implantar só com
+   aprovação). Sem ela, o aparelho busca o fechamento no Dados B3
+   (CORS livre) e a tela diz a idade do preço do mesmo jeito. */
+async function invBuscarCotacoes(f) {
+  const m = invMeta(f);
+  const posicoes = invPosicoes(f).filter(p => invEhBolsa(p.tipo) &&
+    p.codigo && p.precoFonte !== "manual");
+  const codigos = [...new Set(posicoes.map(p =>
+    String(p.codigo).toUpperCase()))];
+  if (!codigos.length) return { ok: true, buscados: 0 };
+  let algum = false, ultimoErro = "";
+  /* 1) servidor do Synapse: Yahoo com 15 min de atraso */
+  try {
+    const cfg = window.SYNAPSE_CONFIG || {};
+    const base = String(cfg.supabaseUrl || "").replace(/\/$/, "");
+    if (!base) throw new Error("sem servidor");
+    const r = await fetch(base + "/functions/v1/inv-coletar", {
+      method: "POST",
+      headers: { "content-type": "application/json",
+        authorization: "Bearer " + (cfg.supabaseAnonKey || "") },
+      body: JSON.stringify({ tickers: codigos, oQue: "cotacoes" })
+    });
+    if (!r.ok) throw new Error("servidor " + r.status);
+    const j = await r.json();
+    for (const c of (j.cotacoes || [])) {
+      if (!(Number(c.preco) > 0)) continue;
+      m.cotacoes[String(c.codigo).toUpperCase()] = {
+        preco: Number(c.preco), fonte: c.fonte || "Yahoo Finance",
+        em: c.em || new Date().toISOString(),
+        fechamentoAnterior: Number(c.fechamentoAnterior) || 0,
+        buscadoEm: new Date().toISOString() };
+      algum = true;
+    }
+    if (!algum) throw new Error("servidor sem preço");
+  } catch (e) {
+    ultimoErro = String(e && e.message || e);
+    /* 2) fechamento direto no Dados B3, por tipo de ativo */
+    for (const p of posicoes) {
+      const codigo = String(p.codigo).toUpperCase();
+      try {
+        let preco = 0, em = "";
+        if (p.tipo === "acao") {
+          const r = await fetch("https://dadosb3.com/empresas/" +
+            encodeURIComponent(codigo) + "/precos?limite=5");
+          if (!r.ok) throw new Error("Dados B3 " + r.status);
+          const j = await r.json();
+          const lista = j.precos || j.data || (Array.isArray(j) ? j : []);
+          const ultimo = [...lista].sort((a, b) =>
+            String(a.data).localeCompare(String(b.data))).pop();
+          preco = Number(ultimo?.fechamento) || 0;
+          em = ultimo?.data ? ultimo.data + "T18:00:00" : "";
+        } else {
+          const rota = p.tipo === "etf" ? "etfs" : p.tipo === "bdr" ? "bdrs"
+            : "fiis";
+          const r = await fetch("https://dadosb3.com/" + rota + "/" +
+            encodeURIComponent(codigo) + "?formato=json");
+          if (!r.ok) throw new Error("Dados B3 " + r.status);
+          const j = await r.json();
+          preco = Number(j.ultimo_fechamento?.fechamento ||
+            j.ultimo?.fechamento || j.fechamento || j.preco || 0);
+          const data = j.ultimo_fechamento?.data || j.ultimo?.data || j.data;
+          em = data ? String(data).slice(0, 10) + "T18:00:00" : "";
+        }
+        if (!(preco > 0)) throw new Error("sem fechamento");
+        m.cotacoes[codigo] = { preco, fonte: "Dados B3 (fechamento)",
+          em: em || new Date().toISOString(), fechamentoAnterior: 0,
+          buscadoEm: new Date().toISOString() };
+        algum = true;
+      } catch (e2) { ultimoErro = String(e2 && e2.message || e2); }
+    }
+  }
+  invFonteRegistrar(f, "cotacoes", algum,
+    algum ? codigos.length + " ativos · preço com idade na tela" : ultimoErro);
+  invRecalcularTodas(f);
+  salvarFinancas(f);
+  return { ok: algum, buscados: codigos.length, erro: ultimoErro };
+}
+async function invBuscarIndices(f) {
+  const m = invMeta(f);
+  const pegar = async (serie, ultimos) => {
+    const r = await fetch("https://api.bcb.gov.br/dados/serie/bcdata.sgs." +
+      serie + "/dados/ultimos/" + ultimos + "?formato=json");
+    if (!r.ok) throw new Error("Banco Central " + r.status);
+    return r.json();
+  };
+  try {
+    const [cdiSerie, selic, ipca] = await Promise.all([
+      pegar(12, 400), pegar(432, 60), pegar(433, 12)]);
+    const serie = (Array.isArray(cdiSerie) ? cdiSerie : []).map(x => ({
+      data: String(x.data || "").split("/").reverse().join("-"),
+      valor: Number(String(x.valor).replace(",", ".")) || 0
+    })).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.data));
+    const ultimoCdi = serie[serie.length - 1];
+    if (ultimoCdi)
+      m.indices.cdiAnual = (Math.pow(1 + ultimoCdi.valor / 100, 252) - 1) * 100;
+    m.indices.serieCdi = serie;
+    const selicValida = (Array.isArray(selic) ? selic : []).filter(x =>
+      String(x.data || "").split("/").reverse().join("-") <= diaChave());
+    m.indices.selic = Number(String(
+      selicValida[selicValida.length - 1]?.valor || "").replace(",", ".")) || 0;
+    m.indices.ipca12m = (Array.isArray(ipca) ? ipca : []).reduce((acc, x) =>
+      acc * (1 + (Number(String(x.valor).replace(",", ".")) || 0) / 100), 1) * 100 - 100;
+    m.indices.atualizadoEm = new Date().toISOString();
+    invFonteRegistrar(f, "banco-central", true,
+      "CDI " + brl(m.indices.cdiAnual) + "% ao ano");
+    invRecalcularTodas(f);
+    salvarFinancas(f);
+    return { ok: true };
+  } catch (e) {
+    invFonteRegistrar(f, "banco-central", false, String(e && e.message || e));
+    salvarFinancas(f);
+    return { ok: false, erro: String(e && e.message || e) };
+  }
+}
+/* Dividendos Dados B3 (rotas reais testadas pelo Ponte): ação em
+   /empresas/{t}/dividendos filtrando a classe ON/PN do ticker, FII e
+   Fiagro em /fiis/{t}?formato=json (proventos_recentes), ETF e BDR na
+   ficha. A busca noturna no servidor é o caminho principal quando
+   implantada; direto do aparelho também funciona (CORS livre),
+   respeitando o limite gratuito de 150 consultas/dia. */
+async function invBuscarDividendos(f) {
+  const m = invMeta(f);
+  const posicoes = invPosicoes(f).filter(p => invEhBolsa(p.tipo) && p.codigo);
+  if (!posicoes.length) return { ok: true, novos: 0 };
+  let algum = false, novos = 0, ultimoErro = "";
+  const guardar = (codigo, x) => {
+    const tipoBruto = String(x.tipo || "").toLowerCase();
+    const tipo = tipoBruto.includes("jcp") || tipoBruto.includes("juros")
+      ? "jcp" : tipoBruto.includes("rendimento") ? "rendimento" : "dividendo";
+    const dataCom = String(x.data_com || x.dataCom || "").slice(0, 10);
+    const dataPagamento = String(x.data_pagamento || x.dataPagamento || "")
+      .slice(0, 10);
+    const valor = Number(x.valor) || 0;
+    if (!dataPagamento || !(valor > 0)) return;
+    const chave = [codigo, tipo, dataCom, dataPagamento, valor].join("|");
+    if (m.proventos.some(y => y.chave === chave)) return;
+    m.proventos.push({ id: uid(), chave, codigo, tipo, dataCom,
+      dataPagamento, valorPorUnidade: valor, automatico: true,
+      fonte: "Dados B3" });
+    novos++;
+  };
+  for (const p of posicoes) {
+    const codigo = String(p.codigo).toUpperCase();
+    try {
+      if (p.tipo === "acao") {
+        const r = await fetch("https://dadosb3.com/empresas/" +
+          encodeURIComponent(codigo) + "/dividendos");
+        if (!r.ok) throw new Error("Dados B3 " + r.status);
+        const j = await r.json();
+        const classe = codigo.endsWith("3") ? "ON"
+          : codigo.endsWith("4") ? "PN" : "";
+        for (const x of (j.proventos || []))
+          if (!classe || !x.tipo_acao || x.tipo_acao === classe)
+            guardar(codigo, x);
+      } else {
+        const rota = p.tipo === "etf" ? "etfs" : p.tipo === "bdr" ? "bdrs"
+          : "fiis";
+        const r = await fetch("https://dadosb3.com/" + rota + "/" +
+          encodeURIComponent(codigo) + "?formato=json");
+        if (!r.ok) throw new Error("Dados B3 " + r.status);
+        const j = await r.json();
+        for (const x of (j.proventos_recentes || j.proventos || []))
+          guardar(codigo, x);
+      }
+      algum = true;
+    } catch (e) { ultimoErro = String(e && e.message || e); }
+  }
+  invFonteRegistrar(f, "dividendos", algum,
+    algum ? novos + " novos · busca da noite" : ultimoErro);
+  salvarFinancas(f);
+  return { ok: algum, novos, erro: ultimoErro };
+}
+/* Tesouro: preço oficial do dia via Dados B3 /tesouro/taxas
+   (o CSV oficial tem 14,8 MB e não deixa o navegador ler). */
+async function invBuscarTesouro(f) {
+  const m = invMeta(f);
+  const titulos = invPosicoes(f).filter(p => p.tipo === "tesouro");
+  if (!titulos.length) return { ok: true };
+  try {
+    const r = await fetch("https://dadosb3.com/tesouro/taxas");
+    if (!r.ok) throw new Error("Tesouro " + r.status);
+    const j = await r.json();
+    const lista = Array.isArray(j) ? j : (j.titulos || j.data || []);
+    let achou = false;
+    for (const p of titulos) {
+      const venc = p.contrato?.vencimento || "";
+      const nome = String(p.codigo || "").toLowerCase();
+      const t = lista.find(x =>
+        (!venc || String(x.vencimento || "").slice(0, 10) === venc) &&
+        nome && String(x.titulo || "").toLowerCase()
+          .includes(nome.replace("tesouro ", "").split(" ")[0]));
+      const pu = Number(t?.pu_venda_rs || t?.pu_base_rs || 0);
+      if (pu > 0) {
+        p.precoAtual = pu;
+        p.precoFonte = "Tesouro (preço do dia)";
+        p.precoEm = String(t.data || diaChave()).slice(0, 10) + "T12:00:00";
+        achou = true;
+      }
+    }
+    invFonteRegistrar(f, "tesouro", achou,
+      achou ? "preço oficial do dia" : "título não achado na lista do dia");
+    invRecalcularTodas(f);
+    salvarFinancas(f);
+    return { ok: achou };
+  } catch (e) {
+    invFonteRegistrar(f, "tesouro", false, String(e && e.message || e));
+    salvarFinancas(f);
+    return { ok: false, erro: String(e && e.message || e) };
+  }
+}
+function invAtualizarTudo(f, redesenhar) {
+  Promise.allSettled([invBuscarCotacoes(f), invBuscarIndices(f),
+      invBuscarTesouro(f), invBuscarDividendos(f)])
+    .then(() => { if (redesenhar) redesenhar(); });
+}
+
+/* ---- telas ---- */
+const invRS = v => (v < 0 ? "−R$ " : "R$ ") + brl(Math.abs(v));
+const invPct = (v, casas = 2) =>
+  (v > 0 ? "+" : v < 0 ? "−" : "") + brl(Math.abs(v)).slice(0, -3 + casas) + "%";
+function invLinha(l, s, r, rs, attrs = "") {
+  return `<button type="button" class="inv-row" ${attrs}>
+    <span class="inv-row-l"><span class="inv-row-nome">${l}</span>${
+      s ? `<span class="inv-row-sub">${s}</span>` : ""}</span>
+    <span class="inv-row-r"><span>${r}</span>${
+      rs ? `<span class="inv-row-rs">${rs}</span>` : ""}</span></button>`;
+}
+function invChips() {
+  const abas = [["carteira", "Carteira"], ["tipos", "Por tipo"],
+    ["proventos", "Proventos"], ["impostos", "Impostos"]];
+  return `<div class="inv-chips" role="tablist" aria-label="Investimentos">${
+    abas.map(([id, nome]) => `<button type="button" role="tab"
+      aria-selected="${invAba === id}" class="inv-chip${invAba === id ? " sel" : ""}"
+      data-inv-aba="${id}">${nome}</button>`).join("")}</div>`;
+}
+function invPillCotacao(f) {
+  const m = invMeta(f);
+  const tempos = Object.values(m.cotacoes).map(c => c.em).filter(Boolean).sort();
+  const ultimo = tempos[tempos.length - 1];
+  if (!ultimo)
+    return `<div class="inv-pill"><i></i>Preço do lançamento · cotação busca ao abrir</div>`;
+  const idade = Math.max(0, Math.round((Date.now() - new Date(ultimo)) / 60000));
+  return `<div class="inv-pill"><i></i>Preços de ${invHoraTexto(ultimo)} · ${
+    idade <= 16 ? "15 min atrás" : idade + " min atrás"} · renova a cada 1 min</div>`;
+}
+function telaFinInvestimentos() {
+  const f = financas();
+  invRecalcularTodas(f);
+  const posicoes = invPosicoes(f).filter(p => p.quantidade > 0 ||
+    (p.lancamentos || []).length);
+  definirFab({ id: "inv-lancar", rotulo: "Lançar investimento",
+    classe: "tk-fab", acao: () => abrirLancamentoInvestimento(),
+    icone: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>` });
+  app.className = "inv-tela";
+  if (!posicoes.length) {
+    app.innerHTML = `<div class="kick">Finanças · Investimentos</div>
+      <h1 class="big inv-h1">Carteira</h1>
+      ${estadoVazioHTML("Nenhum investimento ainda",
+        `<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,17 9,10 13,13 21,5"/><polyline points="15,5 21,5 21,11"/></svg>`,
+        `<p class="inv-vazio-sub">Lance sua primeira compra ou aporte no Tesouro e a carteira nasce aqui.</p>`)}`;
+    return;
+  }
+  if (invAtivoId) { telaInvAtivo(f, invAtivoId); return; }
+  const corpo = invAba === "tipos" ? invCorpoTipos(f)
+    : invAba === "proventos" ? invCorpoProventos(f)
+    : invAba === "impostos" ? invCorpoImpostos(f)
+    : invCorpoCarteira(f);
+  app.innerHTML = corpo;
+  app.querySelectorAll("[data-inv-aba]").forEach(b =>
+    b.addEventListener("click", () => {
+      invAba = b.dataset.invAba; vibrar("leve"); telaFinInvestimentos();
+    }));
+  app.querySelectorAll("[data-inv-ativo]").forEach(b =>
+    b.addEventListener("click", () => {
+      invAtivoId = b.dataset.invAtivo; vibrar("leve"); telaFinInvestimentos();
+    }));
+  app.querySelectorAll("[data-inv-filtro]").forEach(b =>
+    b.addEventListener("click", () => {
+      invFiltroTipo = b.dataset.invFiltro; vibrar("leve");
+      telaFinInvestimentos();
+    }));
+  const btnProv = app.querySelector("[data-inv-provento-novo]");
+  if (btnProv) btnProv.addEventListener("click", () => abrirProventoManual());
+  /* busca ao abrir e renova a cada 1 min com a tela aberta */
+  if (Date.now() - invUltimaBusca > 55000) {
+    invUltimaBusca = Date.now();
+    invAtualizarTudo(f, () => {
+      if (rotaAtual() === "financas/investimentos" && !folhaAberta)
+        telaFinInvestimentos();
+    });
+  }
+  clearInterval(invTimerCotacao);
+  invTimerCotacao = setInterval(() => {
+    if (rotaAtual() !== "financas/investimentos") {
+      clearInterval(invTimerCotacao); return;
+    }
+    invBuscarCotacoes(financas()).then(() => {
+      if (rotaAtual() === "financas/investimentos" && !folhaAberta)
+        telaFinInvestimentos();
+    });
+  }, 60000);
+}
+function invCorpoCarteira(f) {
+  const patrimonio = invPatrimonio(f), custo = invCusto(f);
+  const ganho = patrimonio - custo;
+  const pct = custo > 0 ? ganho / custo * 100 : 0;
+  const grupos = INV_GRUPOS.map(([id, nome, tipos]) => {
+    const lista = invPosicoes(f).filter(p => tipos.includes(p.tipo));
+    const valor = lista.reduce((s, p) => s + (Number(p.valorAtual) || 0), 0);
+    return { id, nome, valor, lista };
+  }).filter(g => g.valor > 0);
+  const mes = diaChave().slice(0, 7);
+  const provMes = invMeta(f).proventos.filter(x =>
+    String(x.dataPagamento || "").startsWith(mes));
+  const recebidos = provMes.filter(x => invProventoEstado(x) === "recebido");
+  const aReceber = provMes.filter(x => invProventoEstado(x) === "a-receber");
+  const somaProv = lista => lista.reduce((s, x) =>
+    s + invProventoValor(f, x).liquido, 0);
+  const proximo = [...invMeta(f).proventos]
+    .filter(x => invProventoEstado(x) === "a-receber")
+    .sort((a, b) => String(a.dataPagamento).localeCompare(String(b.dataPagamento)))[0];
+  /* evolução: custo acumulado dos aportes + valor de hoje */
+  const eventos = invPosicoes(f).flatMap(p => (p.lancamentos || []).map(l => ({
+    data: l.data, valor: (l.operacao === "venda" || l.operacao === "resgate" ? -1 : 1) *
+      ((Number(l.quantidade) || 0) * (Number(l.preco) || 0) + (Number(l.taxas) || 0))
+  }))).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+  let acc = 0;
+  const pontos = eventos.map(e => (acc += e.valor));
+  pontos.push(patrimonio);
+  const max = Math.max(...pontos, 1), min = Math.min(...pontos, 0);
+  const spark = pontos.length > 1 ? `<svg class="inv-spark" viewBox="0 0 304 70"
+      preserveAspectRatio="none" aria-hidden="true"><polyline points="${
+      pontos.map((v, i) => (i / (pontos.length - 1) * 304).toFixed(1) + "," +
+        (64 - (v - min) / Math.max(1, max - min) * 56).toFixed(1)).join(" ")
+      }" fill="none" stroke="#fff" stroke-width="2"/></svg>` : "";
+  const tons = ["#fff", "#bdbdbd", "#7d7d7d", "#4a4a4a"];
+  return `<div class="kick">Finanças · Investimentos</div>
+    <h1 class="big inv-h1">Carteira</h1>
+    ${invChips()}
+    <div class="inv-sub">Patrimônio investido</div>
+    <div class="big inv-big">${invRS(patrimonio)}</div>
+    <div class="inv-sub">${ganho >= 0 ? "+" : "−"}${invRS(Math.abs(ganho)).replace("R$ ", "R$ ")} sobre o aplicado · ${invPct(pct)}</div>
+    ${invPillCotacao(f)}
+    ${spark}
+    <div class="inv-sub">Evolução · aportes marcados · vs CDI${
+      invMeta(f).indices.cdiAnual
+        ? " " + brl(invMeta(f).indices.cdiAnual) + "% ao ano" : ""}</div>
+    <div class="inv-bar">${grupos.map((g, i) =>
+      `<i style="width:${patrimonio > 0 ? g.valor / patrimonio * 100 : 0}%;background:${tons[i % 4]}"></i>`).join("")}</div>
+    <div class="inv-legend">${grupos.map(g =>
+      `<span>${esc(g.nome)} ${patrimonio > 0 ? Math.round(g.valor / patrimonio * 100) : 0}%</span>`).join("")}</div>
+    <div class="inv-sec">Ativos</div>
+    ${invPosicoes(f).filter(p => p.quantidade > 0).map(p => invLinha(
+      esc(p.codigo || p.nome || INV_TIPOS[p.tipo]),
+      esc(INV_TIPOS[p.tipo]) + " · " + brl(p.quantidade).replace(/,00$/, "") +
+        (invEhRF(p.tipo) ? "" : p.tipo === "tesouro" ? " títulos" : " cotas"),
+      invRS(p.valorAtual),
+      (p.rendimento >= 0 ? "+" : "−") + invRS(Math.abs(p.rendimento || 0)),
+      `data-inv-ativo="${esc(p.id)}"`)).join("")}
+    <div class="inv-sec">Proventos do mês</div>
+    ${invLinha("Recebidos", recebidos.length + (recebidos.length === 1 ? " pagamento" : " pagamentos"),
+      invRS(somaProv(recebidos)), "", `data-inv-aba="proventos"`)}
+    ${invLinha(`A receber<span class="inv-auto">automático</span>`,
+      proximo ? "próximo " + finDataBR(proximo.dataPagamento) +
+        " · cai e marca sozinho" : "nenhum anunciado",
+      invRS(somaProv(aReceber)), "", `data-inv-aba="proventos"`)}`;
+}
+function invCorpoTipos(f) {
+  const patrimonio = invPatrimonio(f);
+  const filtros = [["todos", "Todos"], ["acoes", "Ações"], ["fiis", "FIIs"],
+    ["renda-fixa", "Renda fixa"]];
+  const grupos = INV_GRUPOS.filter(([id]) =>
+    invFiltroTipo === "todos" || invFiltroTipo === id ||
+    (invFiltroTipo === "renda-fixa" && id === "tesouro"));
+  return `<div class="kick">Investimentos</div>
+    <h1 class="big inv-h1">Por tipo</h1>
+    ${invChips()}
+    <div class="inv-chips">${filtros.map(([id, nome]) =>
+      `<button type="button" class="inv-chip${invFiltroTipo === id ? " sel" : ""}"
+        data-inv-filtro="${id}">${nome}</button>`).join("")}</div>
+    ${grupos.map(([id, nome, tipos, nota]) => {
+      const lista = invPosicoes(f).filter(p => tipos.includes(p.tipo) &&
+        p.quantidade > 0);
+      const valor = lista.reduce((s, p) => s + (Number(p.valorAtual) || 0), 0);
+      const custo = lista.reduce((s, p) => s + (Number(p.custoTotal) || 0), 0);
+      const pct = custo > 0 ? (valor - custo) / custo * 100 : 0;
+      return invLinha(esc(nome),
+        lista.length + (lista.length === 1 ? " ativo" : " ativos") +
+          (nota ? " · " + nota : ""),
+        invRS(valor),
+        (patrimonio > 0 ? Math.round(valor / patrimonio * 100) : 0) + "% · " +
+          invPct(pct, 1));
+    }).join("")}
+    <div class="inv-sec">Ativos</div>
+    ${invPosicoes(f).filter(p => p.quantidade > 0 &&
+      (invFiltroTipo === "todos" ||
+        (INV_GRUPOS.find(g => g[0] === invFiltroTipo) || [[], , []])[2]
+          .includes(p.tipo) ||
+        (invFiltroTipo === "renda-fixa" && p.tipo === "tesouro")))
+      .map(p => invLinha(esc(p.codigo || p.nome || INV_TIPOS[p.tipo]),
+        esc(INV_TIPOS[p.tipo]), invRS(p.valorAtual), "",
+        `data-inv-ativo="${esc(p.id)}"`)).join("")}`;
+}
+function invCorpoProventos(f) {
+  const m = invMeta(f), mes = diaChave().slice(0, 7);
+  const doMes = m.proventos.filter(x =>
+    String(x.dataPagamento || "").startsWith(mes));
+  const aReceber = m.proventos.filter(x => invProventoEstado(x) === "a-receber")
+    .sort((a, b) => String(a.dataPagamento).localeCompare(String(b.dataPagamento)));
+  const recebidos = m.proventos.filter(x => invProventoEstado(x) === "recebido")
+    .sort((a, b) => String(b.dataPagamento).localeCompare(String(a.dataPagamento)))
+    .slice(0, 20);
+  const soma = lista => lista.reduce((s, x) => s + invProventoValor(f, x).liquido, 0);
+  const fonte = m.fontes.dividendos || {};
+  const imp = invImpostoMes(f, mes);
+  const linhaProv = x => {
+    const v = invProventoValor(f, x);
+    return invLinha(
+      esc(x.codigo) + (x.automatico ? `<span class="inv-auto">automático</span>` : ""),
+      (invProventoEstado(x) === "recebido" ? "caiu " : "cai ") +
+        finDataBR(x.dataPagamento).slice(0, 5) + " · " + (INV_PROVENTO_NOME[x.tipo] || x.tipo) +
+        (x.dataCom ? " · direito garantido " + finDataBR(x.dataCom).slice(0, 5) : "") +
+        (v.retido > 0 ? " · retido " + invRS(v.retido) : ""),
+      invRS(v.liquido), "");
+  };
+  return `<div class="kick">Investimentos</div>
+    <h1 class="big inv-h1">Proventos</h1>
+    ${invChips()}
+    <div class="inv-sub">${esc(finMesNome(mes).replace(/^./, c => c.toUpperCase()))}</div>
+    <div class="big inv-big">${invRS(soma(doMes))}</div>
+    <div class="inv-sub">${invRS(soma(doMes.filter(x =>
+      invProventoEstado(x) === "recebido")))} recebidos · ${
+      invRS(soma(doMes.filter(x => invProventoEstado(x) === "a-receber")))} a receber</div>
+    <div class="inv-pill"><i></i>${fonte.ultimoOk
+      ? "Atualizado sozinho " + invIdadeTexto(fonte.ultimoOk) + " · sem você lançar"
+      : "Busca automática toda noite · sem você lançar"}</div>
+    <div class="inv-sec">A receber · já anunciado</div>
+    ${aReceber.length ? aReceber.map(linhaProv).join("")
+      : `<div class="inv-note">Nenhum provento anunciado para os seus ativos.</div>`}
+    <div class="inv-sec">Recebidos · marcados sozinhos</div>
+    ${recebidos.length ? recebidos.map(linhaProv).join("")
+      : `<div class="inv-note">Nenhum recebido ainda.</div>`}
+    <div class="inv-sec">Imposto estimado</div>
+    ${invLinha("IR do mês", "estimativa, conferir na fonte oficial",
+      invRS(imp.darf + imp.jcpRetido), "", `data-inv-aba="impostos"`)}
+    ${invLinha("DARF estimado", "código " + imp.darfCodigo + " · vence " +
+      finDataBR(imp.darfVencimento), invRS(imp.darf), "",
+      `data-inv-aba="impostos"`)}
+    ${invLinha("Dados para a Receita", "bens e direitos · rendimentos", "›", "",
+      `data-inv-aba="impostos"`)}
+    <button type="button" class="inv-btn-sec" data-inv-provento-novo>Lançar provento na mão</button>`;
+}
+function invCorpoImpostos(f) {
+  const mes = diaChave().slice(0, 7);
+  const imp = invImpostoMes(f, mes);
+  const rf = invPosicoes(f).filter(p => invEhRF(p.tipo) || p.tipo === "tesouro");
+  const ano = diaChave().slice(0, 4);
+  const provAno = invMeta(f).proventos.filter(x =>
+    String(x.dataPagamento || "").startsWith(ano) &&
+    invProventoEstado(x) === "recebido");
+  const somaTipo = tipo => provAno.filter(x => x.tipo === tipo)
+    .reduce((s, x) => s + invProventoValor(f, x).bruto, 0);
+  return `<div class="kick">Investimentos</div>
+    <h1 class="big inv-h1">Impostos</h1>
+    ${invChips()}
+    <div class="inv-sub">Estimativa de ${esc(finMesNome(mes).toLowerCase())}</div>
+    <div class="big inv-big">${invRS(imp.darf)}</div>
+    <div class="inv-sub">DARF estimado · código ${imp.darfCodigo} · vence ${finDataBR(imp.darfVencimento)}</div>
+    <div class="inv-pill"><i></i>Estimativa calculada no aparelho · confira na Receita</div>
+    <div class="inv-sec">Vendas do mês</div>
+    ${invLinha("Ações vendidas",
+      imp.isentoAcoes ? "até R$ 20.000 no mês: isento" : "passou de R$ 20.000: 15% sobre o lucro",
+      invRS(imp.vendasAcoes), "lucro " + invRS(imp.lucroAcoes))}
+    ${invLinha("ETF e BDR", "15% sobre o lucro, sem a isenção dos R$ 20 mil",
+      invRS(imp.impostoAcoes), "lucro " + invRS(imp.lucroEtfBdr))}
+    ${invLinha("Fundos imobiliários e Fiagro", "20% sobre o lucro da venda",
+      invRS(imp.impostoFii), "lucro " + invRS(imp.lucroFii))}
+    ${invLinha("Juros sobre capital", "retido na fonte, já descontado do pagamento",
+      invRS(imp.jcpRetido), "bruto " + invRS(imp.jcpBruto))}
+    <div class="inv-sec">Se resgatasse hoje</div>
+    ${rf.length ? rf.map(p => invLinha(
+      esc(p.codigo || p.nome || INV_TIPOS[p.tipo]),
+      p.tipo === "cdb" ? "CDB · imposto diminui com o tempo aplicado"
+        : p.tipo === "tesouro" ? "Tesouro · imposto no resgate ou vencimento"
+        : INV_TIPOS[p.tipo] + ((p.contrato?.dataInicio || "") >= "2027-01-01"
+          ? " · título novo paga 5% sobre o rendimento"
+          : " · isento, título de até 2026"),
+      invRS(p.impostoEstimado || 0),
+      "líquido " + invRS(p.valorLiquido || p.valorAtual),
+      `data-inv-ativo="${esc(p.id)}"`)).join("")
+      : `<div class="inv-note">Nenhum CDB, LCI, LCA ou Tesouro na carteira.</div>`}
+    <div class="inv-sec">Dados para a Receita · ${ano}</div>
+    ${invLinha("Patrimônio em investimentos", "bens e direitos",
+      invRS(invPatrimonio(f)), "")}
+    ${invLinha("Dividendos recebidos", "isentos até R$ 50 mil no mês por empresa", invRS(somaTipo("dividendo")), "")}
+    ${invLinha("Rendimento de fundos", "isento nas condições da lei",
+      invRS(somaTipo("rendimento")), "")}
+    ${invLinha("Juros sobre capital", "tributação exclusiva na fonte",
+      invRS(somaTipo("jcp")), "")}
+    <div class="inv-note">Valores estimados a partir dos seus lançamentos e dos proventos achados sozinhos. A declaração usa o informe da corretora e do banco.</div>`;
+}
+function telaInvAtivo(f, id) {
+  const p = invPosicoes(f).find(x => x.id === id);
+  if (!p) { invAtivoId = ""; telaFinInvestimentos(); return; }
+  const patrimonio = invPatrimonio(f);
+  const conta = f.contas.find(c => c.id === p.contaId);
+  const provs = invMeta(f).proventos.filter(x =>
+    String(x.codigo || "").toUpperCase() ===
+    String(p.codigo || "").toUpperCase());
+  const recebidos = provs.filter(x => invProventoEstado(x) === "recebido")
+    .reduce((s, x) => s + invProventoValor(f, x).liquido, 0);
+  const proximo = provs.filter(x => invProventoEstado(x) === "a-receber")
+    .sort((a, b) => String(a.dataPagamento).localeCompare(String(b.dataPagamento)))[0];
+  const ganho = (Number(p.valorAtual) || 0) - (Number(p.custoTotal) || 0);
+  const pct = p.custoTotal > 0 ? ganho / p.custoTotal * 100 : 0;
+  const rf = invEhRF(p.tipo) ? invValorRendaFixa(f, p) : null;
+  app.innerHTML = `<button type="button" class="inv-voltar" id="inv-voltar">‹ Carteira</button>
+    <div class="kick">${esc(INV_TIPOS[p.tipo])}</div>
+    <h1 class="big inv-h1">${esc(p.codigo || p.nome || INV_TIPOS[p.tipo])}</h1>
+    ${p.nome && p.codigo ? `<div class="inv-sub">${esc(p.nome)}</div>` : ""}
+    <div class="big inv-big">${invRS(p.valorAtual)}</div>
+    <div class="inv-sub">${brl(p.quantidade).replace(/,00$/, "")} ${
+      invEhRF(p.tipo) ? "aplicado" : p.tipo === "tesouro" ? "títulos" : "cotas"} · ${
+      ganho >= 0 ? "+" : "−"}${invRS(Math.abs(ganho))} (${invPct(pct)})</div>
+    ${invEhBolsa(p.tipo) ? invPillCotacao(f) : ""}
+    <div class="inv-grid">
+      <div><div class="inv-k">Preço médio</div><div class="inv-v">${invRS(p.precoMedio)}</div></div>
+      <div><div class="inv-k">${invEhRF(p.tipo) ? "Valor bruto" : "Cotação"}</div>
+        <div class="inv-v">${invRS(invEhRF(p.tipo) ? p.valorAtual : p.precoAtual)}</div></div>
+      <div><div class="inv-k">Proventos recebidos</div><div class="inv-v">${invRS(recebidos)}</div></div>
+      <div><div class="inv-k">Próximo provento · automático</div>
+        <div class="inv-v">${proximo
+          ? invRS(invProventoValor(f, proximo).liquido) + " · " +
+            finDataBR(proximo.dataPagamento).slice(0, 5) : "—"}</div></div>
+      <div><div class="inv-k">Peso na carteira</div>
+        <div class="inv-v">${patrimonio > 0
+          ? brl(p.valorAtual / patrimonio * 100).slice(0, -1) + "%" : "—"}</div></div>
+      <div><div class="inv-k">Conta</div><div class="inv-v">${esc(conta?.nome || "Sem conta")}</div></div>
+    </div>
+    ${rf ? `<div class="inv-sec">Rendimento calculado</div>
+      ${invLinha("Aplicado", "desde " + finDataBR(p.contrato?.dataInicio || diaChave()),
+        invRS(rf.principal), rf.dias + " dias")}
+      ${invLinha("Rendimento", "índice oficial do Banco Central",
+        invRS(rf.rendimento), "")}
+      ${invLinha("Imposto estimado se resgatar hoje",
+        rf.aliquota > 0 ? "alíquota de " + brl(rf.aliquota * 100).replace(",00", "") +
+          "% sobre o lucro" : "isento, título de até 2026",
+        invRS(rf.imposto), "líquido " + invRS(rf.liquido))}
+      <div class="inv-note">Calculado em ${finDataBR(rf.calculoEm)} com o índice oficial. O banco pode diferir por dias úteis e arredondamento.</div>` : ""}
+    ${proximo ? `<div class="inv-flow"><b>Anunciado</b><span>→</span><b>A receber</b>
+      <span>→</span><b>Cai ${finDataBR(proximo.dataPagamento).slice(0, 5)}</b>
+      <span>→</span><b>Recebido</b></div>
+      <div class="inv-note">Dividendo achado sozinho toda noite. Você não lança nada: na data do pagamento ele marca recebido e entra nos proventos.</div>` : ""}
+    <div class="inv-sec">Lançamentos</div>
+    ${[...(p.lancamentos || [])].sort((a, b) =>
+      String(b.data).localeCompare(String(a.data))).map(l => invLinha(
+      (l.operacao === "venda" ? "Venda" : l.operacao === "resgate" ? "Resgate"
+        : l.operacao === "aporte" ? "Aporte" : "Compra") + " · " +
+        brl(l.quantidade).replace(/,00$/, "") +
+        (invEhRF(p.tipo) ? "" : " cotas"),
+      finDataBR(l.data) + (l.lucro ? " · lucro " + invRS(l.lucro) : ""),
+      invRS(l.preco), "", `data-inv-lanc="${esc(l.id)}"`)).join("")}
+    <button type="button" class="inv-btn-sec" id="inv-preco-manual">Informar preço na mão</button>`;
+  $("#inv-voltar").addEventListener("click", () => {
+    invAtivoId = ""; vibrar("leve"); telaFinInvestimentos();
+  });
+  app.querySelectorAll("[data-inv-lanc]").forEach(b =>
+    b.addEventListener("click", () =>
+      abrirLancamentoInvestimento(p.id, b.dataset.invLanc)));
+  $("#inv-preco-manual").addEventListener("click", () => abrirPrecoManual(p.id));
+}
+
+/* ---- lançar / editar ---- */
+const invParseNum = txt => {
+  const n = Number(String(txt || "").replace(/\./g, "").replace(",", ".")
+    .replace(/[^\d.-]/g, ""));
+  return Number.isFinite(n) ? n : 0;
+};
+function abrirLancamentoInvestimento(posicaoId = "", lancamentoId = "") {
+  const f = financas();
+  const p0 = invPosicoes(f).find(p => p.id === posicaoId);
+  const l0 = p0?.lancamentos?.find(l => l.id === lancamentoId);
+  let operacao = l0?.operacao || "compra";
+  let tipo = p0?.tipo || "fii";
+  const contas = finContasAtivas(f);
+  const campo = (rotulo, id, valor, attrs = "") => `<div class="inv-field">
+    <label for="${id}">${rotulo}</label>
+    <input id="${id}" value="${esc(valor)}" ${attrs}></div>`;
+  abrirFolha(`<div class="kick">Investimentos</div>
+    <h2 class="big inv-folha-h1">Lançar</h2>
+    <div class="inv-seg" role="group" aria-label="Operação">
+      ${[["compra", "Compra"], ["venda", "Venda"], ["aporte", "Aporte"], ["resgate", "Resgate"]]
+        .map(([id, nome]) => `<button type="button" data-inv-op="${id}"
+          class="${operacao === id ? "sel" : ""}">${nome}</button>`).join("")}
+    </div>
+    <div class="inv-field"><label>Tipo</label>
+      <div class="inv-chips inv-chips-tipo">${Object.entries(INV_TIPOS)
+        .map(([id, nome]) => `<button type="button" data-inv-tipo="${id}"
+          class="inv-chip${tipo === id ? " sel" : ""}">${nome}</button>`).join("")}
+      </div></div>
+    <div id="inv-campos"></div>
+    <button type="button" class="inv-btn" id="inv-salvar">Salvar lançamento</button>
+    ${l0 ? `<button type="button" class="inv-btn-sec" id="inv-excluir">Excluir lançamento</button>` : ""}
+    <div class="inv-note" id="inv-nota"></div>`, () => {
+    const desenharCampos = () => {
+      const rf = invEhRF(tipo), tesouro = tipo === "tesouro";
+      const c = p0?.contrato || {};
+      $("#inv-campos").innerHTML =
+        campo(rf ? "Banco" : tesouro ? "Título" : "Ativo", "inv-codigo",
+          p0?.codigo || p0?.nome || "", `autocomplete="off" autocapitalize="characters"`) +
+        (rf || tesouro ? "" : campo("Nome", "inv-nome", p0?.nome || "")) +
+        campo(rf ? "Valor aplicado" : "Quantidade", "inv-qtd",
+          l0 ? String(l0.quantidade).replace(".", ",") : "",
+          `inputmode="decimal"`) +
+        (rf ? campo("Taxa", "inv-taxa", c.taxa ? String(c.taxa).replace(".", ",") : "",
+              `inputmode="decimal"`) +
+            `<div class="inv-field"><label>Taxa é</label>
+              <div class="inv-chips">${[["cdi", "% do CDI"], ["ipca", "IPCA +"],
+                ["prefixado", "Prefixada"]].map(([id, nome]) =>
+                `<button type="button" data-inv-indexador="${id}"
+                  class="inv-chip${(c.indexador || "cdi") === id ? " sel" : ""}">${nome}</button>`).join("")}
+              </div></div>` +
+            campo("Vencimento", "inv-vencimento",
+              c.vencimento ? finDataBR(c.vencimento) : "", `inputmode="numeric"`) +
+            campo("Liquidez", "inv-liquidez", c.liquidez || "")
+          : campo(tesouro ? "Preço do título" : "Preço por cota", "inv-preco",
+              l0 ? String(l0.preco).replace(".", ",") : "",
+              `inputmode="decimal"`) +
+            (tesouro ? campo("Taxa da compra", "inv-taxa",
+                c.taxa ? String(c.taxa).replace(".", ",") : "",
+                `inputmode="decimal"`) +
+              campo("Vencimento", "inv-vencimento",
+                c.vencimento ? finDataBR(c.vencimento) : "",
+                `inputmode="numeric"`) : "")) +
+        campo("Taxas", "inv-taxas",
+          l0?.taxas ? String(l0.taxas).replace(".", ",") : "",
+          `inputmode="decimal"`) +
+        campo("Data", "inv-data",
+          finDataBR(l0?.data || diaChave()), `inputmode="numeric"`) +
+        `<div class="inv-field"><label>Conta de onde saiu</label>
+          <div class="inv-chips">${[["", "Sem conta"],
+            ...contas.map(c2 => [c2.id, c2.nome])]
+            .map(([id, nome]) => `<button type="button" data-inv-conta="${esc(id)}"
+              class="inv-chip${(p0?.contaId || "") === id ? " sel" : ""}">${esc(nome)}</button>`).join("")}
+          </div></div>`;
+      folhaConteudo.querySelectorAll("[data-inv-indexador]").forEach(b =>
+        b.addEventListener("click", () => {
+          folhaConteudo.querySelectorAll("[data-inv-indexador]").forEach(x =>
+            x.classList.toggle("sel", x === b));
+        }));
+      folhaConteudo.querySelectorAll("[data-inv-conta]").forEach(b =>
+        b.addEventListener("click", () => {
+          folhaConteudo.querySelectorAll("[data-inv-conta]").forEach(x =>
+            x.classList.toggle("sel", x === b));
+        }));
+      const nota = () => {
+        const q = invParseNum($("#inv-qtd")?.value);
+        const preco = rf ? 1 : invParseNum($("#inv-preco")?.value);
+        $("#inv-nota").textContent = q > 0 && preco > 0
+          ? "Total " + invRS(q * preco) +
+            ". Preço médio e patrimônio recalculam sozinhos." +
+            (operacao === "venda"
+              ? " Imposto estimado da venda aparece em Impostos." : "")
+          : "Para Tesouro, CDB, LCI e LCA, os campos mudam: valor aplicado, taxa e vencimento.";
+      };
+      folhaConteudo.querySelectorAll("input").forEach(i =>
+        i.addEventListener("input", nota));
+      nota();
+    };
+    folhaConteudo.querySelectorAll("[data-inv-op]").forEach(b =>
+      b.addEventListener("click", () => {
+        operacao = b.dataset.invOp;
+        folhaConteudo.querySelectorAll("[data-inv-op]").forEach(x =>
+          x.classList.toggle("sel", x === b));
+        desenharCampos();
+      }));
+    folhaConteudo.querySelectorAll("[data-inv-tipo]").forEach(b =>
+      b.addEventListener("click", () => {
+        tipo = b.dataset.invTipo;
+        folhaConteudo.querySelectorAll("[data-inv-tipo]").forEach(x =>
+          x.classList.toggle("sel", x === b));
+        desenharCampos();
+      }));
+    desenharCampos();
+    $("#inv-salvar").addEventListener("click", () => {
+      const codigo = String($("#inv-codigo")?.value || "").trim().toUpperCase();
+      const nome = String($("#inv-nome")?.value || "").trim();
+      const qtd = invParseNum($("#inv-qtd")?.value);
+      const rf = invEhRF(tipo);
+      const preco = rf ? 1 : invParseNum($("#inv-preco")?.value);
+      const data = finParseData($("#inv-data")?.value || "") || diaChave();
+      if (!codigo) { toast("Informe o ativo."); return; }
+      if (!(qtd > 0) || !(preco > 0)) { toast("Informe quantidade e preço."); return; }
+      const contaId = folhaConteudo.querySelector("[data-inv-conta].sel")
+        ?.dataset.invConta || "";
+      let p = invPosicoes(f).find(x => x.id === posicaoId) ||
+        invPosicoes(f).find(x => x.tipo === tipo &&
+          String(x.codigo || "").toUpperCase() === codigo &&
+          (x.contaId || "") === contaId);
+      if (!p) {
+        p = { id: uid(), tipo, codigo, nome, contaId, lancamentos: [] };
+        f.investimentos.push(p);
+      }
+      p.tipo = tipo; p.codigo = codigo; p.nome = nome || p.nome || "";
+      p.contaId = contaId;
+      if (rf || tipo === "tesouro") {
+        p.contrato = { ...(p.contrato || {}),
+          valor: rf ? qtd : (p.contrato?.valor || 0),
+          taxa: invParseNum($("#inv-taxa")?.value),
+          indexador: folhaConteudo.querySelector("[data-inv-indexador].sel")
+            ?.dataset.invIndexador || p.contrato?.indexador || "cdi",
+          vencimento: finParseData($("#inv-vencimento")?.value || "") ||
+            p.contrato?.vencimento || "",
+          liquidez: String($("#inv-liquidez")?.value || "").trim(),
+          dataInicio: p.contrato?.dataInicio || data };
+      }
+      const lanc = { id: l0?.id || uid(), operacao, data,
+        quantidade: qtd, preco,
+        valor: qtd * preco,
+        taxas: invParseNum($("#inv-taxas")?.value) };
+      if (l0) {
+        const i = p.lancamentos.findIndex(l => l.id === l0.id);
+        if (i >= 0) p.lancamentos[i] = lanc; else p.lancamentos.push(lanc);
+      } else p.lancamentos.push(lanc);
+      invSalvar(f);
+      fecharFolha();
+      aposFecharFolha(() => { invAtivoId = p.id; telaFinInvestimentos(); });
+      toast("Lançamento salvo.");
+      invAtualizarTudo(f, () => {
+        if (rotaAtual() === "financas/investimentos" && !folhaAberta)
+          telaFinInvestimentos();
+      });
+    });
+    const excluir = $("#inv-excluir");
+    if (excluir) excluir.addEventListener("click", () => {
+      if (p0) {
+        p0.lancamentos = p0.lancamentos.filter(l => l.id !== lancamentoId);
+        if (!p0.lancamentos.length)
+          f.investimentos = f.investimentos.filter(p => p.id !== p0.id);
+        invSalvar(f);
+      }
+      fecharFolha();
+      aposFecharFolha(() => { invAtivoId = ""; telaFinInvestimentos(); });
+      toast("Lançamento excluído.");
+    });
+  }, null, { titulo: "Lançar investimento" });
+}
+function abrirPrecoManual(posicaoId) {
+  const f = financas();
+  const p = invPosicoes(f).find(x => x.id === posicaoId);
+  if (!p) return;
+  abrirFolha(`<div class="kick">${esc(p.codigo || "")}</div>
+    <h2 class="big inv-folha-h1">Preço na mão</h2>
+    <div class="inv-field"><label for="inv-preco-manual-valor">Preço atual</label>
+      <input id="inv-preco-manual-valor" inputmode="decimal"
+        value="${esc(String(p.precoAtual || "").replace(".", ","))}"></div>
+    <button type="button" class="inv-btn" id="inv-preco-salvar">Salvar preço</button>
+    <button type="button" class="inv-btn-sec" id="inv-preco-auto">Voltar para a cotação automática</button>
+    <div class="inv-note">Preço manual vence a cotação automática até você voltar.</div>`,
+    () => {
+      $("#inv-preco-salvar").addEventListener("click", () => {
+        const v = invParseNum($("#inv-preco-manual-valor").value);
+        if (!(v > 0)) { toast("Informe o preço."); return; }
+        p.precoAtual = v; p.precoFonte = "manual";
+        p.precoEm = new Date().toISOString();
+        invSalvar(f); fecharFolha();
+        aposFecharFolha(telaFinInvestimentos);
+        toast("Preço salvo.");
+      });
+      $("#inv-preco-auto").addEventListener("click", () => {
+        p.precoFonte = "";
+        invSalvar(f); fecharFolha();
+        aposFecharFolha(telaFinInvestimentos);
+        invAtualizarTudo(f, telaFinInvestimentos);
+      });
+    }, null, { titulo: "Preço na mão" });
+}
+function abrirProventoManual() {
+  const f = financas();
+  abrirFolha(`<div class="kick">Proventos</div>
+    <h2 class="big inv-folha-h1">Lançar provento</h2>
+    <div class="inv-field"><label for="prov-codigo">Ativo</label>
+      <input id="prov-codigo" autocomplete="off" autocapitalize="characters"></div>
+    <div class="inv-field"><label>Tipo</label>
+      <div class="inv-chips">${Object.entries(INV_PROVENTO_NOME)
+        .map(([id, nome], i) => `<button type="button" data-prov-tipo="${id}"
+          class="inv-chip${i === 0 ? " sel" : ""}">${nome}</button>`).join("")}
+      </div></div>
+    <div class="inv-field"><label for="prov-valor">Valor por cota ou ação</label>
+      <input id="prov-valor" inputmode="decimal"></div>
+    <div class="inv-field"><label for="prov-com">Data-com</label>
+      <input id="prov-com" inputmode="numeric" value="${finDataBR(diaChave())}"></div>
+    <div class="inv-field"><label for="prov-pag">Data do pagamento</label>
+      <input id="prov-pag" inputmode="numeric" value="${finDataBR(diaChave())}"></div>
+    <button type="button" class="inv-btn" id="prov-salvar">Salvar provento</button>
+    <div class="inv-note">Correção sua vence a fonte automática.</div>`, () => {
+    folhaConteudo.querySelectorAll("[data-prov-tipo]").forEach(b =>
+      b.addEventListener("click", () =>
+        folhaConteudo.querySelectorAll("[data-prov-tipo]").forEach(x =>
+          x.classList.toggle("sel", x === b))));
+    $("#prov-salvar").addEventListener("click", () => {
+      const codigo = String($("#prov-codigo").value || "").trim().toUpperCase();
+      const valor = invParseNum($("#prov-valor").value);
+      const dataPagamento = finParseData($("#prov-pag").value);
+      if (!codigo || !(valor > 0) || !dataPagamento) {
+        toast("Informe ativo, valor e pagamento."); return;
+      }
+      invMeta(f).proventos.push({ id: uid(), codigo,
+        tipo: folhaConteudo.querySelector("[data-prov-tipo].sel")
+          ?.dataset.provTipo || "dividendo",
+        valorPorUnidade: valor,
+        dataCom: finParseData($("#prov-com").value) || dataPagamento,
+        dataPagamento, automatico: false, fonte: "manual" });
+      invSalvar(f); fecharFolha();
+      aposFecharFolha(telaFinInvestimentos);
+      toast("Provento salvo.");
+    });
+  }, null, { titulo: "Lançar provento" });
+}
+
+/* ---- Configurações > Status ---- */
+function telaStatusFontes() {
+  const f = financas();
+  const m = invMeta(f);
+  let syncDetalhe = "seus dados no servidor do Synapse";
+  let syncOk = true;
+  try {
+    const st = JSON.parse(localStorage.getItem("synapse:sync-status") || "{}");
+    if (st.ultimoOkEm)
+      syncDetalhe = "funcionando · dados salvos " + invIdadeTexto(st.ultimoOkEm);
+    if (st.aguardandoBanco) { syncOk = false; syncDetalhe = "aguardando banco"; }
+  } catch {}
+  const linhaFonte = ([chave, nome, , nota]) => {
+    let estado, sub;
+    if (chave === "sincronizacao") {
+      estado = syncOk; sub = syncDetalhe;
+    } else if (chave === "atualizacoes") {
+      estado = true;
+      sub = "funcionando · conteúdo " + VERSAO_INSTALADA;
+    } else {
+      const fonte = m.fontes[chave] || {};
+      estado = fonte.estado === "fora-do-ar" ? false
+        : fonte.ultimoOk ? true : null;
+      sub = fonte.estado === "fora-do-ar"
+        ? "fora do ar desde " + invHoraTexto(fonte.foraDesde) + " · " +
+          invIdadeTexto(fonte.foraDesde) +
+          (fonte.ultimoOk ? " · último dado bom " + invIdadeTexto(fonte.ultimoOk) : "")
+        : fonte.ultimoOk
+          ? "funcionando · atualizado " + invIdadeTexto(fonte.ultimoOk) +
+            (fonte.detalhe ? " · " + fonte.detalhe : "")
+          : "ainda não buscou · busca ao abrir Investimentos";
+    }
+    return `<div class="inv-row inv-row-estatica">
+      <span class="inv-row-l"><span class="inv-row-nome">${nome}</span>
+      <span class="inv-row-sub">${esc(sub)}<br>${esc(nota)}</span></span>
+      <span class="inv-row-r"><span aria-hidden="true">●</span>
+      <span class="inv-row-rs">${estado === null ? "não conferido" : estado ? "no ar" : "fora do ar"}</span></span></div>`;
+  };
+  app.className = "inv-tela";
+  app.innerHTML = `<div class="kick">Configurações</div>
+    <h1 class="big inv-h1">Status</h1>
+    <div class="inv-sub">Tudo que o Synapse busca fora, e como está agora</div>
+    <div class="inv-chips">
+      <button type="button" class="inv-chip" data-status-ir="configuracoes">Geral</button>
+      <button type="button" class="inv-chip sel" aria-current="page">Status</button>
+      <button type="button" class="inv-chip" data-status-ir="configuracoes/atualizacoes">Atualizações</button>
+    </div>
+    <div class="inv-pill"><i></i>Conferido agora · ${
+      new Date().toLocaleTimeString("pt-BR",
+        { hour: "2-digit", minute: "2-digit" })}</div>
+    <div class="inv-sec">Investimentos</div>
+    ${INV_FONTES.filter(x => x[2] === "Investimentos").map(linhaFonte).join("")}
+    <div class="inv-sec">Aplicativo</div>
+    ${INV_FONTES.filter(x => x[2] === "Aplicativo").map(linhaFonte).join("")}
+    <div class="inv-note">Se alguma fonte cair, aqui aparece “fora do ar”, desde quando, e o aplicativo continua com o último dado bom, dizendo a idade dele na tela.</div>
+    <button type="button" class="inv-btn-sec" id="status-conferir">Conferir agora</button>`;
+  app.querySelectorAll("[data-status-ir]").forEach(b =>
+    b.addEventListener("click", () => {
+      vibrar("leve"); location.hash = "#/" + b.dataset.statusIr;
+    }));
+  $("#status-conferir").addEventListener("click", () => {
+    toast("Conferindo as fontes.");
+    Promise.allSettled([invBuscarCotacoes(f), invBuscarIndices(f),
+      invBuscarDividendos(f), invBuscarTesouro(f)]).then(() => {
+      if (rotaAtual() === "configuracoes/status") telaStatusFontes();
+    });
+  });
+}
+window.__synapseInv = { invValorRendaFixa, invImpostoMes, invProventoValor,
+  invRecalcularPosicao, invAliquotaRegressiva, invQuantidadeNaData,
+  invBuscarCotacoes, invBuscarIndices, invBuscarDividendos,
+  invBuscarTesouro, invMeta };
+
 function telaConfiguracoes() {
   const apk = versaoApkInfo();
   const snap = infoSnapshot();
@@ -16295,6 +17478,10 @@ function telaConfiguracoes() {
         <span class="config-estado">${snap ? (snap.integro ? "Íntegra" : "Não confere") : "Nenhuma"}</span>
         <span class="config-chev" aria-hidden="true">${iconeSeta("direita")}</span>
       </button>
+      <button class="item config-item" style="--i:1" id="cfg-status">
+        <span class="item-texto"><span class="nome">Status</span><span class="config-sub">Fontes que o Synapse busca fora</span></span>
+        <span class="config-chev" aria-hidden="true">${iconeSeta("direita")}</span>
+      </button>
       <button class="item config-item" style="--i:0" id="cfg-atualizacoes">
         <span class="item-texto"><span class="nome">Atualizações</span><span class="config-sub">Conteúdo ${VERSAO_INSTALADA}${apk ? " · APK " + esc(apk.versionName) : ""}${syncEstado}</span></span>
         <span class="config-chev" aria-hidden="true">${iconeSeta("direita")}</span>
@@ -16305,6 +17492,9 @@ function telaConfiguracoes() {
   });
   $("#cfg-copia").addEventListener("click", () => {
     vibrar("leve"); location.hash = "#/configuracoes/copia";
+  });
+  $("#cfg-status").addEventListener("click", () => {
+    vibrar("leve"); location.hash = "#/configuracoes/status";
   });
   $("#cfg-atualizacoes").addEventListener("click", () => {
     vibrar("leve"); location.hash = "#/configuracoes/atualizacoes";
@@ -17035,7 +18225,7 @@ function rotaAtual() {
   if (rota === "rotina") return "rotina/tarefas";
   if (rota === "financas") return "financas/resumo";
   if (rota.startsWith("financas/") &&
-      !["resumo","contas","transacoes","orcamentos","objetivos","analisar","relatorios","graficos","categorias"]
+      !["resumo","contas","transacoes","investimentos","orcamentos","objetivos","analisar","relatorios","graficos","categorias"]
         .includes(rota.slice(9))) return "financas/resumo";
   return rota;
 }
@@ -17060,6 +18250,7 @@ const ROTAS_SYNAPSE = () => ({
     "financas/resumo": telaFinResumo,
     "financas/contas": telaFinContas,
     "financas/transacoes": telaFinTransacoes,
+    "financas/investimentos": telaFinInvestimentos,
     "financas/orcamentos": telaFinOrcamentos,
     "financas/objetivos": telaObjetivos,
     "financas/analisar": telaFinAnalisar,
@@ -17069,7 +18260,8 @@ const ROTAS_SYNAPSE = () => ({
     configuracoes: telaConfiguracoes,
     "configuracoes/notificacoes": telaNotificacoes,
     "configuracoes/copia": telaCopiaLocal,
-    "configuracoes/atualizacoes": telaAtualizacoes
+    "configuracoes/atualizacoes": telaAtualizacoes,
+    "configuracoes/status": telaStatusFontes
   });
 function redesenharRota() {
   fabDefinidoNaTela = false;

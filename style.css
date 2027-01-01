@@ -5712,3 +5712,86 @@ button.codex-backlink:active .codex-backlink-texto strong{opacity:.7}
    camadas que tentaram zerar. Menu inteiro abre junto. */
 #drawer.on .config-link,#drawer.on .mod:nth-child(n),
 #drawer.on .home-link{transition-delay:0s}
+
+/* v161 Investimentos + Status: identidade do mockup aprovado,
+   preto/branco, Manrope do app, motion só transform/opacity */
+.inv-tela{padding-bottom:110px}
+.inv-h1{font-size:34px;margin:8px 0 4px}
+.inv-folha-h1{font-size:30px;margin:8px 0 4px}
+.inv-sub{color:#9a9a9a;font-size:14px;line-height:1.5}
+.inv-big{font-size:42px;margin-top:22px}
+.inv-chips{display:flex;gap:6px;margin:18px 0 6px;flex-wrap:wrap}
+.inv-chip{border:1px solid #333;border-radius:999px;padding:7px 10px;
+  font-size:12.5px;white-space:nowrap;color:#cfcfcf;background:none;font-family:inherit;
+  transition:opacity .2s ease,transform .2s ease}
+.inv-chip:active{transform:scale(.96)}
+.inv-chip.sel{background:#fff;color:#000;border-color:#fff}
+.inv-pill{display:inline-flex;align-items:center;gap:8px;border:1px solid #333;
+  border-radius:999px;padding:7px 12px;font-size:12px;color:#cfcfcf;margin-top:14px}
+.inv-pill i{width:7px;height:7px;border-radius:50%;background:#fff;display:block;flex:none}
+.inv-spark{width:100%;height:70px;margin:24px 0 4px;display:block}
+.inv-bar{display:flex;height:6px;margin:22px 0 10px;gap:2px}
+.inv-bar i{display:block}
+.inv-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:#9a9a9a}
+.inv-sec{font-size:11px;letter-spacing:.22em;color:#8a8a8a;font-weight:600;
+  text-transform:uppercase;margin:26px 0 2px}
+.inv-row{display:flex;justify-content:space-between;align-items:baseline;gap:16px;
+  width:100%;text-align:left;background:none;border:none;border-bottom:1px solid #1c1c1c;
+  padding:12px 0;color:#fff;font-family:inherit;cursor:pointer;border-radius:0;
+  transition:opacity .2s ease}
+.inv-row:active{opacity:.6}
+.inv-row-estatica{cursor:default}
+.inv-row-estatica:active{opacity:1}
+.inv-row-l{display:flex;flex-direction:column;min-width:0}
+.inv-row-nome{font-size:17px;font-weight:400}
+.inv-row-sub{font-size:12px;color:#8a8a8a;margin-top:3px;line-height:1.45}
+.inv-row-r{display:flex;flex-direction:column;text-align:right;font-size:16px;
+  white-space:nowrap}
+.inv-row-rs{font-size:12px;color:#8a8a8a;margin-top:3px}
+.inv-auto{font-size:11px;color:#000;background:#fff;border-radius:999px;
+  padding:2px 8px;margin-left:8px;vertical-align:2px;font-weight:600}
+.inv-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px 18px;margin-top:24px}
+.inv-k{font-size:11px;letter-spacing:.18em;color:#8a8a8a;text-transform:uppercase}
+.inv-v{font-size:20px;margin-top:5px}
+.inv-flow{display:flex;align-items:center;gap:8px;font-size:12px;color:#9a9a9a;
+  margin-top:22px;flex-wrap:wrap}
+.inv-flow b{color:#fff;font-weight:600}
+.inv-flow span{color:#555}
+.inv-note{font-size:12px;color:#777;margin-top:14px;line-height:1.5}
+.inv-vazio-sub{color:#8a8a8a;font-size:14px;margin-top:10px;line-height:1.6;
+  max-width:250px;text-align:center}
+.inv-voltar{display:block;text-align:left;background:none;border:none;color:#9a9a9a;font-size:15px;
+  font-family:inherit;padding:0 0 14px;cursor:pointer}
+.inv-seg{display:flex;border:1px solid #333;border-radius:999px;overflow:hidden;
+  margin:16px 0 4px}
+.inv-seg button{flex:1;text-align:center;padding:11px;font-size:15px;color:#bdbdbd;
+  background:none;border:none;font-family:inherit;cursor:pointer;
+  transition:opacity .2s ease}
+.inv-seg button.sel{background:#fff;color:#000}
+.inv-field{border-bottom:1px solid #2a2a2a;padding:12px 0 8px}
+.inv-field label{font-size:11px;letter-spacing:.2em;color:#8a8a8a;
+  text-transform:uppercase;font-weight:600}
+.inv-field input{display:block;width:100%;background:none;border:none;color:#fff;
+  font-size:20px;font-family:inherit;margin-top:6px;padding:4px 0;outline:none}
+.inv-field .inv-chips{margin:10px 0 2px}
+.inv-btn{display:block;width:100%;background:#fff;color:#000;text-align:center;
+  padding:14px;border:none;border-radius:999px;font-size:16px;margin-top:22px;
+  font-family:inherit;cursor:pointer;transition:transform .2s ease,opacity .2s ease}
+.inv-btn:active{transform:scale(.98)}
+.inv-btn-sec{display:block;width:100%;background:none;color:#cfcfcf;text-align:center;
+  padding:13px;border:1px solid #333;border-radius:999px;font-size:15px;
+  margin-top:14px;font-family:inherit;cursor:pointer;
+  transition:transform .2s ease,opacity .2s ease}
+.inv-btn-sec:active{transform:scale(.98)}
+@media (prefers-reduced-motion:reduce){
+  .inv-chip,.inv-row,.inv-btn,.inv-btn-sec,.inv-seg button{transition:none}
+}
+/* v161: Investimentos entrou no submenu de Finanças; compacta só
+   esse grupo para Analisar caber acima de Configurações (v160) */
+#drawer [data-grupo="financas"] .sub{padding:4.5px 0}
+#drawer [data-grupo="financas"] .sub-separador{padding:7px 0 1px}
+#drawer:has([data-grupo="financas"].aberto) .mod{font-size:34px;padding:6px 0}
+#drawer:has([data-grupo="financas"].aberto) .home-link{padding-bottom:10px}
+#drawer [data-grupo="financas"] .sub{padding:3.5px 0}
+#drawer [data-grupo="financas"] .sub-separador{padding:5px 0 1px}
+#drawer:has([data-grupo="financas"].aberto){justify-content:flex-start;padding-top:52px}
