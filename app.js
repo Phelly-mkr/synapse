@@ -1,6 +1,6 @@
 "use strict";
-/* SYNAPSE_VERSAO:163 */
-const VERSAO_INSTALADA = 163;
+/* SYNAPSE_VERSAO:164 */
+const VERSAO_INSTALADA = 164;
 
 /* Synapse — segundo cérebro. Por enquanto: Home e Rotina. Dados locais. */
 
@@ -16611,7 +16611,10 @@ async function invBuscarCotacoes(f) {
             { headers: { accept: "application/json" } });
           if (!r.ok) throw new Error("Dados B3 " + r.status);
           const j = await r.json();
-          const lista = j.precos || j.data || (Array.isArray(j) ? j : []);
+          /* chave real testada em 01/01/2027: a série vem em
+             "serie" (fechamento, ajustado:false), não precos/data */
+          const lista = j.serie || j.precos || j.data ||
+            (Array.isArray(j) ? j : []);
           const ultimo = [...lista].sort((a, b) =>
             String(a.data).localeCompare(String(b.data))).pop();
           preco = Number(ultimo?.fechamento) || 0;
@@ -16762,7 +16765,28 @@ async function invBuscarDividendos(f) {
   return { ok: algum, novos, erro: ultimoErro };
 }
 /* Tesouro: preço oficial do dia via Dados B3 /tesouro/taxas
-   (o CSV oficial tem 14,8 MB e não deixa o navegador ler). */
+   (o CSV oficial tem 14,8 MB e não deixa o navegador ler).
+   Resposta real testada em 01/01/2027: a lista vem na chave
+   "taxas" (58 títulos), cada um com codigo, titulo, vencimento,
+   data, taxa_compra_pct, taxa_venda_pct, pu_compra_rs,
+   pu_venda_rs e pu_base_rs; dia_base no topo. Ler "titulos"/"data"
+   devolvia lista vazia com n=58: era o defeito da v163. */
+function invTesouroLista(j) {
+  const bruto = Array.isArray(j) ? j
+    : (j?.taxas || j?.titulos || j?.data || []);
+  const diaBase = String(j?.dia_base || j?.diaBase || "");
+  return (Array.isArray(bruto) ? bruto : []).map(x => ({
+    codigo: String(x.codigo || ""), titulo: String(x.titulo || ""),
+    vencimento: String(x.vencimento || "").slice(0, 10),
+    data: String(x.data || diaBase).slice(0, 10),
+    taxaCompra: Number(x.taxa_compra_pct ?? x.taxaCompra) || 0,
+    taxaVenda: Number(x.taxa_venda_pct ?? x.taxaVenda) || 0,
+    pu_venda_rs: Number(x.pu_venda_rs) || 0,
+    pu_base_rs: Number(x.pu_base_rs) || 0,
+    pu_compra_rs: Number(x.pu_compra_rs) || 0
+  })).filter(t => t.titulo && (t.pu_venda_rs > 0 || t.pu_base_rs > 0 ||
+    t.taxaCompra || t.taxaVenda));
+}
 async function invBuscarTesouro(f) {
   const m = invMeta(f);
   const titulos = invPosicoes(f).filter(p => p.tipo === "tesouro");
@@ -16771,14 +16795,15 @@ async function invBuscarTesouro(f) {
     let lista = [];
     try {
       const j = await invColetar({ oQue: "tesouro" });
-      lista = j.titulos || [];
+      lista = invTesouroLista(j);
       if (!lista.length) throw new Error("servidor sem lista do Tesouro");
     } catch {
       const r = await fetch("https://dadosb3.com/tesouro/taxas",
         { headers: { accept: "application/json" } });
       if (!r.ok) throw new Error("Tesouro " + r.status);
       const j = await r.json();
-      lista = Array.isArray(j) ? j : (j.titulos || j.data || []);
+      lista = invTesouroLista(j);
+      if (!lista.length) throw new Error("lista do Tesouro vazia");
     }
     let achou = false;
     for (const p of titulos) {
@@ -16832,15 +16857,30 @@ async function invConferirFontes(f) {
       const j = await r.json();
       const c = (j.cotacoes || [])[0];
       if (!(Number(c?.preco) > 0)) throw new Error("servidor sem preço");
+      /* rótulo com a data do preço: em feriado/fim de semana o
+         preço é o fechamento do último pregão, não "agora".
+         Conferido em 01/01/2027: Yahoo, Dados B3 e brapi deram
+         PETR4 R$ 41,80 de 30/12/2026, os três iguais. */
+      const diaPreco = String(c.em || "").slice(0, 10);
       invFonteRegistrar(f, "cotacoes", true,
-        "conferido com PETR4 · " + invRS(c.preco) + " · 15 min de atraso");
+        "conferido com PETR4 · " + invRS(c.preco) +
+        (diaPreco ? " · preço de " + finDataBR(diaPreco).slice(0, 5)
+          : " · 15 min de atraso"));
     } catch (e) {
       try {
         const r = await fetch(
           "https://dadosb3.com/empresas/PETR4/precos?limite=5", json);
         if (!r.ok) throw new Error("Dados B3 " + r.status);
+        const j = await r.json();
+        const serie = j.serie || j.precos || j.data || [];
+        const ultimo = [...serie].sort((a, b) =>
+          String(a.data).localeCompare(String(b.data))).pop();
+        const preco = Number(ultimo?.fechamento) || 0;
+        if (!(preco > 0)) throw new Error("Dados B3 sem fechamento");
         invFonteRegistrar(f, "cotacoes", true,
-          "conferido com PETR4 · fechamento do Dados B3");
+          "conferido com PETR4 · " + invRS(preco) + " · fechamento de " +
+          finDataBR(String(ultimo.data).slice(0, 10)).slice(0, 5) +
+          " do Dados B3");
       } catch (e2) {
         invFonteRegistrar(f, "cotacoes", false,
           String(e2 && e2.message || e2));
@@ -16870,21 +16910,25 @@ async function invConferirFontes(f) {
     }
   };
   const provaTesouro = async () => {
-    try {
-      const j = await invColetar({ oQue: "tesouro" });
-      const n = Number(j.n) || (j.titulos || []).length;
-      if (!n) throw new Error("servidor sem lista do Tesouro");
+    /* só "no ar" com título lido de verdade (nome e preço/taxa):
+       n=58 com lista vazia era o defeito da v163 */
+    const registrar = lista => {
+      const t = lista[0];
+      if (!t) throw new Error("lista do Tesouro vazia");
+      const pu = t.pu_venda_rs || t.pu_base_rs;
       invFonteRegistrar(f, "tesouro", true,
-        "conferido · " + n + " títulos na lista do dia");
+        "conferido · " + lista.length + " títulos · " + t.titulo +
+        (t.vencimento ? " " + t.vencimento.slice(0, 4) : "") +
+        (pu > 0 ? " " + invRS(pu) : "") +
+        (t.data ? " · dia " + finDataBR(t.data).slice(0, 5) : ""));
+    };
+    try {
+      registrar(invTesouroLista(await invColetar({ oQue: "tesouro" })));
     } catch (e) {
       try {
         const r = await fetch("https://dadosb3.com/tesouro/taxas", json);
         if (!r.ok) throw new Error("Tesouro " + r.status);
-        const j = await r.json();
-        const n = Number(j.n) || (j.titulos || j.data || []).length;
-        if (!n) throw new Error("lista vazia");
-        invFonteRegistrar(f, "tesouro", true,
-          "conferido · " + n + " títulos na lista do dia");
+        registrar(invTesouroLista(await r.json()));
       } catch (e2) {
         invFonteRegistrar(f, "tesouro", false,
           String(e2 && e2.message || e2));
@@ -16898,19 +16942,27 @@ async function invConferirFontes(f) {
   } finally { invConferindoFontes = false; }
 }
 
-/* Busca de ticker ao lançar, sem depender da carteira: digitar PETR4,
-   HGLG11 ou só o começo (PETR, HGLG) acha o ativo real no Dados B3
-   gratuito, com nome e último preço. Código que não existe diz que
-   não achou, sem travar e sem inventar. */
+/* Busca de ticker ao lançar, sem depender da carteira: desde a
+   PRIMEIRA letra (correção do Phellype em 01/01/2027 às 20:51).
+   A busca gratuita da brapi responde 1 letra, mas devolve a lista
+   quase inteira (testado: M=1.396 ativos/347 KB, P=1.798/441 KB,
+   H=1.204/290 KB, casando pelo nome), então termo curto (1-2
+   letras) vai primeiro pelo servidor do Synapse, que filtra,
+   ordena e devolve só até 8; o aparelho guarda cache por termo e
+   espera 350 ms ao digitar, para não estourar o limite gratuito.
+   Termo de 3+ letras segue direto na brapi (resposta pequena:
+   MXR=1 ativo), servidor como reserva. Código que não existe diz
+   que não achou; sem nenhuma fonte respondendo devolve null e a
+   tela diz que não conseguiu procurar, sem inventar. */
 const invBuscaCache = {};
 async function invBuscarTicker(termo) {
   const q = String(termo || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (q.length < 3) return [];
+  if (!q.length) return [];
   if (invBuscaCache[q]) return invBuscaCache[q];
   const tipoDe = x => {
     const sub = String(x.subType || x.type || "").toLowerCase();
-    if (sub.includes("fii")) return "fii";
     if (sub.includes("fiagro") || sub.includes("fi-agro")) return "fiagro";
+    if (sub.includes("fii")) return "fii";
     if (sub.includes("etf")) return "etf";
     if (sub.includes("bdr")) return "bdr";
     return "acao";
@@ -16924,30 +16976,45 @@ async function invBuscarTicker(termo) {
           !/\d/.test(codigo) || vistos.has(codigo)) continue;
       vistos.add(codigo);
       saida.push({ codigo, tipo: x.tipo && INV_TIPOS[x.tipo] ? x.tipo : tipoDe(x),
-        nome: String(x.nome || x.name || ""), preco: Number(x.preco || x.close) || 0 });
+        nome: String(x.nome || x.name || ""), preco: Number(x.preco || x.close) || 0,
+        volume: Number(x.volume) || 0 });
     }
+    /* prefixo primeiro; entre prefixos, o mais negociado primeiro
+       (1 letra só faz sentido assim: M traz MGLU3 antes de fundo
+       parado); fora fracionário já saiu no filtro acima */
     saida.sort((a, b) =>
       (b.codigo.startsWith(q) - a.codigo.startsWith(q)) ||
-      a.codigo.localeCompare(b.codigo));
+      (b.volume - a.volume) || a.codigo.localeCompare(b.codigo));
     return saida.slice(0, 8);
   };
-  let achados = [];
-  /* 1) busca parcial gratuita: MXR acha MXRF11, PETR acha PETR4 */
-  try {
+  let achados = [], respondeu = false;
+  const viaServidor = async () => {
+    const j = await invColetar({ oQue: "busca", termo: q });
+    respondeu = true;
+    return limpar(j.achados || []);
+  };
+  const viaDireto = async () => {
     const r = await fetch("https://brapi.dev/api/quote/list?search=" +
       encodeURIComponent(q), { headers: { accept: "application/json" } });
     if (!r.ok) throw new Error("busca " + r.status);
     const j = await r.json();
-    achados = limpar(j.stocks || []);
-  } catch {}
-  /* 2) servidor do Synapse, se a busca direta não responder */
-  if (!achados.length) {
-    try {
-      const j = await invColetar({ oQue: "busca", termo: q });
-      achados = limpar(j.achados || []);
-    } catch {}
+    respondeu = true;
+    return limpar(j.stocks || []);
+  };
+  /* termo curto pelo servidor (resposta de 1 letra é gigante);
+     termo longo direto; o outro caminho é a reserva */
+  const ordem = q.length <= 2 ? [viaServidor, viaDireto]
+    : [viaDireto, viaServidor];
+  for (const caminho of ordem) {
+    if (achados.length) break;
+    /* fonte respondeu vazio em termo longo: a reserva consulta a
+       mesma fonte, não gasta outra chamada. Em termo curto o
+       vazio do servidor ainda cai para o direto (função antiga
+       no ar não buscava 1-2 letras). */
+    if (respondeu && q.length >= 3) break;
+    try { achados = await caminho(); } catch {}
   }
-  /* 3) código completo direto na ficha do Dados B3 */
+  /* código completo direto na ficha do Dados B3, última reserva */
   if (!achados.length && q.length >= 4) {
     const candidatos = /^[A-Z]{4}$/.test(q)
       ? [q + "3", q + "4", q + "11", q + "34"] : [q];
@@ -16971,8 +17038,10 @@ async function invBuscarTicker(termo) {
         } catch {}
       }
     }));
+    if (achados.length) respondeu = true;
     achados = limpar(achados);
   }
+  if (!respondeu) return null; /* nenhuma fonte respondeu: sem cache */
   invBuscaCache[q] = achados;
   return achados;
 }
@@ -17445,7 +17514,7 @@ function abrirLancamentoInvestimento(posicaoId = "", lancamentoId = "") {
           const termo = campoCodigo.value.trim().toUpperCase();
           clearTimeout(timerBusca);
           const token = ++buscaToken;
-          if (termo.replace(/[^A-Z0-9]/g, "").length < 3) {
+          if (!termo.replace(/[^A-Z0-9]/g, "").length) {
             caixaBusca.innerHTML = ""; return;
           }
           caixaBusca.innerHTML =
@@ -17453,7 +17522,9 @@ function abrirLancamentoInvestimento(posicaoId = "", lancamentoId = "") {
           timerBusca = setTimeout(async () => {
             const achados = await invBuscarTicker(termo);
             if (token !== buscaToken || !caixaBusca.isConnected) return;
-            caixaBusca.innerHTML = achados.length
+            caixaBusca.innerHTML = achados === null
+              ? `<div class="inv-note">Não consegui procurar ${esc(termo)} agora: a fonte de busca não respondeu. Confira a internet e tente de novo, ou salve na mão se tiver certeza do código.</div>`
+              : achados.length
               ? achados.map(a => `<button type="button" class="inv-row"
                   data-inv-achado="${esc(a.codigo)}" data-inv-achado-tipo="${esc(a.tipo)}"
                   data-inv-achado-nome="${esc(a.nome)}" data-inv-achado-preco="${a.preco}">
